@@ -1,0 +1,3 @@
+# Security boundary
+
+Local prototype. No target scanning, subprocesses, network access, agent, cryptographic implementation, credentials, configuration changes or rollback execution. Do not use output as authorization for changes. Use only synthetic inventories during research. Input is untrusted: validation is bounded in CLI, but no isolation or production security audit exists. Tenant labels are not an access-control boundary. Future collectors must be authorized, scope-limited, read-only by default and never export private keys. Future changes require a separately authorized operator, verified backup and rollback, staging and independent verification. Report issues privately to the repository maintainer once the repository is created.
