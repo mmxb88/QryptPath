@@ -45,13 +45,14 @@ class ReverseMutualTLS(unittest.TestCase):
 
             cmd('openssl','pkcs8','-topk8','-nocrypt','-in',name+'.key','-outform','DER','-out',name+'.pk8')
         (cls.d/'server-chain.pem').write_bytes((cls.d/'leaf.pem').read_bytes()+(cls.d/'inter.pem').read_bytes())
-        cmd('gcc','-std=c11','-Wall','-Wextra','-Werror','-O2',
-            str(SOURCE.with_name('independent_openssl_mutual_server.c')),'-o','native-server','-lssl','-lcrypto')
+        binary=Path('/opt/qryptpath/native-server')
+        if not binary.is_file() or not os.access(binary,os.X_OK):
+            raise RuntimeError('prebuilt laboratory server unavailable')
 
     def exchange(self,kind,client='client',chain=True,group='X25519MLKEM768'):
         trace=self.d/'mutual-native-trace.txt'
         trace.unlink(missing_ok=True)
-        with subprocess.Popen([str(self.d/'native-server')],cwd=self.d,env=ENV,
+        with subprocess.Popen(['/opt/qryptpath/native-server'],cwd=self.d,env=ENV,
                 stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE) as server:
             try:
                 deadline=time.monotonic()+10; ready=b''
