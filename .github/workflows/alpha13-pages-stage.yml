@@ -1,0 +1,54 @@
+name: Stage verified Alpha 13 Pages demo
+on:
+  push:
+    branches: [alpha13-public-demo]
+    paths: ['.github/workflows/alpha13-pages-stage.yml']
+permissions:
+  contents: write
+jobs:
+  stage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Stage exact previously qualified HTML
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git refs/heads/alpha13-pages-candidate
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = e4a099f855bf297c71ff00133f312659c3bda19e
+          gh release download v0.1.0-alpha.13 --repo mmxb88/QryptPath --pattern qryptpath-alpha13-msp-demo.html --dir "$RUNNER_TEMP"
+          cp "$RUNNER_TEMP/qryptpath-alpha13-msp-demo.html" demo.html
+          echo "6a242c93bfd2c201866ab6d60bfed61bf648fae34270d2747191937b33c686c3  demo.html" | sha256sum -c -
+          python3.12 - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          class Scan(HTMLParser):
+              def __init__(self):
+                  super().__init__(); self.links=[]; self.ids=[]
+              def handle_starttag(self,tag,attrs):
+                  a=dict(attrs)
+                  if 'id' in a: self.ids.append(a['id'])
+                  if tag in ('a','link') and 'href' in a: self.links.append(a['href'])
+          s=Scan(); s.feed(Path('index.html').read_text())
+          assert len(s.ids)==len(set(s.ids))
+          assert all(x.startswith('https://') or (x.startswith('#') and x[1:] in s.ids) or Path(x).is_file() for x in s.links)
+          assert 'demo.html' in s.links
+          assert '0.1.0a13' in Path('index.html').read_text()
+          assert 'Maher Daoud-Brikci' in Path('demo.html').read_text()
+          assert 'https://' not in Path('demo.html').read_text()
+          ET.parse('sitemap.xml')
+          print('ALPHA13_PAGES_STAGE: exact demo hash and landing links verified')
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add demo.html
+          git commit -m "Stage byte-identical verified Alpha 13 offline demo"
+          git remote add origin https://github.com/mmxb88/QryptPath.git
+          gh auth setup-git
+          git push origin HEAD:refs/heads/alpha13-pages-candidate
+          echo "PAGES_STAGE_SHA=$(git rev-parse HEAD)"
