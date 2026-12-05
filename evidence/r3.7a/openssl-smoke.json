@@ -1,0 +1,27 @@
+{
+  "provider": "OpenSSL 3.5.5 27 Jan 2026 (Library: OpenSSL 3.5.5 27 Jan 2026)",
+  "checks": [
+    "ML-KEM-512:roundtrip",
+    "ML-KEM-512:ciphertext-size",
+    "ML-KEM-512:implicit-rejection",
+    "ML-KEM-768:roundtrip",
+    "ML-KEM-768:ciphertext-size",
+    "ML-KEM-768:implicit-rejection",
+    "ML-KEM-1024:roundtrip",
+    "ML-KEM-1024:ciphertext-size",
+    "ML-KEM-1024:implicit-rejection",
+    "ML-DSA-44:signature-size-and-verify",
+    "ML-DSA-44:modified-message-rejected",
+    "ML-DSA-44:modified-signature-rejected",
+    "ML-DSA-65:signature-size-and-verify",
+    "ML-DSA-65:modified-message-rejected",
+    "ML-DSA-65:modified-signature-rejected",
+    "ML-DSA-87:signature-size-and-verify",
+    "ML-DSA-87:modified-message-rejected",
+    "ML-DSA-87:modified-signature-rejected"
+  ],
+  "passed": 18,
+  "cross_provider_verified": false,
+  "migration_ready": false,
+  "assurance": "single-provider-offline-smoke-only"
+}
