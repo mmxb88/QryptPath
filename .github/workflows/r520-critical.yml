@@ -1,0 +1,49 @@
+name: R5.16-R5.20 critical security verification
+on:
+  push:
+    branches:
+      - verification/r520-once
+    paths:
+      - .github/workflows/r520-critical.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: qryptpath-r520-critical
+  cancel-in-progress: false
+jobs:
+  critical:
+    if: github.ref == 'refs/heads/verification/r520-once'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONPATH: 'tests:.'
+      CANDIDATE: '96a52acd9cc2e1ebc680bca4e4b1033a5b9afea4'
+    steps:
+      - name: Fetch exact candidate without credentials
+        shell: bash
+        run: |
+          git init candidate
+          cd candidate
+          git remote add origin https://github.com/mmxb88/QryptPath.git
+          git fetch --no-tags --depth=1 origin "$CANDIDATE"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse HEAD^{tree})" = "7572f311fd33cf923acde56edb8d906bd4c5a778"
+      - name: Reproduce critical registry and recovery controls
+        working-directory: candidate
+        shell: bash
+        run: |
+          python3 --version
+          python3 - <<'PY'
+          import sqlite3, unittest
+          print("SQLite:", sqlite3.sqlite_version, flush=True)
+          modules = ["test_msp_keyring_sealed", "test_msp_keyring_anchor", "test_msp_anchor_store",
+                     "test_msp_anchor_intent", "test_msp_anchor_cancel"]
+          suite = unittest.defaultTestLoader.loadTestsFromNames(modules)
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          print("Critical tests:", result.testsRun, "skipped:", len(result.skipped), flush=True)
+          if not result.wasSuccessful() or result.testsRun != 39 or result.skipped:
+              raise SystemExit(1)
+          PY
