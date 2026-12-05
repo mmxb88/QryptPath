@@ -1,0 +1,43 @@
+name: R8.7 native protected NV combined encrypted roundtrip
+on:
+  push:
+    branches: [r8.7-native-combined-candidate]
+    paths: ['.github/workflows/r8-7-native-combined.yml']
+permissions:
+  contents: read
+jobs:
+  authority:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact candidate
+        run: |
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git 6d82159813b36e1160bfcbe82bbfdfdf06187019
+          test "$(git rev-parse 6d82159813b36e1160bfcbe82bbfdfdf06187019:qryptpath)" = "$(git rev-parse HEAD:qryptpath)"
+          git diff --exit-code 6d82159813b36e1160bfcbe82bbfdfdf06187019 HEAD -- qryptpath/
+      - name: Build native library from exact checkout
+        run: |
+          docker pull registry.fedoraproject.org/fedora:44
+          docker image inspect registry.fedoraproject.org/fedora:44 --format '{{.Id}} {{json .RepoDigests}}'
+          build_context=$(mktemp -d)
+          cp experimental/pqc-authority/strict_profile.h experimental/pqc-authority/native_pinned_crl_transport.c "$build_context/"
+          cp requirements-sqlcipher-lab.txt requirements-backup-lab.txt experimental/tpm-authority/native_protected_nv.c "$build_context/"
+          docker build --pull=false -t qryptpath-r87-lab -f - "$build_context" <<'DOCKER'
+          FROM registry.fedoraproject.org/fedora:44
+          RUN dnf -y install python3.12 openssl openssl-devel gcc diffutils swtpm tpm2-tools tpm2-tss tpm2-tss-devel pkgconf-pkg-config && dnf clean all
+          COPY requirements-sqlcipher-lab.txt requirements-backup-lab.txt /opt/qryptpath/
+          RUN umask 022 && python3.12 -m venv /opt/qp-venv && /opt/qp-venv/bin/pip install --only-binary=:all: --require-hashes --no-deps -r /opt/qryptpath/requirements-sqlcipher-lab.txt && /opt/qp-venv/bin/pip install --only-binary=:all: -r /opt/qryptpath/requirements-backup-lab.txt && /opt/qp-venv/bin/pip check
+          COPY strict_profile.h native_pinned_crl_transport.c /opt/qryptpath/
+          RUN gcc -std=c11 -Wall -Wextra -Werror -O2 -fPIC -shared -Wl,-z,defs /opt/qryptpath/native_pinned_crl_transport.c -o /opt/qryptpath/libqp_pinned_crl_transport.so -lssl -lcrypto && chmod 0555 /opt/qryptpath/libqp_pinned_crl_transport.so && sha256sum /opt/qryptpath/*
+          COPY native_protected_nv.c /opt/qryptpath/
+          RUN gcc -std=c11 -Wall -Wextra -Werror -O2 -Wl,-z,relro,-z,now /opt/qryptpath/native_protected_nv.c -o /opt/qryptpath/qp-native-nv $(pkg-config --cflags --libs tss2-esys tss2-mu tss2-tctildr openssl) && chmod 0555 /opt/qryptpath/qp-native-nv && sha256sum /opt/qryptpath/*
+          DOCKER
+          rm -rf "$build_context"
+          docker image inspect qryptpath-r87-lab --format '{{.Id}}'
+      - name: Execute 9 retained and 10 native combined-security cases with distinct UIDs
+        run: |
+          docker run --rm --network none --cap-drop ALL --cap-add CHOWN --cap-add SETUID --cap-add SETGID --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add KILL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m -v "$PWD:/src:ro" -w /src -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/src:/src/tests:/src/experimental/pqc-authority:/src/experimental/tpm-authority qryptpath-r87-lab sh -ec 'test ! -e /dev/tpm0; test ! -e /dev/tpmrm0; rpm -q swtpm tpm2-tools tpm2-tss; rpm -q python3.12 openssl openssl-libs gcc; /opt/qp-venv/bin/python -V; /opt/qp-venv/bin/pip freeze; sha256sum /opt/qryptpath/*; cmp /opt/qryptpath/strict_profile.h /src/experimental/pqc-authority/strict_profile.h; cmp /opt/qryptpath/native_pinned_crl_transport.c /src/experimental/pqc-authority/native_pinned_crl_transport.c; /opt/qp-venv/bin/python -c "from sqlcipher3 import dbapi2; v=dbapi2.connect(\":memory:\").execute(\"PRAGMA cipher_version\").fetchone()[0]; print(v); assert v.startswith(\"4.20.0\")"; cmp /opt/qryptpath/native_protected_nv.c /src/experimental/tpm-authority/native_protected_nv.c; /opt/qp-venv/bin/python tests/tpm_crl_encrypted_roundtrip_lab.py; /opt/qp-venv/bin/python tests/native_tpm_crl_encrypted_roundtrip_lab.py'
