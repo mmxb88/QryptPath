@@ -1,0 +1,11 @@
+# R5.27 — Authenticated offline backup envelopes
+
+Founder: Maher Daoud-Brikci. MIT.
+
+Parent 28a084a569c2abcb4507c3f091a40771e960b76f. Local Python 3.13.5 and installed cryptography 46.0.4. Targeted suite: 8 tests in 0.156 s, OK. Local MSP suite: 175 tests in 18.597 s, OK. Commands: PYTHONPATH=tests:. PYTHONDONTWRITEBYTECODE=1 python -m unittest test_msp_backup_crypto -v; PYTHONPATH=tests:. PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -p 'test_msp_*.py' -v. Log SHA-256 (targeted) dcfa76d78fc915e0db4109f5284c6a18670db304cf9c22adfb5bb1da84720e1d; (MSP) 387a369e7842eaf7f8f920609a3ad7c83f1e8a031f8b069ba6248634af66c26e. Full project regression not performed. No hosted run.
+
+Opt-in module uses the installed cryptography AESGCM implementation, 32-byte key, random 96-bit nonce, 128-bit authentication tag, version marker and caller-supplied context authenticated as AAD. Maximum plaintext 16 MiB and context 1–1024 bytes. Format is QPBK followed by version byte 01, 12-byte nonce and AES-GCM ciphertext/tag. Context is not stored in the envelope and must be supplied correctly by the trusted caller. Tests include cross-context denial, tampering, malformed inputs, sampled nonce uniqueness and a synthetic SQLite snapshot byte roundtrip.
+
+Dependency: cryptography 46.0.4 is the observed laboratory version, not a claim of current security status or a production lock; requirements-backup-lab.txt records that version for reproducing this lab. The module and its test require this optional dependency; the full discovery suite including this test also requires it. No runtime dependency installed during the test. No custom cipher.
+
+Limits: not transparent SQLite encryption, no actual backup creation workflow, no authenticated freshness or anti-rollback, no production key management, secure erasure, atomic publication or automatic restore. Callers must obtain a consistent snapshot, keep plaintext and keys protected, provide stable tenant/purpose context, and enforce a conservative per-key encryption budget and rotation to manage random nonce collision risk. A 256-sample test does not establish nonce uniqueness. Older authentic envelopes remain decryptable; a separate trusted freshness check is required before restore. No production certification or independent audit. Alpha 12 unchanged.
