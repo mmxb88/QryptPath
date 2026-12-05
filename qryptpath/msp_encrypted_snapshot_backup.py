@@ -55,7 +55,7 @@ def _read(path):
     return raw
 
 
-def _verify(raw, state_key, storage_key, expected):
+def _verify(raw, state_key, storage_key, expected, *, anchor=None):
     if (type(raw) is not bytes or not 100 <= len(raw) <= MAX_BYTES
             or raw[:16] == b'SQLite format 3\x00'):
         raise ValueError('encrypted snapshot required')
@@ -77,7 +77,7 @@ def _verify(raw, state_key, storage_key, expected):
             if (db.execute('PRAGMA cipher_integrity_check').fetchall()
                     or db.execute('PRAGMA quick_check').fetchall() != [('ok',)]):
                 raise ValueError('encrypted snapshot integrity mismatch')
-            actual = _inspect_connection(db,state_key)
+            actual = _inspect_connection(db,state_key,anchor=anchor)
             if not hmac.compare_digest(encode(actual),encode(expected)):
                 raise PermissionError('external checkpoint mismatch')
         finally:
