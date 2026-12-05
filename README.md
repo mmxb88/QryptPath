@@ -6,6 +6,19 @@
 
 **Open-source defensive cybersecurity research · Experimental · Offline · Not production-certified**
 
+## Latest experimental release / Dernière version expérimentale
+
+[**QryptPath 0.1.0 Alpha 13 — Experimental Security Research**](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-alpha.13) · Published 2026-12-05 · MIT.
+
+Alpha 13 is the separately published experimental source, not the code on this default branch. It includes evidence-aware post-quantum migration planning, SQLCipher-encrypted MSP portfolio and backup-key policy, AES-256-GCM encrypted backup envelopes, offline restore, Linux UID-separated service prototypes, and an external exact-state replay witness contract.
+
+- [Download the experimental release](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-alpha.13)
+- [Qualification and limitations](https://github.com/mmxb88/QryptPath/blob/v0.1.0-alpha.13/docs/ALPHA13-VALIDATION.md): 584 passed, 14 excluded on the R5.54 parent; 23 additional targeted checks passed on the exact release source.
+- [Independent regression](https://github.com/mmxb88/QryptPath/actions/runs/47548025894) · [Release preflight](https://github.com/mmxb88/QryptPath/actions/runs/47548943803)
+- [Performance benchmark](https://github.com/mmxb88/QryptPath/actions/runs/47547793997): synthetic witnessed SQLCipher workload, median write latency −8.75%, CPU time −6.50%.
+
+La version Alpha 13 est une préversion de recherche, non certifiée pour la production. Le témoin anti-rejeu indépendant n'a pas de backend matériel ou distant qualifié; les tests Linux ne qualifient ni Windows ni macOS. Aucune donnée réelle ni mise en production n'est autorisée par ces résultats.
+
 ## Présentation / Overview
 
 QryptPath, fondé par Maher Daoud-Brikci, est un projet de recherche open source sur la cybersécurité post-quantique, la crypto-agilité et la planification de migration cryptographique pour les fournisseurs de services informatiques (MSP).
@@ -14,9 +27,9 @@ QryptPath, founded by Maher Daoud-Brikci, is an open-source defensive cybersecur
 
 QryptPath explores evidence-aware, dependency-constrained post-quantum migration for MSPs. The prototype consumes an explicitly provided, single-tenant JSON inventory, classifies a finite algorithm vocabulary by cryptographic role and computes a dependency-only critical-path lower bound. It evaluates a scenario interval for confidentiality-related timing risk. It does not scan, validate cryptographic implementations, perform cryptography or certify compliance. Unknown and reported PQC are not proof of security.
 
-## Stable research baseline (main)
+## Historical research baseline (main)
 
-The default branch contains the early research prototype. More advanced work is maintained separately in the [R5.12 experimental candidate](https://github.com/mmxb88/QryptPath/tree/r5.12-msp-witness-candidate), including constrained scheduling, laboratory TLS interoperability, scoped MSP portfolios, state integrity and checkpoint verification. The R5.12 historical test campaign recorded 288 passing tests; see [its validation notes](https://github.com/mmxb88/QryptPath/blob/r5.12-msp-witness-candidate/docs/R5-MSP-WITNESS.md). These results are laboratory evidence, not independent certification.
+The default branch contains the early research prototype. The current advanced release is linked above. Earlier work is preserved in the [R5.12 experimental candidate](https://github.com/mmxb88/QryptPath/tree/r5.12-msp-witness-candidate), including constrained scheduling, laboratory TLS interoperability, scoped MSP portfolios, state integrity and checkpoint verification. The R5.12 historical test campaign recorded 288 passing tests; see [its validation notes](https://github.com/mmxb88/QryptPath/blob/r5.12-msp-witness-candidate/docs/R5-MSP-WITNESS.md). These results are laboratory evidence, not independent certification.
 
 ## Run from repository root (Python 3.10+, no external dependencies)
 
@@ -27,7 +40,7 @@ python -m qryptpath examples/synthetic.json --horizon 60 180
 
 The horizon is an illustrative user-supplied interval in months, not a forecast. The input is synthetic. Dependencies mean 'must complete before'; durations are estimated. The schedule assumes unlimited resources and does not imply a deployable plan. The criticality field is preserved but does not yet optimize order. References are opaque identifiers, not authenticated evidence. Do not supply secrets or real customer identifiers.
 
-See `docs/RESEARCH.md`, `docs/ROADMAP.md`, `SECURITY.md`, and `docs/VALIDATION.md`. QryptPath project code is licensed under MIT; see [LICENSE](LICENSE), [AUTHORS.md](AUTHORS.md) and [CITATION.cff](CITATION.cff). No GitHub Actions workflows are included.
+See `docs/RESEARCH.md`, `docs/ROADMAP.md`, `SECURITY.md`, and `docs/VALIDATION.md`. QryptPath project code is licensed under MIT; see [LICENSE](LICENSE), [AUTHORS.md](AUTHORS.md) and [CITATION.cff](CITATION.cff). No GitHub Actions workflows are included in the historical main source; the experimental release has branch-specific qualification workflows.
 
 ## Citation and attribution
 
