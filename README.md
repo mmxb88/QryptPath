@@ -10,20 +10,21 @@
 
 ## Latest experimental release / Dernière version expérimentale
 
-[**QryptPath 0.1.0 Alpha 15 — Experimental Post-Quantum Security Research**](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-alpha.15) · Published 2026-12-05 · MIT.
+[**QryptPath 0.1.0 Alpha 16 — Experimental Post-Quantum Security Research**](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-alpha.16) · Published 2026-12-05 · MIT.
 
-- [Verified source archive](https://github.com/mmxb88/QryptPath/releases/download/v0.1.0-alpha.15/qryptpath-0.1.0-alpha.15.tar.gz) · [SHA-256 manifest](https://github.com/mmxb88/QryptPath/releases/download/v0.1.0-alpha.15/SHA256SUMS.txt)
-- Exact release commit: `0c6f427fb7fbd2546c604192ef9d358e2f69bf33`.
-- [Consolidated qualification](docs/ALPHA15-GLOBAL-QUALIFICATION.md): 1,439 successful executions / 1,453 scheduled, 14 expected skips, zero failures/errors. Counts include repeated platform/profile executions.
-- [Release preflight](https://github.com/mmxb88/QryptPath/actions/runs/47576157766): 21/21 targeted tests, 400 source files verified, deterministic archive. [Publication and download verification](https://github.com/mmxb88/QryptPath/actions/runs/47576274486): successful.
-- [Combined encrypted security](docs/ALPHA15-COMBINED-SECURITY-VALIDATION.md): SQLCipher 4.20.0, strict mutual hybrid TLS, ML-DSA-65 CRLs and simulator-anchored registry; byte-identical encrypted restoration.
-- [CRL rollback](docs/ALPHA15-PQC-CRL-ROLLBACK-VALIDATION.md) · [TPM simulator](docs/ALPHA15-TPM-SIM-VALIDATION.md) · [TPM CRL integration](docs/ALPHA15-TPM-CRL-VALIDATION.md).
-- [Independent ML-DSA signatures](docs/ALPHA15-INDEPENDENT-MLDSA-VALIDATION.md) · [PKI](docs/ALPHA15-INDEPENDENT-PKI-VALIDATION.md) · [Mutual TLS](docs/ALPHA15-MUTUAL-TLS-VALIDATION.md) · [Reverse mutual TLS](docs/ALPHA15-REVERSE-MUTUAL-TLS-VALIDATION.md).
+- [Verified source archive](https://github.com/mmxb88/QryptPath/releases/download/v0.1.0-alpha.16/qryptpath-0.1.0-alpha.16.tar.gz) · [SHA-256 manifest](https://github.com/mmxb88/QryptPath/releases/download/v0.1.0-alpha.16/SHA256SUMS.txt)
+- Exact release commit: `af5a001fc7b80c19a18cb3a2ee7fb3b7d31b9740`.
+- [Consolidated qualification](https://github.com/mmxb88/QryptPath/blob/v0.1.0-alpha.16/docs/ALPHA16-GLOBAL-QUALIFICATION.md): 1,519 successful executions / 1,533 scheduled, 14 expected skips, zero failures/errors, seven successful jobs. Counts include repeated platform/profile executions.
+- [Release preflight](https://github.com/mmxb88/QryptPath/actions/runs/47584772751): 21/21 targeted tests, 432 source files verified, deterministic archive. [Publication and download verification](https://github.com/mmxb88/QryptPath/actions/runs/47584897979): successful.
+- [TPM identity evidence](https://github.com/mmxb88/QryptPath/blob/v0.1.0-alpha.16/docs/ALPHA16-TPM-EK-EVIDENCE.md) · [Credential activation](https://github.com/mmxb88/QryptPath/blob/v0.1.0-alpha.16/docs/ALPHA16-TPM-CREDENTIAL-ACTIVATION.md) · [Signed PCR quotes](https://github.com/mmxb88/QryptPath/blob/v0.1.0-alpha.16/docs/ALPHA16-TPM-PCR-QUOTE.md) · [Protected NV](https://github.com/mmxb88/QryptPath/blob/v0.1.0-alpha.16/docs/ALPHA16-TPM-PROTECTED-NV.md).
+- [Native NV paired benchmark](https://github.com/mmxb88/QryptPath/blob/v0.1.0-alpha.16/docs/ALPHA16-TPM-NATIVE-NV-PERFORMANCE.md): median read latency reduced 80.7%, CAS latency 82.2%, in the first paired SWTPM benchmark only.
+- [Combined native encrypted security](https://github.com/mmxb88/QryptPath/blob/v0.1.0-alpha.16/docs/ALPHA16-NATIVE-COMBINED-VALIDATION.md): 10/10, SQLCipher 4.20.0, strict hybrid mutual TLS, ML-DSA-65 CRLs, native simulator NV-anchored registry, byte-identical restoration.
+- [MSP evaluation protocol](https://github.com/mmxb88/QryptPath/blob/v0.1.0-alpha.16/docs/ALPHA16-MSP-EVALUATION.md): synthetic evaluation only; no independent evaluator endorsement.
 - Portable core: 227/227 each on Ubuntu, Windows Server 2025 and macOS ARM64. POSIX authority: 32/32 each on Linux and macOS. These do not qualify native PQ/SQLCipher/TPM profiles on Windows or macOS.
 
-**Limitations / Limites :** experimental source, synthetic data only. No physical TPM, independent security audit or production certification. Full simulator-state rollback remains a demonstrated limitation. The default branch remains the historical research baseline; the advanced source is in the release archive. No DOI claimed.
+**Limitations / Limites :** experimental source, synthetic data only. No physical TPM, measured boot provenance, independent security audit or production certification. Full simulator-state rollback remains a demonstrated limitation. PCR quote and NV profiles are separate; NV anchors the CRL registry, not every application transaction. The default branch remains the historical research baseline; the advanced source is in the release archive. No DOI claimed.
 
-Previous releases: [Alpha 14](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-alpha.14) · [Alpha 13 offline MSP demo](https://github.com/mmxb88/QryptPath/releases/download/v0.1.0-alpha.13/qryptpath-alpha13-msp-demo.html).
+Previous releases: [Alpha 15](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-alpha.15) · [Alpha 14](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-alpha.14) · [Alpha 13 offline MSP demo](https://github.com/mmxb88/QryptPath/releases/download/v0.1.0-alpha.13/qryptpath-alpha13-msp-demo.html).
 
 ## Présentation / Overview
 
