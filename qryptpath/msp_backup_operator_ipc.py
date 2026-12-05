@@ -29,8 +29,12 @@ class BackupOperatorServer:
                  backup_key, receipt_key):
         if type(portfolio) is not AnchoredPortfolio or type(registry) is not RestoreRegistry:
             raise PermissionError('dedicated managed portfolio and registry required')
-        if type(registry.external) is not RestoreExternal:
+        from .msp_root_replay_witness import WitnessedMutationAnchor, WitnessedRestoreExternal
+        if type(registry.external) not in (RestoreExternal, WitnessedRestoreExternal):
             raise PermissionError('dedicated policy service required')
+        if ((type(portfolio.anchor) is WitnessedMutationAnchor) !=
+                (type(registry.external) is WitnessedRestoreExternal)):
+            raise PermissionError('both roots must use the witness profile')
         self.operator_uid, self.portfolio_uid = _uid(operator_uid), _uid(portfolio_uid)
         if len({os.geteuid(), self.operator_uid, self.portfolio_uid}) != 3:
             raise PermissionError('three distinct service, operator and portfolio UIDs required')
