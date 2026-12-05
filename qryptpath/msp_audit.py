@@ -15,6 +15,35 @@ from .msp_sessions import token_hash
 CAPACITY = 1024
 
 
+def _prepare_provision(grants, audit_key, clock):
+    if type(audit_key) is not bytes or len(audit_key) != 32: raise ValueError('invalid audit key')
+    now = integer(clock(),0,MAX_REV-3600*10**9)
+    rows = []; seen = set()
+    for p,t,r in grants:
+        k = (identifier(p),identifier(t))
+        if k in seen or r not in ('viewer','editor'): raise ValueError('invalid grant')
+        seen.add(k); rows.append((*k,r))
+    keys = {p:secrets.token_hex(32) for p,t,r in rows}
+    admin = secrets.token_hex(32); instance = secrets.token_hex(32)
+    return rows, keys, admin, instance, now
+
+
+def _provision_connection(db, audit_key, prepared):
+    rows, keys, admin, instance, now = prepared
+    db.executescript('''BEGIN IMMEDIATE;
+        CREATE TABLE grants(principal TEXT,tenant TEXT,role TEXT,PRIMARY KEY(principal,tenant));
+        CREATE TABLE revisions(tenant TEXT,revision INTEGER,payload TEXT,sha256 TEXT,PRIMARY KEY(tenant,revision));
+        CREATE TABLE credentials(principal TEXT PRIMARY KEY,digest TEXT UNIQUE);
+        CREATE TABLE sessions(digest TEXT PRIMARY KEY,principal TEXT,expires INTEGER);
+        CREATE TABLE state(id INTEGER PRIMARY KEY CHECK(id=1),instance TEXT,highwater INTEGER,admin TEXT,seq INTEGER,head TEXT);
+        CREATE TABLE audit(seq INTEGER PRIMARY KEY,observed INTEGER,event TEXT,outcome TEXT,actor TEXT,scope TEXT,mac TEXT);
+        PRAGMA user_version=2;''')
+    db.executemany('INSERT INTO grants VALUES(?,?,?)',rows)
+    db.executemany('INSERT INTO credentials VALUES(?,?)',[(p,token_hash(k,'credential')) for p,k in keys.items()])
+    head = hmac.digest(audit_key,encode(['genesis-v2',instance]).encode(),'sha256').hex()
+    db.execute('INSERT INTO state VALUES(1,?,?,?,?,?)',(instance,now,token_hash(admin,'admin'),0,head))
+
+
 class AuditedPortfolio:
     def __init__(self, path, audit_key, clock=time.time_ns):
         if type(audit_key) is not bytes or len(audit_key) != 32:
@@ -26,34 +55,15 @@ class AuditedPortfolio:
 
     @classmethod
     def initialize(cls, path, grants, audit_key, clock=time.time_ns):
-        if type(audit_key) is not bytes or len(audit_key) != 32: raise ValueError('invalid audit key')
-        now = integer(clock(),0,MAX_REV-3600*10**9)
-        rows = []; seen = set()
-        for p,t,r in grants:
-            k = (identifier(p),identifier(t))
-            if k in seen or r not in ('viewer','editor'): raise ValueError('invalid grant')
-            seen.add(k); rows.append((*k,r))
-        keys = {p:secrets.token_hex(32) for p,t,r in rows}
-        admin = secrets.token_hex(32); instance = secrets.token_hex(32)
+        prepared = _prepare_provision(grants, audit_key, clock)
         path = Path(path).resolve()
         os.close(os.open(path,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600))
         db = sqlite3.connect(path)
         try:
-            db.executescript('''BEGIN IMMEDIATE;
-                CREATE TABLE grants(principal TEXT,tenant TEXT,role TEXT,PRIMARY KEY(principal,tenant));
-                CREATE TABLE revisions(tenant TEXT,revision INTEGER,payload TEXT,sha256 TEXT,PRIMARY KEY(tenant,revision));
-                CREATE TABLE credentials(principal TEXT PRIMARY KEY,digest TEXT UNIQUE);
-                CREATE TABLE sessions(digest TEXT PRIMARY KEY,principal TEXT,expires INTEGER);
-                CREATE TABLE state(id INTEGER PRIMARY KEY CHECK(id=1),instance TEXT,highwater INTEGER,admin TEXT,seq INTEGER,head TEXT);
-                CREATE TABLE audit(seq INTEGER PRIMARY KEY,observed INTEGER,event TEXT,outcome TEXT,actor TEXT,scope TEXT,mac TEXT);
-                PRAGMA user_version=2;''')
-            db.executemany('INSERT INTO grants VALUES(?,?,?)',rows)
-            db.executemany('INSERT INTO credentials VALUES(?,?)',[(p,token_hash(k,'credential')) for p,k in keys.items()])
-            head = hmac.digest(audit_key,encode(['genesis-v2',instance]).encode(),'sha256').hex()
-            db.execute('INSERT INTO state VALUES(1,?,?,?,?,?)',(instance,now,token_hash(admin,'admin'),0,head))
+            _provision_connection(db, audit_key, prepared)
             db.commit()
         finally: db.close()
-        return cls(path,audit_key,clock),keys,admin
+        return cls(path,audit_key,clock),prepared[1],prepared[2]
 
     @contextmanager
     def _transaction(self):

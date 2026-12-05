@@ -1,0 +1,7 @@
+# R5.42 — Fresh encrypted sealed MSP portfolio
+
+Founder: Maher Daoud-Brikci. MIT for QryptPath code.
+
+Parent d774ea95c695eab56b5f9e43d9d458f57936d3d6. R5.41 passed 24/24 on run 47542270525. Extract the unchanged audit provisioning SQL and input preparation into shared internal helpers. Add an explicit SQLCipher-backed SealedPortfolio subclass with fresh exclusive creation, no plaintext database intermediate, separate audit and storage keys, HMAC seal, audit-chain validation and existing tenant operations. Exact encrypted snapshot checkpoint qualification is explicit and does not authorize runtime. Eight proposed tests cover reopen, assessment, incorrect keys, tenant denial/revocation, keyed SQL tampering without state key, exact checkpoint rollback detection, no fallback, exclusive creation and capacity refusal.
+
+Experimental fresh database only. Existing sealed/plain APIs remain available, and the inherited operations do not consult an external checkpoint on each transaction. Encryption does not prevent whole-file rollback. Exact checkpoint qualification depends on an independently trusted reference. Existing backup workflow expects plaintext standalone snapshot bytes; it is not wired to this encrypted portfolio. No migration, live cutover, independent trust service encryption, key custody, memory protection, secure deletion or physical power-loss proof. Trusted private paths and a real deployment boundary remain required. Qualification pending. SQLCipher is optional and subject to its own license. Public alpha unchanged.
