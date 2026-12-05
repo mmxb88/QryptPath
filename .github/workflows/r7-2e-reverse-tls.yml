@@ -1,0 +1,37 @@
+name: R7.2e reverse independent TLS
+on:
+  push:
+    branches: [r7.2e-reverse-tls-candidate]
+    paths: ['.github/workflows/r7-2e-reverse-tls.yml']
+permissions:
+  contents: read
+jobs:
+  tls:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact candidate
+        run: |
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Prepare official Fedora and Bouncy Castle laboratory
+        run: |
+          docker pull registry.fedoraproject.org/fedora:44
+          docker image inspect registry.fedoraproject.org/fedora:44 --format '{{.Id}} {{json .RepoDigests}}'
+          docker build --pull=false -t qryptpath-r72e-lab - <<'DOCKER'
+          FROM registry.fedoraproject.org/fedora:44
+          RUN dnf -y install python3 openssl java-25-openjdk-devel curl && dnf clean all
+          RUN mkdir /opt/bc && cd /opt/bc && for a in bcprov bcutil bcpkix bctls; do \
+            f="$a-jdk18on-1.87.jar"; \
+            u="https://repo.maven.apache.org/maven2/org/bouncycastle/$a-jdk18on/1.87/$f"; \
+            curl --fail --silent --show-error --location --proto '=https' "$u" -o "$f" || exit 1; \
+            curl --fail --silent --show-error --location --proto '=https' "$u.sha1" -o "$f.sha1" || exit 1; \
+            printf '%s  %s\n' "$(cat "$f.sha1")" "$f" | sha1sum -c - || exit 1; \
+          done && sha256sum *.jar
+          DOCKER
+          docker image inspect qryptpath-r72e-lab --format '{{.Id}}'
+      - name: Execute reverse and retained forward TLS tests
+        run: |
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m -v "$PWD:/src:ro" -w /src -e PYTHONDONTWRITEBYTECODE=1 qryptpath-r72e-lab sh -ec 'rpm -q python3 openssl openssl-libs java-25-openjdk-devel; printf "%s\n" "a44be2660d72ed88673372b8cc2d53a25a5aaf27122fb803ed93f07147536aa1  /opt/bc/bcpkix-jdk18on-1.87.jar" "12d2d3dd82a9ec15e92ec7c7943ee64f6097c6dc12c07e984f1693b77565b9aa  /opt/bc/bcprov-jdk18on-1.87.jar" "63319e1721859d4c97b11489457aae7823a4f88d70e49ac92058ebae04183ec7  /opt/bc/bctls-jdk18on-1.87.jar" "af46dd381553fdc466cd0c18f8bf2144c7dbcb7337eee3e16cab15e96613ddf0  /opt/bc/bcutil-jdk18on-1.87.jar" | sha256sum -c -; python3 tests/independent_bc_tls_lab.py; python3 tests/independent_bc_reverse_tls_lab.py'
