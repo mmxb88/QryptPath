@@ -16,7 +16,9 @@ jobs:
           git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          git diff --exit-code 6d82159813b36e1160bfcbe82bbfdfdf06187019 HEAD -- qryptpath/ || test "$(git rev-parse HEAD:qryptpath)" = "$(git ls-tree HEAD qryptpath | cut -f1 | awk '{print $3}')"
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git 6d82159813b36e1160bfcbe82bbfdfdf06187019
+          test "$(git rev-parse 6d82159813b36e1160bfcbe82bbfdfdf06187019:qryptpath)" = "$(git rev-parse HEAD:qryptpath)"
+          git diff --exit-code 6d82159813b36e1160bfcbe82bbfdfdf06187019 HEAD -- qryptpath/
       - name: Build native library from exact checkout
         run: |
           docker pull registry.fedoraproject.org/fedora:44
@@ -25,7 +27,7 @@ jobs:
           cp experimental/pqc-authority/strict_profile.h experimental/pqc-authority/native_transport.c "$build_context/"
           docker build --pull=false -t qryptpath-r73b-lab -f - "$build_context" <<'DOCKER'
           FROM registry.fedoraproject.org/fedora:44
-          RUN dnf -y install python3 python3-cryptography openssl openssl-devel gcc && dnf clean all
+          RUN dnf -y install python3 python3-cryptography openssl openssl-devel gcc diffutils && dnf clean all
           COPY strict_profile.h native_transport.c /opt/qryptpath/
           RUN gcc -std=c11 -Wall -Wextra -Werror -O2 -fPIC -shared -Wl,-z,defs /opt/qryptpath/native_transport.c -o /opt/qryptpath/libqp_transport.so -lssl -lcrypto && chmod 0555 /opt/qryptpath/libqp_transport.so && sha256sum /opt/qryptpath/*
           DOCKER
