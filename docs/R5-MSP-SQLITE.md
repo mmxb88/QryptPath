@@ -1,0 +1,5 @@
+# R5.6 — Persistent local MSP portfolios
+
+Parent 9d83dbc6a5d6ad187b71bceb50601ce431851985. Six targeted tests passed in 0.126 s. Full local regression 252 tests, OK, 19.251 s. Regression SHA-256 385e69f2ad7defa8f50193417018c470d1551b66beba67acab13bb46c7785d39.
+
+SQLite standard-library implementation, explicit exclusive provisioning, fixed persisted grants, tenant-scoped transactional reads and append-only application revisions. SHA-256 binds tenant, revision and stored payload. Reopening a DB, historical reads, unauthorized access, failed writes, payload corruption and 32 concurrent connections are tested. One concurrent update accepted, 31 revision conflicts rejected. The test reopens connections; it does not establish crash recovery or power-loss durability. Checksums detect inconsistent payloads, not a malicious database writer able to replace checksums, grants or history. Protected local filesystem and authenticated upstream identity are prerequisites. No encryption at rest, revocation workflow, audit trail, browser integration, production certification or actual client data. Next: identity binding, grant lifecycle and audit.
