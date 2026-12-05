@@ -1,6 +1,0 @@
-{"tenant":"demo-only","assets":[
-{"id":"ca","role":"signature","algorithm":"RSA","duration_months":8,"confidentiality_months":null,"criticality":5,"depends_on":[],"evidence":"synthetic-ca"},
-{"id":"gateway","role":"key-establishment","algorithm":"ECDH","duration_months":4,"confidentiality_months":120,"criticality":5,"depends_on":["ca"],"evidence":"synthetic-tls"},
-{"id":"storage","role":"symmetric","algorithm":"AES-256","duration_months":0,"confidentiality_months":120,"criticality":4,"depends_on":[],"evidence":"synthetic-storage"},
-{"id":"legacy-vpn","role":"unknown","algorithm":"unknown","duration_months":6,"confidentiality_months":null,"criticality":4,"depends_on":["gateway"],"evidence":"synthetic-unknown"},
-{"id":"lab-kem","role":"key-establishment","algorithm":"ML-KEM-768","duration_months":0,"confidentiality_months":12,"criticality":1,"depends_on":[],"evidence":"synthetic-kem"}]}
