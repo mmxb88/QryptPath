@@ -1,0 +1,100 @@
+name: Alpha 13 source preflight and experimental release
+on:
+  push:
+    branches: [publish-alpha13-preflight]
+    paths: ['.github/workflows/publish-alpha13.yml']
+permissions:
+  contents: read
+env:
+  TARGET: 36f7b7db32b2d5258938fa3e786370cec7f73157
+  QUALIFIED: fd9ac9c84d0f89bc9075655409c8d31a5736bbd7
+  TAG: v0.1.0-alpha.13
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify exact source and archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$TARGET" "$QUALIFIED"
+          git checkout --detach "$TARGET"
+          test "$(git rev-parse HEAD)" = "$TARGET"
+          git archive --format=tar --output="$RUNNER_TEMP/alpha13.tar" HEAD
+          sha256sum "$RUNNER_TEMP/alpha13.tar"
+          python3.12 - <<'PY'
+          import ast, json, os, pathlib, re, subprocess, tarfile
+          from qryptpath import __version__
+          assert __version__ == '0.1.0a13'
+          assert json.loads(pathlib.Path('.zenodo.json').read_text())['version'] == __version__
+          assert json.loads(pathlib.Path('codemeta.json').read_text())['version'] == __version__
+          assert 'version: "0.1.0a13"' in pathlib.Path('CITATION.cff').read_text()
+          assert 'Copyright (c) 2026 Maher Daoud-Brikci' in pathlib.Path('LICENSE').read_text()
+          assert 'Maher Daoud-Brikci' in pathlib.Path('AUTHORS.md').read_text()
+          files = subprocess.check_output(['git','ls-files','-z']).decode().strip('\x00').split('\x00')
+          assert len(files) == 298
+          changed = set(subprocess.check_output(['git','diff','--name-only',os.environ['QUALIFIED'],os.environ['TARGET']],text=True).splitlines())
+          assert changed == {'.zenodo.json','CITATION.cff','README.md','SECURITY.md','codemeta.json','docs/ALPHA13-VALIDATION.md','qryptpath/__init__.py'}
+          before = subprocess.check_output(['git','show',os.environ['QUALIFIED']+':qryptpath/__init__.py'],text=True)
+          assert pathlib.Path('qryptpath/__init__.py').read_text() == before.replace('0.1.0a12','0.1.0a13')
+          patterns = [
+              rb'-----BEGIN (?:RSA |EC |OPENSSH |ENCRYPTED )?PRIVATE KEY-----\r?\n[A-Za-z0-9+/=]{32,}',
+              rb'gh[pousr]_[A-Za-z0-9]{30,}',
+              rb'github_pat_[A-Za-z0-9_]{50,}',
+              rb'AKIA[A-Z0-9]{16}',
+              rb'sk_live_[A-Za-z0-9]{20,}',
+          ]
+          suspicious=[]
+          with tarfile.open(pathlib.Path(os.environ['RUNNER_TEMP'])/'alpha13.tar') as archive:
+              members = archive.getmembers()
+              regular = {m.name for m in members if m.isfile()}
+              assert regular == set(files)
+              assert all(m.isfile() or m.isdir() for m in members)
+              for member in members:
+                  if not member.isfile(): continue
+                  assert member.size <= 1000000
+                  data=archive.extractfile(member).read()
+                  if any(re.search(p,data) for p in patterns): suspicious.append(member.name)
+                  if member.name.endswith('.py'): ast.parse(data,filename=member.name)
+          if suspicious:
+              print('Selected secret-pattern matches (names only):',suspicious)
+              raise SystemExit(1)
+          print('ALPHA13_PREFLIGHT',json.dumps(dict(files=len(files),metadata='verified',selected_secret_patterns='no matches',python_syntax='verified',qualified_source_diff='version only')))
+          PY
+      - name: Targeted standard-library smoke tests
+        run: |
+          PYTHONPATH=tests:. python3.12 -m unittest discover -s tests -p test_core.py -v
+          PYTHONPATH=tests:. python3.12 -m unittest discover -s tests -p test_msp_canonical_encoding.py -v
+  release:
+    needs: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Publish exact source as prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo=mmxb88/QryptPath
+          test "$GITHUB_REPOSITORY" = "$repo"
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$TARGET"
+          git checkout --detach "$TARGET"
+          test "$(git rev-parse HEAD)" = "$TARGET"
+          if git ls-remote --exit-code --refs https://github.com/mmxb88/QryptPath.git "refs/tags/$TAG"; then
+            echo 'Existing tag: refusing replacement'
+            exit 1
+          else
+            status=$?
+            test "$status" = 2
+          fi
+          gh release create "$TAG" --repo "$repo" --target "$TARGET" --prerelease --latest=false --title "QryptPath 0.1.0 Alpha 13 — Experimental Security Research" --notes-file docs/ALPHA13-VALIDATION.md
+          gh release view "$TAG" --repo "$repo" --json tagName,isPrerelease,isDraft,url,targetCommitish
+          ref=$(git ls-remote --refs https://github.com/mmxb88/QryptPath.git "refs/tags/$TAG" | cut -f1)
+          test "$ref" = "$TARGET"
+          echo "ALPHA13_PUBLISHED $ref"
