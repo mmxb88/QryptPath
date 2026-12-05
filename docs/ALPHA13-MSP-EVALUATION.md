@@ -8,6 +8,10 @@ QryptPath is an open-source research prototype for evidence-aware post-quantum m
 
 Potential evaluators: managed service providers, security architects, cryptographic migration consultants and research teams. The present offer is a synthetic-data technical evaluation, not a production service or a compliance assessment.
 
+## Browser demonstration / Démonstration en ligne
+
+[Open the bilingual simulator](https://mmxb88.github.io/QryptPath/demo.html). It contains 20 fixed synthetic cases; no customer input, service credentials or live migration. The public HTTPS file matches the released HTML SHA-256. [Chrome qualification](https://github.com/mmxb88/QryptPath/actions/runs/47550477395) passed all 80 language/scenario/viewport combinations (1280×900 and 390×844), with no document overflow and no severe console errors apart from favicon filtering. This does not establish mobile-device compatibility, accessibility conformance or production security.
+
 ## Evaluation quickstart
 
 Use a disposable Linux research environment, Python 3.12, and synthetic data only. Obtain the exact tagged source; do not run unknown scripts or install optional dependencies outside an isolated environment. The basic planning CLI uses the standard library.
