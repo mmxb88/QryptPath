@@ -61,6 +61,7 @@ class RemoteAuthorityAnchor(AuthorityAnchor):
         if _hex(identity)!=self.identity:
             raise PermissionError('unexpected authority identity')
         with socket.create_connection((self.address,self.port),timeout=DEADLINE) as raw:
+            raw.setsockopt(socket.IPPROTO_TCP,socket.TCP_NODELAY,1)
             with self.context.wrap_socket(raw,server_hostname=self.server_name) as tls:
                 _pin(tls,self.server_pin)
                 _send(tls,dict(request,identity=identity))
@@ -111,6 +112,7 @@ class RemoteAnchorServer:
         with raw:
             raw.settimeout(DEADLINE)
             try:
+                raw.setsockopt(socket.IPPROTO_TCP,socket.TCP_NODELAY,1)
                 with self.context.wrap_socket(raw,server_side=True) as tls:
                     _pin(tls,self.client_pin)
                     try:
