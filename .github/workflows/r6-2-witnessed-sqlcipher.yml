@@ -44,6 +44,6 @@ jobs:
           if suite.countTestCases()!=6:
               raise SystemExit('unexpected test inventory')
           r=unittest.TextTestRunner(verbosity=2).run(suite)
-          if not r.wasSuccessful() or r.testsRun!=9 or r.skipped or r.expectedFailures:
+          if not r.wasSuccessful() or r.testsRun!=6 or r.skipped or r.expectedFailures:
               raise SystemExit(1)
           PY
