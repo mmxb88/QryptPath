@@ -1,0 +1,7 @@
+# R5.45 — Dedicated encrypted backup authorization and publication
+
+Founder: Maher Daoud-Brikci. MIT for QryptPath code.
+
+Parent 53cdcd29ae8f1f483639f8f91e60f88f8cea67c9. R5.44 run 47543094503 passed 128/128. This opt-in dedicated interface combines the encrypted policy registry with the SQLCipher snapshot envelope. Requires five distinct keys (policy storage, portfolio state, portfolio storage, backup and receipt). Uses separate receipt scope, key identity binding and external reservation purposes cipher-stage/cipher-finish. The existing receipt write and exact-ciphertext publication code is extracted into private helpers and shared; public legacy API semantics and checks remain. Eight proposed tests cover staged publication, exact retry, retirement/revocation, refusal of legacy APIs, key reuse, receipt tamper, storage scope mismatch, acknowledgment loss and corrupt ciphertext. All failures after reservation intentionally leave the external state pending.
+
+Limits: requires a freshly dedicated service and trusted caller; Python methods and private helpers are not isolation boundaries. Current checkpoint must be independently protected and source quiescent. No live restore, automatic clearing of pending backups, key custody, deployment cutover, secure erasure, independent physical storage or power-loss guarantee. External store remains authenticated plaintext metadata. Receipt contents remain sensitive. Qualification pending. Public alpha unchanged.

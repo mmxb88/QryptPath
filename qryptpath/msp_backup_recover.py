@@ -15,7 +15,7 @@ DIGEST = re.compile(r'[0-9a-f]{64}', re.ASCII)
 LIMIT = MAX_BYTES + len(MAGIC) + NONCE_SIZE + TAG_SIZE
 
 
-def _verified(dfd, name, digest, state_key, backup_key, context, expected):
+def _verified(dfd, name, digest, verify):
     fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
     with os.fdopen(fd, 'rb') as inp:
         info = os.fstat(inp.fileno())
@@ -25,12 +25,12 @@ def _verified(dfd, name, digest, state_key, backup_key, context, expected):
         blob = inp.read(LIMIT+1)
         if len(blob) > LIMIT or not hmac.compare_digest(hashlib.sha256(blob).hexdigest(), digest):
             raise PermissionError('ciphertext digest mismatch')
-        prepare(blob, state_key, backup_key, context, expected)
+        verify(blob)
         os.fsync(inp.fileno())
     return blob
 
 
-def recover(directory, temporary, name, digest, state_key, backup_key, context, expected):
+def _recover_verified(directory, temporary, name, digest, verify):
     """Never overwrite, delete source, scan candidates, or activate a database.
 
     Caller supplies independently approved digest and current checkpoint and
@@ -46,10 +46,10 @@ def recover(directory, temporary, name, digest, state_key, backup_key, context, 
         if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
             raise PermissionError('private owned directory required')
         try:
-            blob = _verified(dfd, name, digest, state_key, backup_key, context, expected)
+            blob = _verified(dfd, name, digest, verify)
             created = False
         except FileNotFoundError:
-            blob = _verified(dfd, temporary, digest, state_key, backup_key, context, expected)
+            blob = _verified(dfd, temporary, digest, verify)
             staged = '.qpbk-' + secrets.token_hex(16) + '.tmp'
             fd = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
                          0o600, dir_fd=dfd)
@@ -67,3 +67,9 @@ def recover(directory, temporary, name, digest, state_key, backup_key, context, 
                     restore_executed=False, runtime_authorized=False)
     finally:
         os.close(dfd)
+
+
+def recover(directory, temporary, name, digest, state_key, backup_key, context, expected):
+    """Recover only the exact authenticated legacy backup; never restore."""
+    return _recover_verified(directory, temporary, name, digest,
+        lambda blob: prepare(blob, state_key, backup_key, context, expected))

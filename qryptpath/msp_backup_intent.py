@@ -63,6 +63,10 @@ def stage(data_dir, receipt_dir, name, raw, state_key, backup_key, receipt_key, 
     _scope(data_dir, receipt_dir, name, state_key, backup_key, receipt_key, context)
     expected = dict(validate(expected))
     blob = create(raw, state_key, backup_key, context, expected)
+    return _stage_blob(data_dir, receipt_dir, name, blob, receipt_key, context, expected)
+
+
+def _stage_blob(data_dir, receipt_dir, name, blob, receipt_key, context, expected):
     temporary = '.qpbk-' + secrets.token_hex(16) + '.tmp'
     payload = dict(name=name, temporary=temporary, digest=hashlib.sha256(blob).hexdigest(),
                    context=hashlib.sha256(context).hexdigest(), checkpoint=expected)
@@ -77,6 +81,11 @@ def finish(data_dir, receipt_dir, name, state_key, backup_key, receipt_key, cont
     """Read an authenticated intent; no receipt creation or plaintext publication."""
     _scope(data_dir, receipt_dir, name, state_key, backup_key, receipt_key, context)
     expected = dict(validate(expected))
+    p = _read_receipt(receipt_dir, name, receipt_key, context, expected)
+    return recover(data_dir, p['temporary'], name, p['digest'], state_key, backup_key, context, expected)
+
+
+def _read_receipt(receipt_dir, name, receipt_key, context, expected):
     with _directory(receipt_dir) as rfd:
         fd = os.open(name+'.intent', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=rfd)
         with os.fdopen(fd, 'rb') as f:
@@ -100,4 +109,4 @@ def finish(data_dir, receipt_dir, name, state_key, backup_key, receipt_key, cont
                 or p['context'] != hashlib.sha256(context).hexdigest()
                 or dict(validate(p['checkpoint'])) != expected):
             raise PermissionError('receipt scope mismatch')
-        return recover(data_dir, p['temporary'], name, p['digest'], state_key, backup_key, context, expected)
+        return p
