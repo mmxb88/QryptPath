@@ -1,0 +1,48 @@
+name: R5.21-R5.25 critical trust service verification
+on:
+  push:
+    branches:
+      - verification/r525-once
+    paths:
+      - .github/workflows/r525-critical.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: qryptpath-r525-critical
+  cancel-in-progress: false
+jobs:
+  critical:
+    if: github.ref == 'refs/heads/verification/r525-once'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONPATH: 'tests:.'
+      CANDIDATE: '067be17280a4bb25c4087eec9a5af43b0a16db9d'
+    steps:
+      - name: Fetch exact candidate without credentials
+        shell: bash
+        run: |
+          git init candidate
+          cd candidate
+          git remote add origin https://github.com/mmxb88/QryptPath.git
+          git fetch --no-tags --depth=1 origin "$CANDIDATE"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse HEAD^{tree})" = "ba71da1464a8e9b3ce211dcd12fe661626a05660"
+      - name: Reproduce critical external trust controls
+        working-directory: candidate
+        shell: bash
+        run: |
+          python3 --version
+          python3 - <<'PY'
+          import sqlite3, unittest
+          print("SQLite:", sqlite3.sqlite_version, flush=True)
+          modules = ["test_msp_anchor_sealed", "test_msp_anchor_external", "test_msp_external_store", "test_msp_external_channel", "test_msp_external_deadline"]
+          suite = unittest.defaultTestLoader.loadTestsFromNames(modules)
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          print("Critical tests:", result.testsRun, "skipped:", len(result.skipped), flush=True)
+          if not result.wasSuccessful() or result.testsRun != 39 or result.skipped:
+              raise SystemExit(1)
+          PY
