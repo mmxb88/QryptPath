@@ -1,0 +1,48 @@
+name: R5.14–R5.15 approval security verification
+on:
+  push:
+    branches:
+      - verification/r515-once
+    paths:
+      - .github/workflows/r515-critical.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: qryptpath-r515-critical
+  cancel-in-progress: false
+jobs:
+  critical:
+    if: github.ref == 'refs/heads/verification/r515-once'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONPATH: 'tests:.'
+      CANDIDATE: 'fcaefe9d5cf56dd9d32cd4d2fb382e8e32ec1de1'
+    steps:
+      - name: Fetch exact candidate without credentials
+        shell: bash
+        run: |
+          git init candidate
+          cd candidate
+          git remote add origin https://github.com/mmxb88/QryptPath.git
+          git fetch --no-tags --depth=1 origin "$CANDIDATE"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse HEAD^{tree})" = "a49160d774be3ef0bca51b0ed88b7f8e45820a59"
+      - name: Reproduce critical recovery and key lifecycle tests
+        working-directory: candidate
+        shell: bash
+        run: |
+          python3 --version
+          python3 - <<'PY'
+          import sqlite3, unittest
+          print("SQLite:", sqlite3.sqlite_version, flush=True)
+          modules = ["test_msp_recovery", "test_msp_approval", "test_msp_keyring"]
+          suite = unittest.defaultTestLoader.loadTestsFromNames(modules)
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          print("Critical tests:", result.testsRun, "skipped:", len(result.skipped), flush=True)
+          if not result.wasSuccessful() or result.testsRun != 24 or result.skipped:
+              raise SystemExit(1)
+          PY
