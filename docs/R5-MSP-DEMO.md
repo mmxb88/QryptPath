@@ -1,0 +1,7 @@
+# R5.1 — Read-only MSP demonstration
+
+Parent 1ec1245cd3a7fb7d757eb091499ce1bd055945ab, tree 346ee49295dd92e0bff6f7c0fe1f5a396b83e6aa. All 75 historical scoped files matched the accumulated Git blob manifest. Targeted 4/4 in 0.006 s; full regression 230/230 in 21.664 s (QRYPTPATH_PQC_LAB=1 PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -v). Regression SHA-256 9b7ae15792a20299847e74da3b396ae5e28c85e0293414715b43c1f0bdcade2e.
+
+Generate offline: python -m qryptpath.msp_demo --log tests/fixtures/r4c-targeted.log --output demo.html --budget 120 --staff 1
+
+Five fictional assets, three classified quantum-vulnerable; only two fictional gateways included in the migration optimization. Real core inventory classification and R4.4 lab filter, synthetic approvals and compatibility. One staff member gives 5 periods, two give 3, both cost 100 fictional units. Budget 99 yields no schedule. The output is a static, standalone French HTML report, with native details and anchor navigation, no scripts or external resources. Generated default HTML SHA-256 f8368bc1d5ed6f3309420ff8aa0d068122e7d6e658ccc453fa2d25a216683ca6. Browser screenshot attempt timed out; visual and mobile rendering not yet verified. Parameters are command-line only, not browser interactive. No production authorization, customer discovery, accounts, hosting, or recovery validation. Next: interactive local scenario controls, browser qualification and commercial packaging.
