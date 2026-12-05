@@ -4,6 +4,10 @@ from .core import identifier, integer
 
 
 def schedule_greedy(doc):
+    return _schedule_greedy(doc, 'baseline')
+
+
+def _schedule_greedy(doc, rule):
     if not isinstance(doc, dict) or set(doc) != {'tenant', 'capacities', 'budget', 'horizon', 'tasks'}:
         raise ValueError('invalid model')
     tenant = identifier(doc['tenant'])
@@ -69,7 +73,16 @@ def schedule_greedy(doc):
     if any(v < 0 for v in latest.values()):
         return dict(out,status='infeasible',reason='precedence-deadline-bound')
     def priority(k):
-        return (latest[k], -tasks[k][5], k)
+        t = tasks[k]
+        if rule == 'exposure':
+            return (-t[5], latest[k], k)
+        if rule == 'longest':
+            return (-t[0], latest[k], k)
+        if rule == 'resource':
+            return (-t[0] * sum(t[1].values()), latest[k], k)
+        if rule == 'deadline':
+            return (t[3], -t[0], k)
+        return (latest[k], -t[5], k)
     ready=[priority(k) for k,n in remaining.items() if n==0]
     heapq.heapify(ready)
     usage={r:[0]*h for r in caps}
