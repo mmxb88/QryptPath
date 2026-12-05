@@ -10,19 +10,19 @@
 
 ## Latest experimental release / Dernière version expérimentale
 
-[**QryptPath 0.1.0 Alpha 13 — Experimental Security Research**](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-alpha.13) · Published 2026-12-05 · MIT.
+[**QryptPath 0.1.0 Alpha 14 — Experimental Security Research**](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-alpha.14) · Published 2026-12-05 · MIT.
 
-Alpha 13 is the separately published experimental source, not the code on this default branch. It includes evidence-aware post-quantum migration planning, SQLCipher-encrypted MSP portfolio and backup-key policy, AES-256-GCM encrypted backup envelopes, offline restore, Linux UID-separated service prototypes, and an external exact-state replay witness contract.
+Alpha 14 is the separately published experimental source, not the historical code on this default branch. It extends Alpha 13 with an isolated Linux witness authority, witnessed SQLCipher portfolio/backup integration, full-state external anchoring, pinned mutual TLS 1.3 transport, TCP latency optimization and non-authorizing interruption diagnostics.
 
-- [Download the experimental release](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-alpha.13)
-- [Interactive bilingual MSP demo (offline HTML)](https://github.com/mmxb88/QryptPath/releases/download/v0.1.0-alpha.13/qryptpath-alpha13-msp-demo.html) — 20 synthetic engine-computed scenarios, 10 targeted tests passed, deterministic build; [checksums](https://github.com/mmxb88/QryptPath/releases/download/v0.1.0-alpha.13/qryptpath-alpha13-demo-SHA256SUMS.txt) · [MIT notice](https://github.com/mmxb88/QryptPath/releases/download/v0.1.0-alpha.13/qryptpath-alpha13-demo-LICENSE.txt) · [build evidence](https://github.com/mmxb88/QryptPath/actions/runs/47549660272). Download and open locally, or [try the hosted simulator](https://mmxb88.github.io/QryptPath/demo.html). [Live HTTPS and Chrome qualification](https://github.com/mmxb88/QryptPath/actions/runs/47550477395): 80/80 language/viewport/scenario combinations; exact deployed demo hash matched. No physical mobile-device qualification.
-- [Qualification and limitations](https://github.com/mmxb88/QryptPath/blob/v0.1.0-alpha.13/docs/ALPHA13-VALIDATION.md): 584 passed, 14 excluded on the R5.54 parent; 23 additional targeted checks passed on the exact release source.
-- [Independent regression](https://github.com/mmxb88/QryptPath/actions/runs/47548025894) · [Release preflight](https://github.com/mmxb88/QryptPath/actions/runs/47548943803)
-- [Performance benchmark](https://github.com/mmxb88/QryptPath/actions/runs/47547793997): synthetic witnessed SQLCipher workload, median write latency −8.75%, CPU time −6.50%.
+- [Download Alpha 14 source](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-alpha.14)
+- [Qualification and limitations](https://github.com/mmxb88/QryptPath/blob/v0.1.0-alpha.14/docs/ALPHA14-VALIDATION.md): 631 passed, 14 excluded on R6.7; 32 targeted checks passed on the exact released source.
+- [Global regression](https://github.com/mmxb88/QryptPath/actions/runs/47557101287) · [Release preflight](https://github.com/mmxb88/QryptPath/actions/runs/47557389662)
+- [Paired TCP benchmark](https://github.com/mmxb88/QryptPath/actions/runs/47556598270): 480 synthetic operations; at 64 scopes, median loopback read/CAS latency reduced about 93.5%, CPU time 24.7%. No WAN or production throughput claim.
+- [Alpha 13 interactive bilingual MSP demo (offline HTML)](https://github.com/mmxb88/QryptPath/releases/download/v0.1.0-alpha.13/qryptpath-alpha13-msp-demo.html) — 20 synthetic engine-computed scenarios, 10 targeted tests passed, deterministic build; [checksums](https://github.com/mmxb88/QryptPath/releases/download/v0.1.0-alpha.13/qryptpath-alpha13-demo-SHA256SUMS.txt) · [MIT notice](https://github.com/mmxb88/QryptPath/releases/download/v0.1.0-alpha.13/qryptpath-alpha13-demo-LICENSE.txt) · [build evidence](https://github.com/mmxb88/QryptPath/actions/runs/47549660272). Download and open locally, or [try the hosted simulator](https://mmxb88.github.io/QryptPath/demo.html). [Live HTTPS and Chrome qualification](https://github.com/mmxb88/QryptPath/actions/runs/47550477395): 80/80 language/viewport/scenario combinations; exact deployed demo hash matched. No physical mobile-device qualification.
 
-La version Alpha 13 est une préversion de recherche, non certifiée pour la production. Le témoin anti-rejeu indépendant n'a pas de backend matériel ou distant qualifié; les tests Linux ne qualifient ni Windows ni macOS. Aucune donnée réelle ni mise en production n'est autorisée par ces résultats.
+La version Alpha 14 reste expérimentale. Le transport TLS est qualifié en boucle locale, pas sur une autorité physiquement distante. Le rejeu simultané des deux stockages demeure possible. Les tests Linux ne qualifient ni Windows ni macOS; aucune activation en production ni reprise automatique n'est autorisée.
 
-**For MSPs, security architects and researchers:** [Bilingual Alpha 13 evaluation guide](docs/ALPHA13-MSP-EVALUATION.md) — exact release quickstart, synthetic-data evaluation, qualification evidence and independent migration guidance.
+**For MSPs, security architects and researchers:** [Alpha 14 release evidence](https://github.com/mmxb88/QryptPath/blob/v0.1.0-alpha.14/docs/ALPHA14-VALIDATION.md) · [Bilingual Alpha 13 evaluation guide](docs/ALPHA13-MSP-EVALUATION.md) for the existing simulator.
 
 ## Présentation / Overview
 
