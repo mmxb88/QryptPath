@@ -1,0 +1,37 @@
+name: R5.37 integrated backup regression
+on:
+  push:
+    branches: [verification/r537-once]
+    paths: [.github/workflows/r537.yml]
+permissions:
+  contents: read
+jobs:
+  backup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PYTHONPATH: 'tests:.'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Exact public candidate
+        run: |
+          git init candidate
+          cd candidate
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git c4ac37bc253bbb58ed9ee8dade0f2becc52cb66d
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "c4ac37bc253bbb58ed9ee8dade0f2becc52cb66d"
+          test "$(git rev-parse HEAD^{tree})" = "7abc5e77f60096257d6b46e0b2d7cf477c897f1b"
+      - name: Dependencies
+        working-directory: candidate
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --only-binary=:all: -r requirements-backup-lab.txt
+      - name: Integrated backup tests
+        working-directory: candidate
+        run: |
+          .venv/bin/python - <<'PY'
+          import unittest
+          r=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.discover('tests',pattern='test_msp_backup*.py'))
+          print("Discovered",r.testsRun,"skipped",len(r.skipped),"failures",len(r.failures),"errors",len(r.errors))
+          assert r.wasSuccessful() and r.testsRun==81 and not r.skipped
+          PY
