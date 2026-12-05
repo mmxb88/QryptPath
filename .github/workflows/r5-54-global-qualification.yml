@@ -1,0 +1,97 @@
+name: R5.54 global experimental regression
+on:
+  push:
+    branches: [r5.54-global-qualification-candidate]
+    paths: ['.github/workflows/r5-54-global-qualification.yml']
+permissions:
+  contents: read
+jobs:
+  qualification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact public candidate
+        run: |
+          lab=$(mktemp -d /tmp/qryptpath-global.XXXXXXXX)
+          chmod 0755 "$lab"
+          echo "QRYPT_LAB=$lab" >> "$GITHUB_ENV"
+          cd "$lab"
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git ls-files tests
+          sha256sum LICENSE AUTHORS.md CITATION.cff
+      - name: Install existing laboratory dependencies
+        run: |
+          cd "$QRYPT_LAB"
+          umask 022
+          python3.12 -m venv .venv
+          .venv/bin/pip install --only-binary=:all: --require-hashes --no-deps -r requirements-sqlcipher-lab.txt
+          .venv/bin/pip install --only-binary=:all: -r requirements-backup-lab.txt
+          .venv/bin/pip check
+          .venv/bin/python -V
+          .venv/bin/pip freeze
+      - name: Baseline regression including canonical encoding
+        run: |
+          cd "$QRYPT_LAB"
+          unset QRYPTPATH_PQC_LAB
+          PYTHONPATH=tests:. .venv/bin/python - <<'PY'
+          import json, unittest
+          suite = unittest.defaultTestLoader.discover('tests', pattern='test_*.py')
+          count = suite.countTestCases()
+          r = unittest.TextTestRunner(verbosity=2).run(suite)
+          print('R554_BASELINE', json.dumps(dict(discovered=count, ran=r.testsRun,
+              failures=len(r.failures), errors=len(r.errors),
+              skipped=[(str(t), reason) for t, reason in r.skipped],
+              unexpected_successes=len(r.unexpectedSuccesses),
+              expected_failures=len(r.expectedFailures))))
+          if not r.wasSuccessful() or r.testsRun != count or r.expectedFailures:
+              raise SystemExit(1)
+          PY
+      - name: SQLCipher laboratory regression
+        if: always()
+        run: |
+          cd "$QRYPT_LAB"
+          PYTHONPATH=tests:. .venv/bin/python - <<'PY'
+          import glob, json, pathlib, unittest
+          from sqlcipher3 import dbapi2
+          db = dbapi2.connect(':memory:')
+          version = db.execute('PRAGMA cipher_version').fetchone()[0]
+          db.close()
+          if not version.startswith('4.20.0'):
+              raise SystemExit('unexpected SQLCipher version')
+          separate_uid = {'sqlcipher_restore_ipc_lab.py','sqlcipher_portfolio_ipc_lab.py',
+              'sqlcipher_backup_operator_ipc_lab.py','sqlcipher_root_replay_lab.py'}
+          paths = {pathlib.Path(p).name for p in glob.glob('tests/sqlcipher*_lab.py')}
+          expected = {'sqlcipher_backup_registry_lab.py','sqlcipher_backup_lab.py',
+              'sqlcipher_portfolio_lab.py','sqlcipher_rekey_lab.py','sqlcipher_migration_lab.py',
+              'sqlcipher_registry_lab.py','sqlcipher_lab.py','sqlcipher_restore_lab.py',
+              'sqlcipher_restore_anchor_lab.py','sqlcipher_anchored_portfolio_lab.py'} | separate_uid
+          if paths != expected:
+              raise SystemExit('laboratory inventory mismatch: '+str(paths ^ expected))
+          suite = unittest.TestSuite([unittest.defaultTestLoader.discover('tests',pattern=p)
+              for p in sorted(paths-separate_uid)])
+          count=suite.countTestCases()
+          r=unittest.TextTestRunner(verbosity=2).run(suite)
+          print('R554_SQLCIPHER',json.dumps(dict(version=version,discovered=count,ran=r.testsRun,
+              failures=len(r.failures),errors=len(r.errors),skipped=len(r.skipped))))
+          if not r.wasSuccessful() or r.testsRun != count or count != 83 or r.skipped or r.expectedFailures:
+              raise SystemExit(1)
+          PY
+      - name: Separate UID and witnessed replay regression
+        if: always()
+        run: |
+          cd "$QRYPT_LAB"
+          sudo env PYTHONPATH="$PWD/tests:$PWD" "$PWD/.venv/bin/python" - <<'PY'
+          import json, unittest
+          patterns=('sqlcipher_restore_ipc_lab.py','sqlcipher_portfolio_ipc_lab.py',
+                    'sqlcipher_backup_operator_ipc_lab.py','sqlcipher_root_replay_lab.py')
+          suite=unittest.TestSuite([unittest.defaultTestLoader.discover('tests',pattern=p) for p in patterns])
+          count=suite.countTestCases()
+          r=unittest.TextTestRunner(verbosity=2).run(suite)
+          print('R554_UID_REPLAY',json.dumps(dict(discovered=count,ran=r.testsRun,
+              failures=len(r.failures),errors=len(r.errors),skipped=len(r.skipped))))
+          if not r.wasSuccessful() or r.testsRun != count or count != 37 or r.skipped or r.expectedFailures:
+              raise SystemExit(1)
+          PY
