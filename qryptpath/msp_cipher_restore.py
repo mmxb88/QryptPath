@@ -22,7 +22,7 @@ DEST = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\.db', re.ASCII)
 class RestoreExternal(CipherBackupExternal):
     @staticmethod
     def _scope(kind, name):
-        if kind == 'cipher-restore':
+        if type(kind) is str and kind == 'cipher-restore':
             CipherBackupExternal._scope('cipher-finish', name)
         else:
             CipherBackupExternal._scope(kind, name)
