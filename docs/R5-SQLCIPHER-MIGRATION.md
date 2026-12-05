@@ -1,0 +1,7 @@
+# R5.40 — Offline encrypted registry migration candidate
+
+Founder: Maher Daoud-Brikci. MIT for QryptPath code.
+
+Parent 9a57f85cd332c78d8afb6963a1725500cf2c2a60. R5.39 passed 89/89 on run 47541843452. This candidate copies a canonical plaintext backup-key policy into a newly and exclusively created SQLCipher database. It checks the exact external ready reference, validates source schema and integrity, preserves all key-history entries, reopens the encrypted copy and checks the canonical digest, synchronizes the target and its directory, and rechecks the external reference. No external state writes, source deletion, automatic activation or in-place conversion. Refuse known sidecars, symlinks, invalid file ownership/modes, stale references and key reuse. Eight proposed tests.
+
+Caller must stop all writers and protect directory ancestors. External reference equality is not proof of quiescence. Both copies can remain usable if a trusted caller opens them directly: this is a copy preparation procedure, not an atomic deployment cutover. Do not open the candidate for operations until an independently approved cutover excludes the source and every other writer. A failed candidate may remain on disk; never infer eligibility from file existence. Existing plaintext file remains sensitive, including historical filesystem copies; no secure erasure claimed. No production data, physical power-loss qualification, storage-key rotation or portfolio migration. Qualification pending.
