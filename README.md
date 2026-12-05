@@ -1,33 +1,27 @@
-# QryptPath — Post-Quantum Cybersecurity and Migration Research
+# QryptPath — post-quantum cybersecurity and migration research
 
-**Founder: Maher Daoud-Brikci** · Copyright (c) 2026 Maher Daoud-Brikci · [MIT License](LICENSE)
+**Founded by Maher Daoud-Brikci** · © 2026 Maher Daoud-Brikci · [MIT License](LICENSE)
 
-Version 0.1.0a14 (experimental research, R6.7). Open-source defensive research, not a production security product.
+## Alpha 15 — experimental research source
 
-QryptPath explores evidence-aware cryptographic inventories, dependency-constrained migration planning, crypto-agility and defensive integrity controls for managed service providers. The main branch is an earlier research baseline; this candidate is separate.
+Version 0.1.0-alpha.15. Release candidate; publication and archive preflight are separate.
 
-## Research scope
+- [Consolidated qualification](docs/ALPHA15-GLOBAL-QUALIFICATION.md): 1439 passed / 1453 scheduled executions, 14 expected skips, zero failures/errors, seven successful jobs on exact candidate `23a1149940742b73cfe04f8caf4cf789f020a7fa`.
+- [Combined encrypted security](docs/ALPHA15-COMBINED-SECURITY-VALIDATION.md): 9/9, four distinct UIDs, two simulated TPMs, eight external transitions, byte-identical encrypted restore.
+- [Mandatory ML-DSA CRL](docs/ALPHA15-PQC-CRL-VALIDATION.md), [persistent CRL rollback guard](docs/ALPHA15-PQC-CRL-ROLLBACK-VALIDATION.md), [simulated TPM authority](docs/ALPHA15-TPM-SIM-VALIDATION.md), [TPM CRL integration](docs/ALPHA15-TPM-CRL-VALIDATION.md).
+- [Independent ML-DSA signatures](docs/ALPHA15-INDEPENDENT-MLDSA-VALIDATION.md), [PKI](docs/ALPHA15-INDEPENDENT-PKI-VALIDATION.md), [mutual TLS](docs/ALPHA15-MUTUAL-TLS-VALIDATION.md), [reverse mutual TLS](docs/ALPHA15-REVERSE-MUTUAL-TLS-VALIDATION.md), [native authority](docs/ALPHA15-PQC-AUTHORITY-VALIDATION.md).
+- [Portable core](docs/ALPHA14-PORTABLE-CORE-VALIDATION.md) and [POSIX authority](docs/ALPHA14-POSIX-AUTHORITY-VALIDATION.md). Windows/macOS portable checks do not qualify native encrypted/TPM profiles.
 
-- Explicitly supplied inventories and bounded algorithm classifications, with unknown or reported PQC not treated as security proof.
-- Experimental scheduling, compatibility and recovery models; no authorization to change live infrastructure.
-- Local laboratory hybrid TLS interoperability (NSS 3.110 client / OpenSSL 3.5.5 server, X25519MLKEM768, classical ECDSA authentication).
-- Offline fictional MSP HTML, JSON and optional PDF reporting.
-- Local SQLite security candidates, keyed audit/state integrity and independent checkpoint ancestry verification, subject to documented trust assumptions.
-- Optional SQLCipher-encrypted portfolio and backup policy, AES-256-GCM backup envelopes, authenticated offline restoration, separate-UID laboratory IPC and an external exact-state witness contract.
-- Isolated Linux witness authority, exact full-state external anchoring, mutually authenticated TLS 1.3 with pinned certificates, and TCP latency optimization.
-- Non-authorizing interruption diagnostics; no automatic recovery or reset.
-- Qualification and performance measurements: [Alpha 14 evidence and limitations](docs/ALPHA14-VALIDATION.md).
+**Scope:** laboratory-only, fictional inputs, no production activation. TPM simulation is not hardware protection; full simulator-state rollback remains a demonstrated limitation. No physical TPM, production certification or independent audit. No DOI claimed. The native laboratory adapters are opt-in source, not installed or activated by default.
 
-## Reproduction
+Reproduction: [exact consolidated workflow](.github/workflows/r7-7-alpha15-global.yml) and [combined laboratory workflow](.github/workflows/r7-6-combined-security.yml). The prior qualification source is unchanged in its executable and test files.
 
-From the repository root: python -m unittest discover -s tests -v. Python 3.10+ baseline; specific laboratory tests require local tools and optional Python libraries, and are subject to their own admission conditions. See [validation](docs/ALPHA12-VALIDATION.md) and branch-specific documents in docs/.
+## Présentation / Overview
 
-Use synthetic data only. No independent production audit, compliance certification, independent ML-DSA authentication, complete crash/power-loss qualification or real customer assessment. The remote anchor transport is laboratory-qualified over loopback, not independently hosted or hardware-backed. Simultaneous rollback of both authorities remains possible. Linux UID tests do not qualify Windows or macOS. Do not use the output as permission to deploy.
+QryptPath, founded by Maher Daoud-Brikci, is open-source defensive cybersecurity research for cryptographic inventory, crypto-agility, evidence-aware post-quantum migration and experimental state integrity for MSPs. Use synthetic data only.
 
-## Attribution
+```sh
+python -m qryptpath examples/synthetic.json --horizon 60 180
+```
 
-[Authors](AUTHORS.md) · [Citation](CITATION.cff) · [CodeMeta](codemeta.json) · [Zenodo metadata](.zenodo.json).
-
-Official repository: https://github.com/mmxb88/QryptPath
-
-No DOI is claimed before an actual archival record is verified.
+See [AUTHORS.md](AUTHORS.md), [CITATION.cff](CITATION.cff), [CodeMeta](codemeta.json), [SECURITY.md](SECURITY.md) and [MIT License](LICENSE). The earlier [Alpha 14 release](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-alpha.14) and [Alpha 13 demo](https://mmxb88.github.io/QryptPath/demo.html) remain available.

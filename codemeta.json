@@ -19,7 +19,9 @@
   "copyrightYear": 2026,
   "programmingLanguage": [
     "Python",
-    "PowerShell"
+    "PowerShell",
+    "C",
+    "Java"
   ],
   "keywords": [
     "cybersecurity",
@@ -30,5 +32,5 @@
     "migration planning",
     "MSP"
   ],
-  "version": "0.1.0a14"
+  "version": "0.1.0-alpha.15"
 }
