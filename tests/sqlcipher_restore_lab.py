@@ -42,7 +42,7 @@ class RestoreLab(unittest.TestCase):
         self.assertEqual(source.read_bytes(), before)
         self.assertEqual((self.f.data / self.f.name).read_bytes(), envelope)
         self.assertFalse(self.ext.read()[2])
-        self.assertEqual(self.ext.read()[0], 4)
+        self.assertEqual(self.ext.read()[0], 3)
 
     def test_never_overwrites(self):
         self.published()
@@ -121,4 +121,16 @@ class RestoreLab(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.restore(name='../escape.db')
         self.assertEqual(self.ext.read(), before)
+        self.assertFalse(any(self.out.iterdir()))
+
+    def test_newer_checkpoint_refuses_old_backup(self):
+        self.published()
+        from test_msp_portfolio import document
+        portfolio = self.f.f.f
+        portfolio.p.put(portfolio.token, 'a', document('a'), 1)
+        current = self.f.f.f.checkpoint()
+        self.assertNotEqual(current, self.f.f.cp)
+        with self.assertRaises(PermissionError):
+            self.restore(expected=current)
+        self.assertTrue(self.ext.read()[2])
         self.assertFalse(any(self.out.iterdir()))
