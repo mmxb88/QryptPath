@@ -2,6 +2,9 @@
 import hashlib
 import json
 import statistics
+import subprocess
+import tempfile
+from pathlib import Path
 import time
 import unittest
 from unittest.mock import patch
@@ -57,10 +60,47 @@ class NativeLab(fixture.Lab):
         self.assertEqual(old,self.anchor.path.read_bytes())
         self.assertEqual(self.anchor.read(I),(0,A))
 
+class BenchmarkLogging:
+    # The short-case fixture uses an unread stderr pipe. Long runs must
+    # not block the simulator when that pipe fills. Retain diagnostics
+    # in a private temporary file instead; do not change the TPM timeout.
+    def start(self):
+        self.sock.unlink(missing_ok=True)
+        Path(str(self.sock)+'.ctrl').unlink(missing_ok=True)
+        self.log=tempfile.TemporaryFile(dir=self.base)
+        self.addCleanup(self.log.close)
+        self.proc=subprocess.Popen(['swtpm','socket','--tpm2','--tpmstate','dir='+str(self.state),
+            '--server','type=unixio,path='+str(self.sock),
+            '--ctrl','type=unixio,path='+str(self.sock)+'.ctrl',
+            '--flags','not-need-init,startup-clear'],stdout=subprocess.DEVNULL,stderr=self.log)
+        for _ in range(200):
+            if self.proc.poll() is not None:
+                self.log.seek(0)
+                self.fail(self.log.read(4096).decode(errors='replace'))
+            if self.sock.is_socket() and Path(str(self.sock)+'.ctrl').is_socket():
+                return
+            time.sleep(.01)
+        self.fail('simulator socket timeout')
+
+    def stop(self):
+        if self.proc is not None:
+            if self.proc.poll() is None:
+                self.proc.terminate()
+                try: self.proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    self.proc.kill(); self.proc.wait()
+            self.proc=None
+
+class BenchCLI(BenchmarkLogging,fixture.Lab):
+    pass
+
+class BenchNative(BenchmarkLogging,NativeLab):
+    pass
+
 class PairedBenchmark(unittest.TestCase):
     def test_paired(self):
-        old=fixture.Lab()
-        new=NativeLab()
+        old=BenchCLI()
+        new=BenchNative()
         for obj in (old,new):
             self.addCleanup(obj.doCleanups)
             obj.setUp(); obj.init()
