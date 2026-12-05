@@ -1,0 +1,39 @@
+name: R5.36 crash and portable regression
+on:
+  push:
+    branches: [verification/r536-once]
+    paths: [.github/workflows/r536.yml]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PYTHONPATH: 'tests:.'
+      PYTHONDONTWRITEBYTECODE: '1'
+      QRYPTPATH_PQC_LAB: '0'
+    steps:
+      - name: Exact candidate
+        run: |
+          git init candidate
+          cd candidate
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git 9bcdf36fdb7ebb68d39316cd51fa8ee9f0f4288b
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "9bcdf36fdb7ebb68d39316cd51fa8ee9f0f4288b"
+          test "$(git rev-parse HEAD^{tree})" = "73e5d2c76e9babc7ce95a2e525518051cf975d35"
+      - name: Dependencies
+        working-directory: candidate
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --only-binary=:all: -r requirements-backup-lab.txt reportlab==4.4.9 pypdf==5.9.0
+      - name: Portable regression and crash boundaries
+        working-directory: candidate
+        run: |
+          .venv/bin/python - <<'PY'
+          import unittest
+          r=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.discover('tests'))
+          print("Discovered",r.testsRun,"skipped",len(r.skipped),"failures",len(r.failures),"errors",len(r.errors))
+          assert r.wasSuccessful() and r.testsRun==468 and len(r.skipped)==9
+          assert all(t.__class__.__module__ in ('test_pqc_lab','test_pqc_nss_lab','test_pqc_trust_lab') and reason=='explicit local lab opt-in' for t,reason in r.skipped)
+          PY
