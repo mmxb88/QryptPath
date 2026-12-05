@@ -68,14 +68,17 @@ class KeyringWitness:
         finally: db.close()
         return cls(path)
 
+    def _transaction(self):
+        return _locked(self._path)
+
     def status(self):
-        with _locked(self._path) as db:
+        with self._transaction() as db:
             epoch,active,_,_=_state(db)
             return dict(epoch=epoch,active=active is not None,checkpoint=Witness._read(db))
 
     def change(self,admin_key,expected_epoch,new_key=None):
         """Trusted administrator: revoke (None) or rotate to a never-used key."""
-        with _locked(self._path) as db:
+        with self._transaction() as db:
             epoch,active,admin,state=_state(db)
             if not hmac.compare_digest(fingerprint(admin_key),admin): raise PermissionError('admin denied')
             if type(expected_epoch) is not int or expected_epoch!=epoch: raise ValueError('key epoch conflict')
@@ -99,7 +102,7 @@ class KeyringWitness:
                 p['purpose']!='qryptpath-recovery-v1' or type(mac) is not str or not HEX.fullmatch(mac)):
             raise ValueError('invalid approval')
         p=_payload(p['previous'],p['approved'],p['issued'],p['expires'])
-        with _locked(self._path) as db:
+        with self._transaction() as db:
             epoch,active,_,state=_state(db)
             if not hmac.compare_digest(fingerprint(state_key),state): raise PermissionError('state key denied')
             if active is None or not hmac.compare_digest(fingerprint(approval_key),active): raise PermissionError('approval key inactive')
