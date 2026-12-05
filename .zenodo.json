@@ -17,12 +17,5 @@
     "cryptographic inventory",
     "migration planning",
     "managed service providers"
-  ],
-  "related_identifiers": [
-    {
-      "identifier": "https://github.com/mmxb88/QryptPath",
-      "relation": "isSupplementTo",
-      "resource_type": "software"
-    }
   ]
 }
