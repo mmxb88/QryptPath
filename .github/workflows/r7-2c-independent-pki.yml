@@ -1,0 +1,30 @@
+name: R7.2c independent ML-DSA PKI
+on:
+  push:
+    branches: [r7.2c-independent-pki-candidate]
+    paths: ['.github/workflows/r7-2c-independent-pki.yml']
+permissions:
+  contents: read
+jobs:
+  pki:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact candidate
+        run: |
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Prepare official Fedora laboratory
+        run: |
+          docker pull registry.fedoraproject.org/fedora:44
+          docker image inspect registry.fedoraproject.org/fedora:44 --format '{{.Id}} {{json .RepoDigests}}'
+          docker build --pull=false -t qryptpath-r72c-lab - <<'DOCKER'
+          FROM registry.fedoraproject.org/fedora:44
+          RUN dnf -y install python3 openssl java-25-openjdk-devel && dnf clean all
+          DOCKER
+          docker image inspect qryptpath-r72c-lab --format '{{.Id}}'
+      - name: Independent certificate-chain verification without network
+        run: |
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m -v "$PWD:/src:ro" -w /src -e PYTHONDONTWRITEBYTECODE=1 qryptpath-r72c-lab sh -ec 'rpm -q python3 openssl openssl-libs java-25-openjdk-devel; python3 tests/independent_mldsa_pki_lab.py'
