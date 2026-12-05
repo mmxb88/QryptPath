@@ -1,0 +1,31 @@
+name: R8.5 protected NV simulator laboratory
+on:
+  push:
+    branches: [r8.5-protected-nv-candidate]
+    paths: ['.github/workflows/r8-5-protected-nv.yml']
+permissions:
+  contents: read
+jobs:
+  activation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Fetch exact candidate
+        run: |
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git 0c6f427fb7fbd2546c604192ef9d358e2f69bf33
+          git diff --exit-code 0c6f427fb7fbd2546c604192ef9d358e2f69bf33 HEAD -- qryptpath LICENSE AUTHORS.md
+      - name: Build laboratory dependencies
+        run: |
+          docker pull registry.fedoraproject.org/fedora:44
+          docker image inspect registry.fedoraproject.org/fedora:44 --format '{{.Id}} {{json .RepoDigests}}'
+          docker build --pull=false -t qryptpath-r85 -f - . <<'DOCKER'
+          FROM registry.fedoraproject.org/fedora:44
+          RUN dnf -y install python3 python3-cryptography swtpm tpm2-tools tpm2-tss && dnf clean all
+          DOCKER
+      - name: Run 42 retained tests and 11 protected NV tests
+        run: |
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m -v "$PWD:/src:ro" -w /src -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/src:/src/tests:/src/experimental/tpm-authority qryptpath-r85 sh -ec 'test ! -e /dev/tpm0; test ! -e /dev/tpmrm0; rpm -q python3 python3-cryptography swtpm tpm2-tools tpm2-tss; python3 tests/tpm_readonly_admission_lab.py; python3 tests/tpm_ek_evidence_lab.py; python3 tests/tpm_credential_activation_lab.py; python3 tests/tpm_quote_evidence_lab.py; python3 tests/tpm_protected_nv_lab.py'
