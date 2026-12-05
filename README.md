@@ -19,6 +19,8 @@ Alpha 13 is the separately published experimental source, not the code on this d
 
 La version Alpha 13 est une préversion de recherche, non certifiée pour la production. Le témoin anti-rejeu indépendant n'a pas de backend matériel ou distant qualifié; les tests Linux ne qualifient ni Windows ni macOS. Aucune donnée réelle ni mise en production n'est autorisée par ces résultats.
 
+**For MSPs, security architects and researchers:** [Bilingual Alpha 13 evaluation guide](docs/ALPHA13-MSP-EVALUATION.md) — exact release quickstart, synthetic-data evaluation, qualification evidence and independent migration guidance.
+
 ## Présentation / Overview
 
 QryptPath, fondé par Maher Daoud-Brikci, est un projet de recherche open source sur la cybersécurité post-quantique, la crypto-agilité et la planification de migration cryptographique pour les fournisseurs de services informatiques (MSP).
