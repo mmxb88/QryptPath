@@ -1,0 +1,31 @@
+name: R7.5 simulated TPM authority
+on:
+  push:
+    branches: [r7.5-tpm-simulator-candidate]
+    paths: ['.github/workflows/r7-5-tpm-sim.yml']
+permissions:
+  contents: read
+jobs:
+  authority:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact candidate
+        run: |
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git 6d82159813b36e1160bfcbe82bbfdfdf06187019
+          git diff --exit-code 6d82159813b36e1160bfcbe82bbfdfdf06187019 HEAD -- qryptpath/
+      - name: Build simulator image
+        run: |
+          docker pull ubuntu:24.04
+          docker image inspect ubuntu:24.04 --format '{{.Id}} {{json .RepoDigests}}'
+          docker build --pull=false -t qryptpath-r75-lab -f - . <<'DOCKER'
+          FROM ubuntu:24.04
+          RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends swtpm tpm2-tools libtss2-tcti-swtpm0t64 python3 python3-cryptography && rm -rf /var/lib/apt/lists/*
+          DOCKER
+      - name: Execute seven exact TPM simulator cases
+        run: |
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m -v "$PWD:/src:ro" -w /src -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/src:/src/experimental/tpm-authority qryptpath-r75-lab sh -ec 'test ! -e /dev/tpm0; test ! -e /dev/tpmrm0; dpkg-query -W swtpm tpm2-tools libtss2-tcti-swtpm0t64 python3; swtpm --version; tpm2_nvread --version; python3 tests/tpm_sim_authority_lab.py'
