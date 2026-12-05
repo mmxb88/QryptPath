@@ -1,0 +1,37 @@
+name: R5.38 SQLCipher admission
+on:
+  push:
+    branches: [verification/r538-once]
+    paths: [.github/workflows/r538.yml]
+permissions:
+  contents: read
+jobs:
+  cipher:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Fetch exact candidate
+        run: |
+          git init candidate
+          cd candidate
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git bc9fcaed24e1dc3f6d644dcf4b2ea2278598c058
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "bc9fcaed24e1dc3f6d644dcf4b2ea2278598c058"
+          test "$(git rev-parse HEAD^{tree})" = "58e750b20d66f04b24666beba8a9b7ba29154f87"
+      - name: Install exact laboratory wheel
+        working-directory: candidate
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python --version
+          .venv/bin/pip install --only-binary=:all: --require-hashes --no-deps -r requirements-sqlcipher-lab.txt
+      - name: Synthetic database encryption tests
+        working-directory: candidate
+        run: |
+          .venv/bin/python - <<'PY'
+          import unittest
+          r=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.discover('tests',pattern='sqlcipher_lab.py'))
+          print("Discovered",r.testsRun,"skipped",len(r.skipped),"failures",len(r.failures),"errors",len(r.errors))
+          assert r.wasSuccessful() and r.testsRun==7 and not r.skipped
+          PY
