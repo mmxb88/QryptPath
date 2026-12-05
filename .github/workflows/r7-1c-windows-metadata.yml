@@ -1,0 +1,49 @@
+name: R7.1c native Windows metadata
+on:
+  push:
+    branches: [r7.1c-windows-collector-candidate]
+    paths: ['.github/workflows/r7-1c-windows-metadata.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fetch exact candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git config core.autocrlf false
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Native isolated synthetic certificate store
+        shell: pwsh
+        run: |
+          $PSVersionTable.PSVersion.ToString()
+          & ./tests/windows_native_metadata_lab.ps1
+      - name: Validate actual native aggregate with Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Parse fixture and verify unchanged parser
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, os, pathlib
+          from qryptpath.windows_store import parse_store
+          p=pathlib.Path(os.environ['RUNNER_TEMP'])/'qryptpath-synthetic-windows.json'
+          raw=json.loads(p.read_text(encoding='utf-8'))
+          assert set(raw)=={'schema','location','store','total','rows'}
+          assert raw['total']==3 and len(raw['rows'])==2
+          pairs={(r['public_key_oid'],r['signature_oid']):r['count'] for r in raw['rows']}
+          assert pairs=={('1.2.840.113549.1.1.1','1.2.840.113549.1.1.11'):2,
+                        ('1.2.840.10045.2.1','1.2.840.10045.4.3.2'):1}
+          result=parse_store(raw)
+          assert result['total']==3 and result['coverage']=='unknown'
+          assert result['assurance']=='none' and result['chain_verified'] is False
+          print('WINDOWS_METADATA_PARSED',json.dumps(dict(total=result['total'],rows=len(result['rows']),assurance=result['assurance'])))
+          PY
+          python -m unittest discover -s tests -p test_windows_store.py -v
