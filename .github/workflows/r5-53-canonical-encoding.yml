@@ -1,0 +1,52 @@
+name: R5.53 canonical encoding parity and benchmark
+on:
+  push:
+    branches: [r5.53-canonical-encoding-candidate]
+    paths: ['.github/workflows/r5-53-canonical-encoding.yml']
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fetch exact candidate and reference
+        run: |
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA" 2b301eab434e0e569330b0e4d012cde2fd5c69ab
+          git checkout --detach "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git worktree add --detach "$RUNNER_TEMP/qrypt-base" 2b301eab434e0e569330b0e4d012cde2fd5c69ab
+          cp tests/benchmark_r553_worker.py "$RUNNER_TEMP/benchmark_r553_worker.py"
+      - name: Install existing laboratory dependencies
+        run: |
+          python3.12 -m venv .venv
+          .venv/bin/pip install --only-binary=:all: --require-hashes --no-deps -r requirements-sqlcipher-lab.txt
+          .venv/bin/pip install --only-binary=:all: -r requirements-backup-lab.txt
+          .venv/bin/pip check
+      - name: Qualify encoding parity
+        run: |
+          PYTHONPATH=tests:. .venv/bin/python -m unittest discover -s tests -p test_msp_canonical_encoding.py -v
+      - name: Paired full transaction benchmark
+        run: |
+          .venv/bin/python - <<'PY'
+          import json, os, pathlib, statistics, subprocess, sys
+          candidate = pathlib.Path.cwd()
+          temp = pathlib.Path(os.environ['RUNNER_TEMP'])
+          roots = {'base':temp/'qrypt-base','candidate':candidate}
+          results = {k:[] for k in roots}
+          for i in range(5):
+              for k in (('base','candidate') if i%2==0 else ('candidate','base')):
+                  root = roots[k]
+                  env = dict(os.environ, PYTHONPATH=str(root/'tests')+':'+str(root))
+                  raw = subprocess.check_output([sys.executable,str(temp/'benchmark_r553_worker.py')],cwd=root,env=env,text=True)
+                  record = json.loads(raw)
+                  results[k].append(record)
+                  print(k,i,raw.strip(),flush=True)
+          metrics = {}
+          for k, rows in results.items():
+              metrics[k] = {n:statistics.median(r[n] for r in rows) for n in ('cpu_ms','peak_rss_kib','storage_bytes')}
+              metrics[k].update({n+'_ms':statistics.median(r['medians_ms'][n] for r in rows) for n in ('read','put','assess')})
+          print('R553_METRICS',json.dumps(metrics,sort_keys=True))
+          print('R553_CHANGE_PERCENT',json.dumps({n:100*(metrics['candidate'][n]/v-1) for n,v in metrics['base'].items()},sort_keys=True))
+          PY
