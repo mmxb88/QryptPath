@@ -119,7 +119,10 @@ class RemoteLab(unittest.TestCase):
         with patch('qryptpath.msp_remote_authority_anchor._pin',side_effect=check):
             with self.serve(expected=[True]):
                 self.assertEqual(self.client().read(I),(0,A))
-        self.assertEqual(options,[1,1])
+        # TCP_NODELAY is a boolean socket option; Darwin reports a nonzero
+        # flag value rather than necessarily the integer 1.
+        self.assertEqual(len(options),2)
+        self.assertTrue(all(value != 0 for value in options))
 
     def test_stale_cas_denied(self):
         c=self.client()
