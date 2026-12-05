@@ -17,5 +17,6 @@
     "cryptographic inventory",
     "migration planning",
     "managed service providers"
-  ]
+  ],
+  "version": "0.1.0a12"
 }

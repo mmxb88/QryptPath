@@ -1,24 +1,29 @@
-# QryptPath — post-quantum cybersecurity and migration research
+# QryptPath — Post-Quantum Cybersecurity and Migration Research
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+**Founder: Maher Daoud-Brikci** · Copyright (c) 2026 Maher Daoud-Brikci · [MIT License](LICENSE)
 
-**Founded by Maher Daoud-Brikci** · © 2026 Maher Daoud-Brikci · [MIT License](LICENSE)
+Version 0.1.0a12 (experimental archival candidate, R5.12). Open-source defensive research, not a production security product.
 
-Version 0.1.0a1 | Experimental | Offline | No deployment functionality
+QryptPath explores evidence-aware cryptographic inventories, dependency-constrained migration planning, crypto-agility and defensive integrity controls for managed service providers. The main branch is an earlier research baseline; this candidate is separate.
 
-QryptPath explores evidence-aware, dependency-constrained post-quantum migration for MSPs. The prototype consumes an explicitly provided, single-tenant JSON inventory, classifies a finite algorithm vocabulary by cryptographic role and computes a dependency-only critical-path lower bound. It evaluates a scenario interval for confidentiality-related timing risk. It does not scan, validate cryptographic implementations, perform cryptography or certify compliance. Unknown and reported PQC are not proof of security.
+## Research scope
 
-## Run from repository root (Python 3.10+, no external dependencies)
+- Explicitly supplied inventories and bounded algorithm classifications, with unknown or reported PQC not treated as security proof.
+- Experimental scheduling, compatibility and recovery models; no authorization to change live infrastructure.
+- Local laboratory hybrid TLS interoperability (NSS 3.110 client / OpenSSL 3.5.5 server, X25519MLKEM768, classical ECDSA authentication).
+- Offline fictional MSP HTML, JSON and optional PDF reporting.
+- Local SQLite security candidates, keyed audit/state integrity and independent checkpoint ancestry verification, subject to documented trust assumptions.
 
-```sh
-python -m unittest discover -s tests -v
-python -m qryptpath examples/synthetic.json --horizon 60 180
-```
+## Reproduction
 
-The horizon is an illustrative user-supplied interval in months, not a forecast. The input is synthetic. Dependencies mean 'must complete before'; durations are estimated. The schedule assumes unlimited resources and does not imply a deployable plan. The criticality field is preserved but does not yet optimize order. References are opaque identifiers, not authenticated evidence. Do not supply secrets or real customer identifiers.
+From the repository root: python -m unittest discover -s tests -v. Python 3.10+ baseline; specific laboratory tests require local tools and optional Python libraries, and are subject to their own admission conditions. See [validation](docs/ALPHA12-VALIDATION.md) and branch-specific documents in docs/.
 
-See `docs/RESEARCH.md`, `docs/ROADMAP.md`, `SECURITY.md`, and `docs/VALIDATION.md`. QryptPath project code is licensed under MIT; see [LICENSE](LICENSE), [AUTHORS.md](AUTHORS.md) and [CITATION.cff](CITATION.cff). No GitHub Actions workflows are included.
+Use synthetic data only. No independent production audit, compliance certification, independent ML-DSA authentication, complete crash/power-loss qualification or real customer assessment. Do not use the output as permission to deploy.
 
-## Experimental development candidate R5.12
+## Attribution
 
-This branch extends the original prototype with constrained migration planning, local cryptographic interoperability laboratories, offline MSP reporting, tenant-scoped SQLite storage, session controls, keyed audit/state integrity and checkpoint ancestry verification. These are experimental laboratory controls, not production certification or authorization to migrate real infrastructure. See the branch-specific documentation in `docs/`.
+[Authors](AUTHORS.md) · [Citation](CITATION.cff) · [CodeMeta](codemeta.json) · [Zenodo metadata](.zenodo.json).
+
+Official repository: https://github.com/mmxb88/QryptPath
+
+No DOI is claimed before an actual archival record is verified.
