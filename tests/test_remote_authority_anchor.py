@@ -110,6 +110,17 @@ class RemoteLab(unittest.TestCase):
             self.assertEqual(c.advance(I,(0,A),B),(1,B))
             self.assertEqual(c.read(I),(1,B))
 
+    def test_tcp_nodelay_on_both_authenticated_peers(self):
+        from qryptpath.msp_remote_authority_anchor import _pin
+        options=[]
+        def check(tls,expected):
+            _pin(tls,expected)
+            options.append(tls.getsockopt(socket.IPPROTO_TCP,socket.TCP_NODELAY))
+        with patch('qryptpath.msp_remote_authority_anchor._pin',side_effect=check):
+            with self.serve(expected=[True]):
+                self.assertEqual(self.client().read(I),(0,A))
+        self.assertEqual(options,[1,1])
+
     def test_stale_cas_denied(self):
         c=self.client()
         with self.serve(2,[True,False]):
