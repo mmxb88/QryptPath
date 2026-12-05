@@ -33,6 +33,6 @@ jobs:
           DOCKER
           rm -rf "$build_context"
           docker image inspect qryptpath-r74-lab --format '{{.Id}}'
-      - name: Execute nine mandatory CRL authority cases
+      - name: Execute exact nine-case mandatory CRL inventory
         run: |
           docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m -v "$PWD:/src:ro" -w /src -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/src:/src/experimental/pqc-authority qryptpath-r74-lab sh -ec 'rpm -q python3 openssl openssl-libs gcc python3-cryptography; sha256sum /opt/qryptpath/*; cmp /opt/qryptpath/strict_profile.h /src/experimental/pqc-authority/strict_profile.h; cmp /opt/qryptpath/native_crl_transport.c /src/experimental/pqc-authority/native_crl_transport.c; python3 tests/pqc_crl_authority_lab.py'
