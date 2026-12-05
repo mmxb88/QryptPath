@@ -1,0 +1,34 @@
+name: R5.43 paired encrypted portfolio benchmark
+on:
+  push:
+    branches: [verification/r543-once]
+    paths: [.github/workflows/r543.yml]
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONPATH: 'tests:.'
+    steps:
+      - name: Fetch exact candidate
+        run: |
+          git init candidate
+          cd candidate
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git 3f271788ea31427f6f819e4f96b1d5a0d069f231
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "3f271788ea31427f6f819e4f96b1d5a0d069f231"
+          test "$(git rev-parse HEAD^{tree})" = "cbb60146026449f6f780d237139f4230de7347de"
+      - name: Install exact benchmark dependencies
+        working-directory: candidate
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --only-binary=:all: --require-hashes --no-deps -r requirements-sqlcipher-lab.txt
+          .venv/bin/pip install --only-binary=:all: -r requirements-backup-lab.txt
+          .venv/bin/pip check
+      - name: Measure paired workloads
+        working-directory: candidate
+        run: |
+          .venv/bin/python tests/sqlcipher_benchmark.py
