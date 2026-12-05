@@ -1,0 +1,5 @@
+# R3.1 — Experimental bounded scheduling oracle
+
+Synthetic model only. Fixed-duration tasks, one resource pool, integer periods, at most eight tasks and 24 periods. Explicit dependencies and deadlines. Lexicographic objective: maximum nonnegative completion-plus-offset margin, then makespan, then starts in identifier order. Offsets are supplied scenarios, not inferred risk or forecasts. A search limit does not certify optimality or infeasibility; any incumbent is only a model-feasible candidate. No authorization or integration with the evidence graph.
+
+Targeted local tests: Python 3.13.5, six methods passed in 0.033 s, including 150 seeded four-task instances against independent exhaustive enumeration. Local harness used the identifier and integer helpers reproduced from the reference core, not a full repository checkout. Historical regression not rerun. No Windows, production, compatibility, alternative, rollback, or policy qualification. Next: exact reference-tree regression and multi-resource/alternative modeling.
