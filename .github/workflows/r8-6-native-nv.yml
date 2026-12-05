@@ -1,4 +1,4 @@
-name: R8.6 native NV paired benchmark
+name: R8.6b native NV paired benchmark with private simulator logs
 on:
   push:
     branches: [r8.6-native-nv-candidate]
