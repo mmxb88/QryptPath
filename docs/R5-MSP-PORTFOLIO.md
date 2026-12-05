@@ -1,0 +1,5 @@
+# R5.5 — In-process portfolio authorization candidate
+
+Parent 2489e0b99540602b72bc3898fb05355a10d8666b. Six targeted tests passed in 0.009 s. Full regression 246/246 in 21.550 s; QRYPTPATH_PQC_LAB=1 PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -v. Regression log SHA-256 ac2f08a8545e5843414d9caacfde14f295ea876b2a1c65950192ee4c413bfd95.
+
+Explicit trusted principal and tenant grants, viewer/editor roles, deny by default, tenant-scoped inventory and analysis, defensive copies, dependency validation, atomic compare-and-update revisions in one process. A 32-attempt concurrent write test accepted one update and rejected 31 stale revisions. Grants are fixed at construction. The principal must be supplied by trusted authenticated upstream code, never by a caller-controlled request field. This is not authentication, database isolation, durable storage, distributed concurrency, grant revocation, audit logging, authenticated report export or a production security boundary. No interface integration or real client data. Next: durable storage and authenticated request binding with negative authorization tests.
