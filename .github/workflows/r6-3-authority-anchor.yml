@@ -16,7 +16,7 @@ jobs:
           git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-      - name: Qualify exact-state protocol without optional dependencies
+      - name: Qualify exact-state protocol and active-instance fault injection
         run: |
           python3.12 - <<'PY'
           import unittest
