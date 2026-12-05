@@ -1,0 +1,53 @@
+name: R7.8 Alpha 15 experimental publication
+on:
+  push:
+    branches: [r7.8-alpha15-release-candidate]
+    paths: ['.github/workflows/r7-8-alpha15-publish.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      TARGET: 0c6f427fb7fbd2546c604192ef9d358e2f69bf33
+      TAG: v0.1.0-alpha.15
+      ARCHIVE_SHA256: 8d6a159a394a5b3d376c0418cff16f2f0bb12ba88dd0ef2a884d54c7caaaaf0d
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Verify successful exact preflight and no existing tag
+        run: |
+          set -euo pipefail
+          gh api repos/mmxb88/QryptPath/actions/runs/47576157766 --jq '[.head_sha,.conclusion]|join(" ")' | grep -Fx '0b99c4057fa8cd01096816ad734158e618fff640 success'
+          test -z "$(git ls-remote --tags https://github.com/mmxb88/QryptPath.git "refs/tags/$TAG")"
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$TARGET"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$TARGET"
+          git archive --format=tar.gz --prefix=qryptpath-0.1.0-alpha.15/ "$TARGET" > qryptpath-0.1.0-alpha.15.tar.gz
+          printf '%s  %s\n' "$ARCHIVE_SHA256" qryptpath-0.1.0-alpha.15.tar.gz > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          test "$(wc -c < qryptpath-0.1.0-alpha.15.tar.gz)" -eq 322518
+      - name: Publish experimental prerelease at verified commit
+        run: |
+          set -euo pipefail
+          cat > /tmp/alpha15-notes.md <<'NOTES'
+          QryptPath — founded by Maher Daoud-Brikci. Copyright 2026 Maher Daoud-Brikci. MIT.
+
+          Experimental defensive cybersecurity research; synthetic laboratory data only. No production activation or certification.
+
+          Source commit: 0c6f427fb7fbd2546c604192ef9d358e2f69bf33.
+          Qualified executable/test source: 23a1149940742b73cfe04f8caf4cf789f020a7fa.
+          [Consolidated qualification](https://github.com/mmxb88/QryptPath/actions/runs/47575813602): 1439 successful executions / 1453 scheduled, 14 expected skips, zero failures/errors, seven jobs. Counts include repeated platform/profile executions. [Release preflight](https://github.com/mmxb88/QryptPath/actions/runs/47576157766): 21/21; 400 files checked against the exact Git objects, deterministic source archive.
+
+          Native hybrid mutual TLS, ML-DSA-65 CRLs, persistent signed CRL rotation, exact-state simulated TPM authority, and combined encrypted SQLCipher backup/restore are experimental laboratory profiles. Windows/macOS portable results do not qualify native PQ, SQLCipher or TPM profiles. No physical TPM or independent security audit. Full simulator rollback remains a demonstrated limitation.
+
+          The attached source archive is the preflight-verified archive. Verify against SHA256SUMS.txt. The default branch remains the historical research baseline. No DOI or package-registry publication claimed.
+          NOTES
+          gh release create "$TAG" qryptpath-0.1.0-alpha.15.tar.gz SHA256SUMS.txt --repo mmxb88/QryptPath --target "$TARGET" --prerelease --title "QryptPath 0.1.0 Alpha 15 — Experimental Post-Quantum Security Research" --notes-file /tmp/alpha15-notes.md
+          gh release view "$TAG" --repo mmxb88/QryptPath --json tagName,isPrerelease,targetCommitish,url,assets
+          test "$(git ls-remote https://github.com/mmxb88/QryptPath.git "refs/tags/$TAG" | cut -f1)" = "$TARGET"
+          verify=$(mktemp -d)
+          gh release download "$TAG" --repo mmxb88/QryptPath --dir "$verify" --pattern qryptpath-0.1.0-alpha.15.tar.gz --pattern SHA256SUMS.txt
+          (cd "$verify" && sha256sum -c SHA256SUMS.txt && cmp SHA256SUMS.txt "$GITHUB_WORKSPACE/SHA256SUMS.txt")
