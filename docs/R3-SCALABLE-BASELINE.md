@@ -1,0 +1,7 @@
+# R3.5a — Scalable fixed-action heuristic baseline
+
+Parent 50030a190dcabbe3665e0f27e519a1276422e855, tree acdf9587aa190cd24a1e7f8e7cf3620ef5c61e7f. Linux Python 3.13.5. Targeted 5/5 tests in 0.117 s; full regression 166/166 in 10.555 s. Local log SHA-256 7de44b9f1307ea048db9479a02100adb5b065303e337fecf059cb99eb442bf5f. Source blob 1c41dc555a5b00dfaec54646ba9b6ad00f85690a; test blob 097904540c9558d753924d7670c0b2630324fc54.
+
+Fixed-action, resource-constrained greedy scheduling with reverse-topological latest-start bounds, deterministic priority and earliest admissible placement. Input limits: 1000 tasks, 20000 dependency edges, eight resources, 365 periods. Tests include independent unit-duration tasks (10/100/1000), a 100-task chain, 300 seeded small single-resource instances compared with R3.2, returned-schedule checks and order invariance. Not a representative MSP performance benchmark; maximum edges, resources and horizon not jointly qualified.
+
+Only fixed cost exceeding budget or a negative precedence-only latest start proves infeasibility. Failure to place a task is heuristic-blocked, not infeasible. No optimality certificate. No integration with alternatives, policy admission, compatibility, rollback or failure coverage. Existing source files unchanged. No real deployment or production authorization. Next: stress resource calendars and dense DAGs; measure solution quality and blocked-but-feasible cases against exact oracle before expanding constraints.
