@@ -24,9 +24,12 @@ public class IndependentMLDSAPKI {
         try {
             for (var cert : certs) {
                 require(OID.equals(cert.getSigAlgOID()), "signature algorithm");
-                require(OID.equals(cert.getPublicKey().getAlgorithm().equals("ML-DSA-65") ? OID : ""), "public key algorithm");
+                java.security.KeyFactory.getInstance("ML-DSA-65", "SUN").generatePublic(
+                    new java.security.spec.X509EncodedKeySpec(cert.getPublicKey().getEncoded()));
             }
             require(OID.equals(root.getSigAlgOID()), "root algorithm");
+            java.security.KeyFactory.getInstance("ML-DSA-65", "SUN").generatePublic(
+                new java.security.spec.X509EncodedKeySpec(root.getPublicKey().getEncoded()));
             require(root.getBasicConstraints() >= 0, "root CA");
             root.checkValidity();
             root.verify(root.getPublicKey(), "SUN");
