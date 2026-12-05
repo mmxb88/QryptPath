@@ -117,7 +117,7 @@ class AuthorityAnchorLab(unittest.TestCase):
         with self.assertRaises(PermissionError): self.reopen()
 
     def test_local_validation_failure_after_external_advance(self):
-        validate=self.store._validate
+        validate=self.a._store._validate
         calls=0
         def fail(db):
             nonlocal calls
@@ -125,7 +125,7 @@ class AuthorityAnchorLab(unittest.TestCase):
             result=validate(db)
             if calls==2: raise OSError('simulated local post-write failure')
             return result
-        with patch.object(self.store,'_validate',side_effect=fail):
+        with patch.object(self.a._store,'_validate',side_effect=fail):
             with self.assertRaises(OSError): self.a.advance(S,(0,A),B)
         self.assertEqual(self.store.read(S),(0,A))
         self.assertEqual(self.a.anchor.read(IDENTITY)[0],1)
