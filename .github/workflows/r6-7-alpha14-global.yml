@@ -1,0 +1,118 @@
+name: R6.7 Alpha 14 global experimental qualification
+on:
+  push:
+    branches: [r6.7-alpha14-global-candidate]
+    paths: ['.github/workflows/r6-7-alpha14-global.yml']
+permissions:
+  contents: read
+jobs:
+  qualification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact candidate
+        run: |
+          lab=$(mktemp -d /tmp/qryptpath-global.XXXXXXXX)
+          chmod 0755 "$lab"
+          echo "QRYPT_LAB=$lab" >> "$GITHUB_ENV"
+          cd "$lab"
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sha256sum LICENSE AUTHORS.md
+      - name: Install laboratory dependencies
+        run: |
+          cd "$QRYPT_LAB"
+          umask 022
+          python3.12 -m venv .venv
+          .venv/bin/pip install --only-binary=:all: --require-hashes --no-deps -r requirements-sqlcipher-lab.txt
+          .venv/bin/pip install --only-binary=:all: -r requirements-backup-lab.txt
+          .venv/bin/pip check
+          .venv/bin/python -V
+          .venv/bin/pip freeze
+          openssl version
+      - name: Baseline and R6 protocol regressions
+        run: |
+          cd "$QRYPT_LAB"
+          unset QRYPTPATH_PQC_LAB
+          PYTHONPATH=tests:. .venv/bin/python - <<'PY'
+          import json, unittest, time
+          def ids(s):
+              for t in s:
+                  if isinstance(t,unittest.TestSuite): yield from ids(t)
+                  else: yield t.id()
+          suite=unittest.defaultTestLoader.discover('tests',pattern='test_*.py')
+          names=list(ids(suite))
+          assert len(names)==len(set(names))==510,(len(names),len(set(names)))
+          start=time.monotonic()
+          r=unittest.TextTestRunner(verbosity=2).run(suite)
+          skip_ids={t.id() for t,_ in r.skipped}
+          expected={'test_msp_attribution.AttributionTests.test_pdf',
+              'test_msp_pdf.MSPPDFTests.test_blocked','test_msp_pdf.MSPPDFTests.test_integrity',
+              'test_msp_pdf.MSPPDFTests.test_languages','test_msp_pdf.MSPPDFTests.test_twenty_scenarios',
+              'test_pqc_lab.PqcLabTests.test_groups','test_pqc_lab.PqcLabTests.test_no_classical_fallback',
+              'test_pqc_lab.PqcLabTests.test_wrong_identity',
+              'test_pqc_nss_lab.NssLabTests.test_classical_control','test_pqc_nss_lab.NssLabTests.test_independent_hybrid',
+              'test_pqc_nss_lab.NssLabTests.test_refusals','test_pqc_trust_lab.PqcTrustLabTests.test_chain',
+              'test_pqc_trust_lab.PqcTrustLabTests.test_chain_refusals','test_pqc_trust_lab.PqcTrustLabTests.test_independent_control'}
+          print('R67_BASELINE',json.dumps(dict(discovered=len(names),ran=r.testsRun,failures=len(r.failures),
+              errors=len(r.errors),skipped=sorted(skip_ids),expected_failures=len(r.expectedFailures),
+              unexpected_successes=len(r.unexpectedSuccesses),seconds=time.monotonic()-start)))
+          assert r.wasSuccessful() and r.testsRun==510 and not r.expectedFailures and skip_ids==expected
+          PY
+      - name: SQLCipher laboratory regression
+        if: always()
+        run: |
+          cd "$QRYPT_LAB"
+          PYTHONPATH=tests:. .venv/bin/python - <<'PY'
+          import glob,json,pathlib,unittest,time
+          from sqlcipher3 import dbapi2
+          db=dbapi2.connect(':memory:')
+          version=db.execute('PRAGMA cipher_version').fetchone()[0]
+          db.close()
+          assert version.startswith('4.20.0'),version
+          separate={'sqlcipher_restore_ipc_lab.py','sqlcipher_portfolio_ipc_lab.py',
+              'sqlcipher_backup_operator_ipc_lab.py','sqlcipher_root_replay_lab.py',
+              'sqlcipher_isolated_witness_lab.py'}
+          expected={'sqlcipher_backup_registry_lab.py','sqlcipher_backup_lab.py',
+              'sqlcipher_portfolio_lab.py','sqlcipher_rekey_lab.py','sqlcipher_migration_lab.py',
+              'sqlcipher_registry_lab.py','sqlcipher_lab.py','sqlcipher_restore_lab.py',
+              'sqlcipher_restore_anchor_lab.py','sqlcipher_anchored_portfolio_lab.py'}
+          paths={pathlib.Path(p).name for p in glob.glob('tests/sqlcipher*_lab.py')}
+          assert paths==expected|separate,paths^(expected|separate)
+          suite=unittest.TestSuite([unittest.defaultTestLoader.discover('tests',pattern=p) for p in sorted(expected)])
+          def ids(s):
+              for t in s:
+                  if isinstance(t,unittest.TestSuite): yield from ids(t)
+                  else: yield t.id()
+          names=list(ids(suite))
+          assert len(names)==len(set(names))==83
+          start=time.monotonic()
+          r=unittest.TextTestRunner(verbosity=2).run(suite)
+          print('R67_SQLCIPHER',json.dumps(dict(version=version,discovered=len(names),ran=r.testsRun,
+              failures=len(r.failures),errors=len(r.errors),skipped=len(r.skipped),seconds=time.monotonic()-start)))
+          assert r.wasSuccessful() and r.testsRun==83 and not r.skipped and not r.expectedFailures
+          PY
+      - name: Separate UID, replay and R6 integration
+        if: always()
+        run: |
+          cd "$QRYPT_LAB"
+          sudo env PYTHONPATH="$PWD/tests:$PWD" "$PWD/.venv/bin/python" - <<'PY'
+          import json,unittest,time
+          patterns=('sqlcipher_restore_ipc_lab.py','sqlcipher_portfolio_ipc_lab.py',
+              'sqlcipher_backup_operator_ipc_lab.py','sqlcipher_root_replay_lab.py',
+              'witness_authority_ipc_lab.py','sqlcipher_isolated_witness_lab.py')
+          suite=unittest.TestSuite([unittest.defaultTestLoader.discover('tests',pattern=p) for p in patterns])
+          def ids(s):
+              for t in s:
+                  if isinstance(t,unittest.TestSuite): yield from ids(t)
+                  else: yield t.id()
+          names=list(ids(suite))
+          assert len(names)==len(set(names))==52,(len(names),len(set(names)))
+          start=time.monotonic()
+          r=unittest.TextTestRunner(verbosity=2).run(suite)
+          print('R67_UID',json.dumps(dict(discovered=len(names),ran=r.testsRun,failures=len(r.failures),
+              errors=len(r.errors),skipped=len(r.skipped),seconds=time.monotonic()-start)))
+          assert r.wasSuccessful() and r.testsRun==52 and not r.skipped and not r.expectedFailures
+          PY
