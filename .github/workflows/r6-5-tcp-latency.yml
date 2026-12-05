@@ -1,0 +1,55 @@
+name: R6.5 TCP latency qualification
+on:
+  push:
+    branches: [r6.5-tcp-latency-candidate]
+    paths: ['.github/workflows/r6-5-tcp-latency.yml']
+permissions:
+  contents: read
+jobs:
+  paired:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    env:
+      BASE: f6c8f1536775270c073727d06f3c9b2878aa3db8
+    steps:
+      - name: Fetch exact baseline and candidate
+        run: |
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA" "$BASE"
+          git checkout --detach "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git worktree add --detach "$RUNNER_TEMP/base" "$BASE"
+      - name: TLS and anchor regressions
+        run: |
+          python3.12 - <<'PY'
+          import unittest
+          s=unittest.TestSuite([unittest.defaultTestLoader.discover('tests',pattern=p) for p in ('test_remote_authority_anchor.py','test_authority_state_anchor.py')])
+          assert s.countTestCases()==23
+          r=unittest.TextTestRunner(verbosity=2).run(s)
+          assert r.wasSuccessful() and r.testsRun==23 and not r.skipped and not r.expectedFailures
+          PY
+      - name: Alternating paired loopback benchmark
+        run: |
+          python3.12 - <<'PY'
+          import json,os,statistics,subprocess,sys
+          results=[]
+          paths={'base':os.environ['RUNNER_TEMP']+'/base','candidate':os.getcwd()}
+          for trial in range(3):
+              for n in ((2,64) if trial%2==0 else (64,2)):
+                  for mode in (('base','candidate') if trial%2==0 else ('candidate','base')):
+                      p=subprocess.run([sys.executable,'tests/benchmark_r65_anchor.py','tls',str(n)],cwd=paths[mode],
+                          env=dict(os.environ,PYTHONPATH=paths[mode]),check=True,capture_output=True,text=True,timeout=90)
+                      r=json.loads(p.stdout)
+                      assert r['operations']==40 and r['commits']==20 and r['tls_requests_timed']==80 and r['scopes']==n
+                      results.append(dict(r,profile=mode,trial=trial+1))
+                      print('TCP_RUN',json.dumps(results[-1]),flush=True)
+          for n in (2,64):
+              for mode in paths:
+                  rows=[r for r in results if r['scopes']==n and r['profile']==mode]
+                  assert len(rows)==3
+                  d={k:statistics.median(r[k] for r in rows) for k in ('cpu_ms','wall_ms','peak_rss_kib','storage_bytes')}
+                  d['latency_ms']={op:{stat:statistics.median(r['latency_ms'][op][stat] for r in rows) for stat in ('median','p95')} for op in ('read','advance')}
+                  print('TCP_SUMMARY',json.dumps(dict(d,scopes=n,profile=mode)),flush=True)
+          assert len(results)==12
+          print('TCP_COMPLETE',json.dumps(dict(runs=12,operations=480,commits=240)))
+          PY
