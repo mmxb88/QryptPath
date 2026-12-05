@@ -1,0 +1,40 @@
+name: R5.40 encrypted migration qualification
+on:
+  push:
+    branches: [verification/r540-once]
+    paths: [.github/workflows/r540.yml]
+permissions:
+  contents: read
+jobs:
+  migration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONPATH: 'tests:.'
+    steps:
+      - name: Fetch exact candidate
+        run: |
+          git init candidate
+          cd candidate
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git 9b33e652da58801b38880e7503b272efbec215d1
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "9b33e652da58801b38880e7503b272efbec215d1"
+          test "$(git rev-parse HEAD^{tree})" = "9106e2288a2e77c45ab6be3ec17f30c1aa246889"
+      - name: Install laboratory dependencies
+        working-directory: candidate
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --only-binary=:all: --require-hashes --no-deps -r requirements-sqlcipher-lab.txt
+          .venv/bin/pip install --only-binary=:all: -r requirements-backup-lab.txt
+          .venv/bin/pip check
+      - name: Migration and encrypted registry integration
+        working-directory: candidate
+        run: |
+          .venv/bin/python - <<'PY'
+          import unittest
+          suite=unittest.TestSuite([unittest.defaultTestLoader.discover('tests',pattern='sqlcipher_migration_lab.py'),unittest.defaultTestLoader.discover('tests',pattern='sqlcipher_registry_lab.py')])
+          r=unittest.TextTestRunner(verbosity=2).run(suite)
+          print("Discovered",r.testsRun,"skipped",len(r.skipped),"failures",len(r.failures),"errors",len(r.errors))
+          assert r.wasSuccessful() and r.testsRun==16 and not r.skipped
+          PY
