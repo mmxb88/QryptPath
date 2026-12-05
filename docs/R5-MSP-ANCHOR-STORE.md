@@ -1,0 +1,9 @@
+# R5.18 — Durable anchor reservation and explicit recovery
+
+Founder: Maher Daoud-Brikci. MIT.
+
+Parent b5b0dc731e9b3823ceeecc9e9358ff62976debed. Local targeted 7/7 in 1.990 s. Full local regression 338 tests in 28.281 s, OK, QRYPTPATH_PQC_LAB=1 PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -v. Log SHA-256 ad881ef1434c1f179bcd34ecf719590dd8c7de493afc204b608f8affe84ce569.
+
+A separate local SQLite anchor persists an exact trusted reference and a pending ticket before registry operations. A second anchor write transaction serializes the guarded registry operation, verifies the successor and updates the anchor. Failures leave a pending ticket; recovery requires explicit approval of the exact observed registry and clears the ticket without replaying operations. Tests cover normal change/reopen, authenticated apply, concurrent attempts, restored older registry, error after reservation, and process exits after reservation and after registry commit.
+
+Trust and limitations: all calls including reservation and recovery are trusted-operator-only, and earlier APIs must not be accessible to untrusted callers. The ticket is a correlation identifier, not an authentication credential. The anchor store must be independently protected against modification and rollback; there is no cryptographic seal on this store. Recovery does not bind an intended successor or verify ancestry beyond basic instance and monotonic counters. It can accept an explicitly approved same-counter divergent state or a restored previous state during a pending operation; the operator must independently establish what actually committed. No automatic recovery, no atomic cross-store commit, no full power-loss qualification or production runtime authorization. Next: authenticated exact recovery intent and prevention of ambiguous rollback during pending operations. Alpha 12 release unchanged.
