@@ -1,0 +1,7 @@
+# R4.1 — Local post-quantum TLS lab
+
+Parent 644ccab9a95f4ff13c6c313d3527710d8106059d, tree 68d79dfeb6cd8ca00a5087cfb6da64672aa86346. OpenSSL 3.5.5, Linux. Actual TLS 1.3 exchanges over Unix-domain sockets, ephemeral self-signed ML-DSA-65 certificate explicitly trusted by the local client. Three successful hybrid group negotiations with application response and peer hostname verification: X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024. Expected refusals: classical-only client on hybrid-only server, incorrect hostname. No external network endpoint. Temporary private keys removed on context exit; no keys included in evidence.
+
+Targeted 4/4 in 0.229 s. Full suite 212/212 in 17.905 s, with explicit lab opt-in. Command: QRYPTPATH_PQC_LAB=1 PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -v. Log SHA-256 50e332fcc7b84320f0fec88d5fa073fb64410d93e03f415e53b0ebc313a98233. Source and test blob IDs 5ea98a49be826565db91ec32b8f28bf7e2d08c8b and 1f7528839bc2d651c3ae3e0a726da12f4f729b09.
+
+Scope: same OpenSSL implementation on both sides, not independent vendor interoperability, PKI certification, production network qualification, or formal security audit. Lab disables external OpenSSL configuration and uses fixed names and groups. No changes to host configuration or historical scheduler files. Next: independent client implementation, certificate trust-chain negatives, and observed evidence integration.
