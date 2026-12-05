@@ -58,7 +58,8 @@ class AnchoredPortfolio(EncryptedPortfolio):
     """Service-internal object: all inherited audited operations use this gate."""
 
     def __init__(self, path, audit_key, storage_key, clock=time.time_ns, *, anchor, context):
-        if type(anchor) is not MutationAnchor:
+        from .msp_root_replay_witness import WitnessedMutationAnchor
+        if type(anchor) not in (MutationAnchor, WitnessedMutationAnchor):
             raise PermissionError('dedicated mutation anchor required')
         self.anchor = anchor
         self.context = context
