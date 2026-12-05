@@ -1,0 +1,52 @@
+name: R5.30 MSP regression verification
+on:
+  push:
+    branches:
+      - verification/r530-once
+    paths:
+      - .github/workflows/r530-msp.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: qryptpath-r530-msp
+  cancel-in-progress: false
+jobs:
+  msp:
+    if: github.ref == 'refs/heads/verification/r530-once'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONPATH: 'tests:.'
+      CANDIDATE: '1e4c132b35f5491b431f85c12fbdd0b5526b667f'
+    steps:
+      - name: Fetch exact public candidate without credentials
+        shell: bash
+        run: |
+          git init candidate
+          cd candidate
+          git remote add origin https://github.com/mmxb88/QryptPath.git
+          git fetch --no-tags --depth=1 origin "$CANDIDATE"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse HEAD^{tree})" = "5c6f482fafb45de7a2964b0e0feb227f84e5798d"
+      - name: Install laboratory dependency in isolated venv
+        working-directory: candidate
+        shell: bash
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install --disable-pip-version-check --only-binary=:all: -r requirements-backup-lab.txt
+      - name: Reproduce MSP regression including backup recovery
+        working-directory: candidate
+        shell: bash
+        run: |
+          .venv/bin/python - <<'PY'
+          import sqlite3, unittest, sys, cryptography
+          print(sys.version, sqlite3.sqlite_version, cryptography.__version__, flush=True)
+          suite = unittest.defaultTestLoader.discover('tests', pattern='test_msp_*.py')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          print("MSP tests:", result.testsRun, "skipped:", len(result.skipped), flush=True)
+          if not result.wasSuccessful() or result.testsRun != 199 or result.skipped:
+              raise SystemExit(1)
+          PY
