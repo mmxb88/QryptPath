@@ -1,0 +1,44 @@
+name: R5.47 SQLCipher anchored restore qualification
+on:
+  push:
+    branches: [r5.47-anchored-restore-candidate]
+    paths: ['.github/workflows/r5-47-sqlcipher-restore-anchor.yml']
+permissions:
+  contents: read
+jobs:
+  restore:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PYTHONPATH: tests:.
+    steps:
+      - name: Fetch exact public candidate
+        run: |
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Install existing laboratory dependencies
+        run: |
+          python3.12 -m venv .venv
+          .venv/bin/pip install --only-binary=:all: --require-hashes --no-deps -r requirements-sqlcipher-lab.txt
+          .venv/bin/pip install --only-binary=:all: -r requirements-backup-lab.txt
+          .venv/bin/pip check
+      - name: Qualify new restore cases only
+        run: |
+          .venv/bin/python - <<'PY'
+          import unittest
+          from sqlcipher3 import dbapi2
+          db = dbapi2.connect(':memory:')
+          version = db.execute('PRAGMA cipher_version').fetchone()[0]
+          db.close()
+          print('SQLCipher:', version)
+          if not version.startswith('4.20.0'):
+              raise SystemExit('unexpected SQLCipher version')
+          suite = unittest.defaultTestLoader.discover('tests', pattern='sqlcipher_restore_anchor_lab.py')
+          if suite.countTestCases() != 10:
+              raise SystemExit('unexpected test count')
+          r = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not r.wasSuccessful() or r.testsRun != 10 or r.skipped:
+              raise SystemExit(1)
+          PY
