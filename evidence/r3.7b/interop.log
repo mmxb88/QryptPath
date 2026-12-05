@@ -1,0 +1,8 @@
+=== RUN   TestQryptPathInterop
+=== RUN   TestQryptPathInterop/Go_encaps_OpenSSL_decaps
+=== RUN   TestQryptPathInterop/OpenSSL_encaps_Go_decaps
+--- PASS: TestQryptPathInterop (0.12s)
+    --- PASS: TestQryptPathInterop/Go_encaps_OpenSSL_decaps (0.05s)
+    --- PASS: TestQryptPathInterop/OpenSSL_encaps_Go_decaps (0.05s)
+PASS
+ok  	crypto/internal/mlkem768	0.117s
