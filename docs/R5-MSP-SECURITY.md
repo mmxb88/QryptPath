@@ -1,0 +1,7 @@
+# R5.8 — Local security facade candidate
+
+Parent 94a638c61100d63466429510e12cbffb9c7a45dd. Six targeted tests passed in 0.436 s. Full regression 264 tests OK in 25.050 s; QRYPTPATH_PQC_LAB=1 PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -v. Regression SHA-256 a023c7cf6086cff6a9cad77c7c7707f2db20e46df1d8ef210731451300aaa7b1.
+
+New databases only. All facade operations serialize in SQLite write transactions. Persisted observed-clock highwater, expiry purge, expected denial savepoint, dedicated admin secret, principal-wide revocation preserving inventories, minimal event/outcome audit. Six tests cover observed clock rollback after reopen, denied-operation highwater, revocation, audit, invalid write rollback and concurrent writes/revocation. A write committed before revocation is not undone.
+
+Limitations: trusted clock and protected database required. Clock rollback below the persisted observation blocks all operations until catch-up. Unobserved clock changes and unexpected transaction failure are not covered by this highwater mechanism. Audit is mutable by database administrators, unbounded, lacks actor/tenant attribution and does not cover unexpected transaction failures. No credential rotation or assessment method in this facade yet. Older internal APIs must never be exposed or used on these databases. No migration of existing databases, public HTTP, MFA, encryption at rest or production qualification. Next: complete facade, enforce exclusive admission, attributable bounded audit and fault testing.
