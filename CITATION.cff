@@ -1,0 +1,15 @@
+cff-version: 1.2.0
+message: "If you use QryptPath in research, please cite this software."
+title: "QryptPath: Post-Quantum Cybersecurity and Migration Research"
+type: software
+authors:
+  - given-names: Maher
+    family-names: Daoud-Brikci
+repository-code: "https://github.com/mmxb88/QryptPath"
+license: MIT
+keywords:
+  - cybersecurity
+  - post-quantum cryptography
+  - crypto-agility
+  - migration planning
+  - cryptographic inventory
