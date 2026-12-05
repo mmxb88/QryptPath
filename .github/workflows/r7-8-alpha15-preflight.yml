@@ -1,0 +1,69 @@
+name: R7.8 Alpha 15 release preflight
+on:
+  push:
+    branches: [r7.8-alpha15-release-candidate]
+    paths: ['.github/workflows/r7-8-alpha15-preflight.yml']
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      TARGET: 0c6f427fb7fbd2546c604192ef9d358e2f69bf33
+      QUALIFIED: 23a1149940742b73cfe04f8caf4cf789f020a7fa
+    steps:
+      - name: Fetch immutable source and qualified reference
+        run: |
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$TARGET"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$TARGET"
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$QUALIFIED"
+          git diff --exit-code "$QUALIFIED" HEAD -- qryptpath tests experimental collectors benchmarks examples LICENSE AUTHORS.md ownership.json requirements-backup-lab.txt requirements-sqlcipher-lab.txt .github
+      - name: Validate exact release changes, metadata and deterministic archive
+        run: |
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,subprocess,tarfile,tempfile
+          def git(*args): return subprocess.check_output(['git',*args])
+          target=os.environ['TARGET']; base=os.environ['QUALIFIED']
+          changes=git('diff','--name-status',base,target).decode().splitlines()
+          expected={'CITATION.cff','codemeta.json','.zenodo.json','README.md'}
+          assert {l.split('\t')[1] for l in changes if l.startswith('M\t')}==expected
+          additions=[l.split('\t')[1] for l in changes if l.startswith('A\t')]
+          assert len(additions)==21 and all(p.startswith('docs/') for p in additions)
+          assert len(changes)==25
+          assert len(git('ls-files','-z').split(b'\0'))-1==400
+          for p in ('codemeta.json','.zenodo.json'):
+              assert json.loads(pathlib.Path(p).read_text())['version']=='0.1.0-alpha.15'
+          cff=pathlib.Path('CITATION.cff').read_text()
+          assert 'version: "0.1.0-alpha.15"' in cff and 'license: MIT' in cff
+          assert 'given-names: Maher' in cff and 'family-names: Daoud-Brikci' in cff
+          assert 'Maher Daoud-Brikci' in pathlib.Path('LICENSE').read_text()
+          assert '1439 passed' in pathlib.Path('docs/ALPHA15-GLOBAL-QUALIFICATION.md').read_text()
+          raw=git('archive','--format=tar.gz','--prefix=qryptpath-0.1.0-alpha.15/',target)
+          assert raw==git('archive','--format=tar.gz','--prefix=qryptpath-0.1.0-alpha.15/',target)
+          import io
+          with tarfile.open(fileobj=io.BytesIO(raw),mode='r:gz') as archive:
+              files=[m for m in archive.getmembers() if m.isfile()]
+              assert len(files)==400
+              for m in files:
+                  name=m.name.split('/',1)[1]
+                  assert archive.extractfile(m).read()==git('show',target+':'+name),name
+                  assert not name.endswith(('.key','.p12','.pfx','.env','.db','.so'))
+              assert all(m.isdir() or m.isfile() for m in archive.getmembers())
+          print('ALPHA15_ARCHIVE',json.dumps(dict(commit=target,qualified=base,files=400,bytes=len(raw),sha256=hashlib.sha256(raw).hexdigest(),reproducible=True)))
+          PY
+      - name: Recheck release attribution and portable evidence
+        run: |
+          PYTHONPATH=tests:. python3 - <<'PY'
+          import unittest
+          suite=unittest.defaultTestLoader.loadTestsFromNames([
+              'test_msp_attribution.AttributionTests.test_html',
+              'test_msp_attribution.AttributionTests.test_json',
+              'test_msp_bilingual','test_msp_demo','test_msp_interactive',
+              'test_msp_canonical_encoding','test_pqc_lab_admission'])
+          assert suite.countTestCases()==21
+          r=unittest.TextTestRunner(verbosity=2).run(suite)
+          assert r.wasSuccessful() and r.testsRun==21 and not r.skipped and not r.expectedFailures
+          PY
