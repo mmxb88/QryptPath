@@ -7,7 +7,7 @@ from .msp_sqlite import encode
 from .msp_audit import CAPACITY
 
 
-def inspect_snapshot(path, key):
+def inspect_snapshot(path, key, anchor=None):
     if type(key) is not bytes or len(key) != 32:
         raise ValueError('invalid checkpoint key')
     uri = Path(path).resolve().as_uri() + '?mode=ro'
@@ -28,15 +28,23 @@ def inspect_snapshot(path, key):
         def mac(value):
             return hmac.digest(key, encode(value).encode(), 'sha256').hex()
         prev = mac(['genesis-v2',instance]); count = 0
+        prefix = prev if anchor is not None and anchor['sequence'] == 0 else None
         for row in db.execute('SELECT seq,observed,event,outcome,actor,scope,mac FROM audit ORDER BY seq LIMIT ?', (CAPACITY+1,)):
             count += 1
             if row[0] != count or not hmac.compare_digest(mac(['entry-v2',instance,prev,*row[:-1]]),row[-1]):
                 raise ValueError('snapshot audit integrity')
             prev = row[-1]
+            if anchor is not None and count == anchor['sequence']: prefix = prev
         if count != seq or not hmac.compare_digest(prev,head):
             raise ValueError('snapshot audit head')
-        return dict(schema='qryptpath-checkpoint-v1', instance=instance, sequence=seq,
-                    audit_head=head, highwater=highwater, state_mac=actual)
+        result = dict(schema='qryptpath-checkpoint-v1', instance=instance, sequence=seq,
+                      audit_head=head, highwater=highwater, state_mac=actual)
+        if anchor is not None:
+            if (anchor['instance'] != instance or anchor['sequence'] > seq or
+                    anchor['highwater'] > highwater or prefix != anchor['audit_head'] or
+                    (anchor['sequence'] == seq and anchor != result)):
+                raise ValueError('snapshot not descended from checkpoint')
+        return result
     finally:
         db.close()
 
