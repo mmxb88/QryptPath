@@ -1,0 +1,9 @@
+# R5.32 — Backup key lifecycle admission candidate
+
+Founder: Maher Daoud-Brikci. MIT.
+
+Parent c6ce65ac24f967482a7c96ae74eda122138ea618. Local focused tests: 16/16 in 1.345 s, SHA-256 3f81d816f0a45da9b0f70980403d9c6bc5d40a643533e0ea28261a1200e09a17. Local backup regression: 48/48 in 3.405 s, SHA-256 0abb5e38e57da815d2da4f088324236bcf41dd72b79f46454171f9cc1c2e821f. Command: PYTHONPATH=tests:. PYTHONDONTWRITEBYTECODE=1 python -m unittest test_msp_backup_keys test_msp_backup_intent test_msp_backup_recover test_msp_backup_publish test_msp_backup_workflow test_msp_backup_crypto -v. No full candidate regression or hosted CI performed.
+
+Opt-in policy proposal and admission layer over R5.31. Active keys may stage and finish; retired keys may only finish previously authenticated receipts; revoked or unknown keys are denied. History disallows reuse, supports at most 1024 key identities, and allows no active key after revocation. A domain-separated fingerprint identifies each high-entropy 32-byte key. Exact canonical policy digest must match an independently trusted reference. Key identity and original context digest are bound into the R5.31 receipt and AEAD context. No implicit legacy fallback or migration.
+
+Limits: this is a caller-enforced policy, not a durable key registry or KMS. Trusted caller must serialize policy transitions and operations, protect the current reference, and durably CAS each successor. Policy input must not be mutated concurrently. A stale policy plus stale trusted reference remains admissible. Earlier unguarded APIs must be inaccessible to enforce this policy. Revocation is admission denial, not cryptographic erasure of existing ciphertext or keys. No secret persistence, nonce budget enforcement, key custody or legacy envelope conversion. Distinct state, backup and receipt keys still required by R5.31. No live database encryption, automatic restore or production qualification. Alpha 12 unchanged.
