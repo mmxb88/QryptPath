@@ -6,6 +6,8 @@ import javax.net.ssl.*;
 import java.nio.charset.StandardCharsets;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.bouncycastle.jsse.provider.BouncyCastleJsseProvider;
+import org.bouncycastle.tls.TlsFatalAlert;
+import org.bouncycastle.tls.TlsFatalAlertReceived;
 
 public class IndependentBCTLS {
     public static void main(String[] args) throws Exception {
@@ -50,8 +52,11 @@ public class IndependentBCTLS {
                 if (!"HTTP/1.0 200 ok".equals(in.readLine())) throw new AssertionError("HTTP response");
                 System.out.println("BC_TLS_ACCEPT TLSv1.3 HTTP200");
             }
-        } catch (SSLHandshakeException rejected) {
-            System.out.println("BC_TLS_REJECT "+rejected.getMessage());
+        } catch (TlsFatalAlert rejected) {
+            System.out.println("BC_TLS_REJECT "+rejected.getAlertDescription()+" "+rejected.getMessage());
+            System.exit(1);
+        } catch (TlsFatalAlertReceived rejected) {
+            System.out.println("BC_TLS_REJECT "+rejected.getAlertDescription()+" "+rejected.getMessage());
             System.exit(1);
         }
     }
