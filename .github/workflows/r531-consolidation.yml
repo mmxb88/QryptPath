@@ -1,0 +1,67 @@
+name: R5.31 consolidation and independent Linux verification
+on:
+  push:
+    branches:
+      - verification/r531-consolidation
+    paths:
+      - .github/workflows/r531-consolidation.yml
+permissions:
+  contents: read
+concurrency:
+  group: qryptpath-r531-consolidation
+  cancel-in-progress: false
+jobs:
+  regression:
+    if: github.ref == 'refs/heads/verification/r531-consolidation'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONPATH: 'tests:.'
+      QRYPTPATH_PQC_LAB: '0'
+      CANDIDATE: 'c6ce65ac24f967482a7c96ae74eda122138ea618'
+    steps:
+      - name: Fetch exact public candidate without credentials
+        shell: bash
+        run: |
+          git init candidate
+          cd candidate
+          git remote add origin https://github.com/mmxb88/QryptPath.git
+          git fetch --no-tags --depth=1 origin "$CANDIDATE"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse HEAD^{tree})" = "fcc3f1c39ed09ec5ca12b20b38e991684dc9565a"
+      - name: Install observed laboratory dependencies
+        working-directory: candidate
+        shell: bash
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install --disable-pip-version-check --only-binary=:all: -r requirements-backup-lab.txt reportlab==4.4.9 pypdf==5.9.0
+          .venv/bin/python -m pip check
+          node --version
+          openssl version
+      - name: Run all portable unit tests with PDF and backup dependencies
+        working-directory: candidate
+        shell: bash
+        run: |
+          .venv/bin/python - <<'PY'
+          import sqlite3, unittest, sys, cryptography, reportlab, pypdf
+          print(sys.version, sqlite3.sqlite_version, cryptography.__version__, reportlab.Version, pypdf.__version__, flush=True)
+          result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.discover('tests'))
+          print("Discovered:", result.testsRun, "skipped:", len(result.skipped), "failures:", len(result.failures), "errors:", len(result.errors), flush=True)
+          expected = {"test_pqc_lab", "test_pqc_nss_lab", "test_pqc_trust_lab"}
+          if (not result.wasSuccessful() or result.testsRun != 433 or len(result.skipped) != 9 or
+              any(t.__class__.__module__ not in expected or reason != "explicit local lab opt-in" for t,reason in result.skipped)):
+              raise SystemExit(1)
+          PY
+      - name: Reproduce Linux identity separation on disposable runner
+        working-directory: candidate
+        shell: bash
+        run: |
+          lab=$(mktemp -d)
+          trap 'rm -rf "$lab"' EXIT
+          chmod 755 "$lab"
+          cp -r qryptpath tests "$lab/"
+          chmod -R a+rX "$lab"
+          cd "$lab"
+          sudo env PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 tests/os_identity_lab.py
