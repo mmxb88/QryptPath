@@ -1,0 +1,41 @@
+name: R5.44 encrypted portfolio backup verification
+on:
+  push:
+    branches: [verification/r544-once]
+    paths: [.github/workflows/r544.yml]
+permissions:
+  contents: read
+jobs:
+  backup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONPATH: 'tests:.'
+    steps:
+      - name: Fetch exact candidate
+        run: |
+          git init candidate
+          cd candidate
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git 53cdcd29ae8f1f483639f8f91e60f88f8cea67c9
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "53cdcd29ae8f1f483639f8f91e60f88f8cea67c9"
+          test "$(git rev-parse HEAD^{tree})" = "6cdabe5160c7d61d6da4f3a8d5c292fd46316708"
+      - name: Install laboratory dependencies
+        working-directory: candidate
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --only-binary=:all: --require-hashes --no-deps -r requirements-sqlcipher-lab.txt
+          .venv/bin/pip install --only-binary=:all: -r requirements-backup-lab.txt
+          .venv/bin/pip check
+      - name: Encrypted snapshot backup and SQLCipher regression
+        working-directory: candidate
+        run: |
+          .venv/bin/python - <<'PY'
+          import unittest
+          patterns=('sqlcipher_backup_lab.py','sqlcipher_portfolio_lab.py','sqlcipher_rekey_lab.py','sqlcipher_migration_lab.py','sqlcipher_registry_lab.py','sqlcipher_lab.py','test_msp_backup*.py')
+          suite=unittest.TestSuite([unittest.defaultTestLoader.discover('tests',pattern=p) for p in patterns])
+          r=unittest.TextTestRunner(verbosity=2).run(suite)
+          print("Discovered",r.testsRun,"skipped",len(r.skipped),"failures",len(r.failures),"errors",len(r.errors))
+          assert r.wasSuccessful() and r.testsRun==128 and not r.skipped
+          PY
