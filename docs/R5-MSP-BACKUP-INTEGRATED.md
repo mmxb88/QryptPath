@@ -1,0 +1,7 @@
+# R5.37 — Integrated backup admission candidate
+
+Founder: Maher Daoud-Brikci. MIT.
+
+Parent 9bcdf36fdb7ebb68d39316cd51fa8ee9f0f4288b. Combines R5.35 transition reservations with a separate HMAC domain for backup stage/finish operations. An opaque random ticket and operation kind/name bind each backup reservation to service identity, client, generation and policy reference. Normal acknowledgment advances the generation without changing the policy reference. A pending backup is not a transition reservation and cannot be recovered by transition completion. The registry acquires the local transaction and external reservation before side effects; acknowledgment follows successful completion. Errors intentionally leave pending state blocked. Six proposed tests cover integrated rotation/revocation, interrupted operations, cross-domain refusal both ways, wrong scope/replay, and lost acknowledgment.
+
+Qualification pending at candidate creation. Fresh dedicated service only; inherited earlier APIs and direct storage access must be excluded by a real deployment boundary. This is not a protected RPC service, not an authenticated operation recovery protocol, not proof of independent failure domains. Lost acknowledgments may leave valid backup artifacts but no permitted automatic recovery. Caller holds keys and is trusted to acknowledge only successful operations. No migration, live database encryption, power-loss certification or production release.
