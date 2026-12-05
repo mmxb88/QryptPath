@@ -36,6 +36,15 @@ static void trace_message(int write_p, int version, int type,
     }
     fflush(out);
 }
+static int exact_der(X509 *a, X509 *b) {
+    unsigned char *da = NULL, *db = NULL;
+    int na = i2d_X509(a, &da), nb = i2d_X509(b, &db);
+    require(na > 0 && nb > 0, "certificate DER");
+    int equal = na == nb && CRYPTO_memcmp(da, db, (size_t)na) == 0;
+    OPENSSL_free(da);
+    OPENSSL_free(db);
+    return equal;
+}
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
     SSL_CTX *ctx = SSL_CTX_new(TLS_server_method());
@@ -87,7 +96,7 @@ int main(void) {
     } else {
         X509 *peer = SSL_get1_peer_certificate(ssl);
         require(peer != NULL && SSL_get_verify_result(ssl) == X509_V_OK, "verified client");
-        if (X509_cmp(peer, pin) != 0) {
+        if (!exact_der(peer, pin)) {
             puts("NATIVE_CLIENT_IDENTITY_REJECT");
             code = 2;
         } else {
