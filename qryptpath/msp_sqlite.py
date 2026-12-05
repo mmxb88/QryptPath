@@ -11,8 +11,14 @@ LIMIT = 8 * 1024 * 1024
 MAX_REV = 2**63 - 1
 
 
+_CANONICAL_ENCODER = json.JSONEncoder(sort_keys=True, separators=(',', ':'),
+                                      ensure_ascii=True, allow_nan=False)
+
+
 def encode(value):
-    return json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=True, allow_nan=False)
+    # The standard encoder keeps traversal state per invocation. Configuration
+    # is fixed; no cached payload, digest, or authentication result.
+    return _CANONICAL_ENCODER.encode(value)
 
 
 def checksum(tenant, revision, payload):
