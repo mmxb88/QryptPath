@@ -1,0 +1,66 @@
+name: R7.1 portable core qualification
+on:
+  push:
+    branches: [r7.1-portable-core-candidate]
+    paths: ['.github/workflows/r7-1-portable-core.yml']
+permissions:
+  contents: read
+jobs:
+  portable:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    env:
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      TARGET: 2176907329a62391a3e10be2e1048cfda592f328
+    steps:
+      - name: Fetch exact released source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git config core.autocrlf false
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$TARGET"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$TARGET"
+          git diff --exit-code HEAD
+      - name: Set up Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Test portable research core without optional dependencies
+        shell: bash
+        run: |
+          python - <<'PY'
+          import hashlib, json, os, pathlib, platform, sqlite3, ssl, sys, time, unittest
+          modules = {"test_adcs":9,"test_cert_evidence":8,"test_compatibility_network":4,"test_core":19,"test_dependency_graph":10,"test_evidence_graph":10,"test_failure_coverage":6,"test_graph_adversarial":6,"test_rollback_compat":6,"test_scale_compat":5,"test_scale_coverage":6,"test_scale_policy":5,"test_scale_recovery":5,"test_scale_rollback":5,"test_scale_rollback_compat":4,"test_scale_search":4,"test_scheduler":6,"test_scheduler_adversarial":2,"test_scheduler_alternatives":6,"test_scheduler_compatibility":6,"test_scheduler_coupled":6,"test_scheduler_greedy":5,"test_scheduler_hybrid":5,"test_scheduler_multi":6,"test_scheduler_policy":7,"test_scheduler_portfolio":3,"test_scheduler_recovery":7,"test_scheduler_rollback":6,"test_ssh_evidence":7,"test_tls_evidence":7,"test_unified_graph":10,"test_windows_store":7,"test_pqc_lab_admission":5,"test_msp_bilingual":3,"test_msp_demo":4,"test_msp_interactive":3,"test_msp_canonical_encoding":4}
+          sys.path.insert(0, str(pathlib.Path('tests').resolve()))
+          suite = unittest.TestSuite()
+          names = []
+          def ids(s):
+              for t in s:
+                  if isinstance(t, unittest.TestSuite): yield from ids(t)
+                  else: yield t.id()
+          for module, count in modules.items():
+              group = unittest.defaultTestLoader.loadTestsFromName(module)
+              current = list(ids(group))
+              assert len(current) == count, (module, current)
+              assert all(n.startswith(module + '.') for n in current), current
+              names.extend(current)
+              suite.addTests(group)
+          assert len(names) == len(set(names)) == sum(modules.values())
+          fixture = pathlib.Path('tests/fixtures/r4c-targeted.log').read_bytes()
+          assert hashlib.sha256(fixture).hexdigest() == 'fe70db4a2a85e0cc0d024ffb42c14f40a44cc5b5e3060b9e12ac77429cda595c'
+          print('PORTABLE_ENV',json.dumps(dict(os=platform.platform(),machine=platform.machine(),python=sys.version,
+              sqlite=sqlite3.sqlite_version,openssl=ssl.OPENSSL_VERSION,modules=len(modules),
+              inventory_sha256=hashlib.sha256('\n'.join(sorted(names)).encode()).hexdigest())))
+          start=time.monotonic()
+          result=unittest.TextTestRunner(verbosity=2).run(suite)
+          print('PORTABLE_RESULT',json.dumps(dict(tests=result.testsRun,failures=len(result.failures),
+              errors=len(result.errors),skipped=len(result.skipped),seconds=time.monotonic()-start)))
+          assert result.wasSuccessful() and result.testsRun == len(names) and not result.skipped and not result.expectedFailures
+          PY
