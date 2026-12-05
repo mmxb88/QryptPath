@@ -1,0 +1,53 @@
+name: R8.9 Alpha 16 experimental publication
+on:
+  push:
+    branches: [r8.9-alpha16-release-candidate]
+    paths: ['.github/workflows/r8-9-alpha16-publish.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      TARGET: af5a001fc7b80c19a18cb3a2ee7fb3b7d31b9740
+      TAG: v0.1.0-alpha.16
+      ARCHIVE_SHA256: 0247d4a65775ca6b14d2467f3b3d03a2e1bef4ef088414a80425e55b744222e0
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Verify successful exact preflight and no existing tag
+        run: |
+          set -euo pipefail
+          gh api repos/mmxb88/QryptPath/actions/runs/47584772751 --jq '[.head_sha,.conclusion]|join(" ")' | grep -Fx 'ae7dd831855a4f3b582e1e14d6153b599a02072a success'
+          test -z "$(git ls-remote --tags https://github.com/mmxb88/QryptPath.git "refs/tags/$TAG")"
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$TARGET"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$TARGET"
+          git archive --format=tar.gz --prefix=qryptpath-0.1.0-alpha.16/ "$TARGET" > qryptpath-0.1.0-alpha.16.tar.gz
+          printf '%s  %s\n' "$ARCHIVE_SHA256" qryptpath-0.1.0-alpha.16.tar.gz > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          test "$(wc -c < qryptpath-0.1.0-alpha.16.tar.gz)" -eq 354389
+      - name: Publish experimental prerelease at verified commit
+        run: |
+          set -euo pipefail
+          cat > /tmp/alpha16-notes.md <<'NOTES'
+          QryptPath — founded by Maher Daoud-Brikci. Copyright 2026 Maher Daoud-Brikci. MIT.
+
+          Experimental defensive cybersecurity research; synthetic laboratory data only. No production activation or certification.
+
+          Source commit: af5a001fc7b80c19a18cb3a2ee7fb3b7d31b9740.
+          Qualified executable/test source: 3284b61d4ee18dec9a6f9b5519883c06fa410cf1.
+          [Consolidated qualification](https://github.com/mmxb88/QryptPath/actions/runs/47584515562): 1519 successful executions / 1533 scheduled, 14 expected skips, zero failures/errors, seven jobs. Counts include repeated platform/profile executions. [Release preflight](https://github.com/mmxb88/QryptPath/actions/runs/47584772751): 21/21; 432 files checked against the exact Git objects, deterministic source archive.
+
+          Alpha 16 adds synthetic TPM EK identity evidence, credential activation, signed PCR quotes, authenticated native simulator NV, paired performance measurements, and combined native NV-anchored CRL, hybrid mutual TLS and SQLCipher backup/restore. All are experimental laboratory profiles. Quote and NV profiles remain separate; NV anchors the CRL registry, not each application transaction. Median simulator latency improved approximately 80.7% for reads and 82.2% for CAS in the first paired benchmark; no hardware or production performance claim. Windows/macOS portable results do not qualify native PQ, SQLCipher or TPM profiles. No physical TPM or independent security audit. Full simulator rollback remains a demonstrated limitation.
+
+          The attached source archive is the preflight-verified archive. Verify against SHA256SUMS.txt. The default branch remains the historical research baseline. No DOI or package-registry publication claimed.
+          NOTES
+          gh release create "$TAG" qryptpath-0.1.0-alpha.16.tar.gz SHA256SUMS.txt --repo mmxb88/QryptPath --target "$TARGET" --prerelease --title "QryptPath 0.1.0 Alpha 16 — Experimental Post-Quantum Security Research" --notes-file /tmp/alpha16-notes.md
+          gh release view "$TAG" --repo mmxb88/QryptPath --json tagName,isPrerelease,targetCommitish,url,assets
+          test "$(git ls-remote https://github.com/mmxb88/QryptPath.git "refs/tags/$TAG" | cut -f1)" = "$TARGET"
+          verify=$(mktemp -d)
+          gh release download "$TAG" --repo mmxb88/QryptPath --dir "$verify" --pattern qryptpath-0.1.0-alpha.16.tar.gz --pattern SHA256SUMS.txt
+          (cd "$verify" && sha256sum -c SHA256SUMS.txt && cmp SHA256SUMS.txt "$GITHUB_WORKSPACE/SHA256SUMS.txt")
