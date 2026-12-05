@@ -1,0 +1,40 @@
+name: R5.39 encrypted registry qualification
+on:
+  push:
+    branches: [verification/r539-once]
+    paths: [.github/workflows/r539.yml]
+permissions:
+  contents: read
+jobs:
+  cipher:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONPATH: 'tests:.'
+    steps:
+      - name: Fetch exact candidate
+        run: |
+          git init candidate
+          cd candidate
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git 9a57f85cd332c78d8afb6963a1725500cf2c2a60
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "9a57f85cd332c78d8afb6963a1725500cf2c2a60"
+          test "$(git rev-parse HEAD^{tree})" = "366b12071941312b382b1ce5048aa26324e7b6ba"
+      - name: Install laboratory dependencies
+        working-directory: candidate
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --only-binary=:all: --require-hashes --no-deps -r requirements-sqlcipher-lab.txt
+          .venv/bin/pip install --only-binary=:all: -r requirements-backup-lab.txt
+          .venv/bin/pip check
+      - name: Encrypted integration and backup regression
+        working-directory: candidate
+        run: |
+          .venv/bin/python - <<'PY'
+          import unittest
+          suite=unittest.TestSuite([unittest.defaultTestLoader.discover('tests',pattern='sqlcipher_registry_lab.py'),unittest.defaultTestLoader.discover('tests',pattern='test_msp_backup*.py')])
+          r=unittest.TextTestRunner(verbosity=2).run(suite)
+          print("Discovered",r.testsRun,"skipped",len(r.skipped),"failures",len(r.failures),"errors",len(r.errors))
+          assert r.wasSuccessful() and r.testsRun==89 and not r.skipped
+          PY
