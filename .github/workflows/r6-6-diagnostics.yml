@@ -1,0 +1,27 @@
+name: R6.6 interruption diagnostics
+on:
+  push:
+    branches: [r6.6-interruption-diagnostics-candidate]
+    paths: ['.github/workflows/r6-6-diagnostics.yml']
+permissions:
+  contents: read
+jobs:
+  diagnostics:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Fetch exact candidate
+        run: |
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Check diagnostic states and no mutation
+        run: |
+          python3.12 - <<'PY'
+          import unittest
+          s=unittest.defaultTestLoader.discover('tests',pattern='test_authority_diagnostics.py')
+          assert s.countTestCases()==9
+          r=unittest.TextTestRunner(verbosity=2).run(s)
+          assert r.wasSuccessful() and r.testsRun==9 and not r.skipped and not r.expectedFailures
+          PY
