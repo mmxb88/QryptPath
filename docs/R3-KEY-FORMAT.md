@@ -1,0 +1,5 @@
+# R3.7c — Strict public-key envelope lab
+
+Base c699add4e9ff969922ec16d5e584f0e24deaaee9. Python 3.13.5, OpenSSL 3.5.5. Executed `python labs/r3.7c/key_format_lab.py` locally: 42/42 checks. Source SHA-256 d00089d90afdde9bbab01c6b9f24d952f41086ee57873b166fa1a23697ce5efd; result SHA-256 250cbe6e32ddd1a765372514a71b0dc7a07cdbaec95e0fc9c0bf8689306b247e.
+
+Six algorithm variants, canonical SPKI with exact OID, absent parameters, zero unused bits, correct public-key length; byte-identical OpenSSL export/import. Negative envelope checks use the local strict parser, not OpenSSL rejection. No mathematical key validity claim, private key format qualification, independent crypto comparator or certification. Independent final-standard comparator packages kyber-py and dilithium-py identified but not available locally; downloads unsuccessful. No production keys retained, no engine changes, no full regression rerun. Prioritize read-only planning interface while keeping independent interoperability pending.
