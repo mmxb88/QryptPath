@@ -1,0 +1,88 @@
+name: Alpha 13 public offline MSP demo
+on:
+  push:
+    branches: [alpha13-public-demo]
+    paths: ['.github/workflows/alpha13-public-demo.yml']
+permissions:
+  contents: read
+env:
+  TARGET: 36f7b7db32b2d5258938fa3e786370cec7f73157
+  TAG: v0.1.0-alpha.13
+jobs:
+  demo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Fetch exact published source
+        run: |
+          set -euo pipefail
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "refs/tags/$TAG"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$TARGET"
+      - name: Qualify and generate reproducible offline demo
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tests:. python3.12 - <<'PY'
+          import unittest
+          suite=unittest.TestSuite([unittest.defaultTestLoader.discover('tests',pattern=p)
+              for p in ('test_msp_demo.py','test_msp_interactive.py','test_msp_bilingual.py')])
+          count=suite.countTestCases()
+          r=unittest.TextTestRunner(verbosity=2).run(suite)
+          if count < 9 or r.testsRun != count or not r.wasSuccessful() or r.skipped or r.expectedFailures:
+              raise SystemExit(1)
+          PY
+          mkdir -p "$RUNNER_TEMP/demo"
+          python3.12 -m qryptpath.msp_bilingual --log tests/fixtures/r4c-targeted.log --output "$RUNNER_TEMP/demo/qryptpath-alpha13-msp-demo.html"
+          python3.12 -m qryptpath.msp_bilingual --log tests/fixtures/r4c-targeted.log --output "$RUNNER_TEMP/rebuilt.html"
+          cmp "$RUNNER_TEMP/demo/qryptpath-alpha13-msp-demo.html" "$RUNNER_TEMP/rebuilt.html"
+          PYTHONPATH=tests:. python3.12 - <<'PY'
+          import base64, hashlib, json, os
+          from pathlib import Path
+          from test_msp_bilingual import Scan
+          from qryptpath.msp_bilingual import SCRIPT_V3
+          from qryptpath import __version__
+          assert __version__ == '0.1.0a13'
+          p=Path(os.environ['RUNNER_TEMP'])/'demo'/'qryptpath-alpha13-msp-demo.html'
+          html=p.read_text()
+          scanner=Scan(); scanner.feed(html)
+          reports=json.loads(''.join(scanner.payload))
+          assert len(reports)==20
+          assert len(scanner.ids)==len(set(scanner.ids))
+          assert set(scanner.refs)<=set(scanner.ids)
+          assert all(r['fictional'] is True and r['migration_ready'] is False and
+                     r['production_evidence_verified'] is False and r['recovery_verified'] is False
+                     for r in reports.values())
+          assert sum(r['schedule'] is None for r in reports.values())==8
+          assert html.count('<script>')==1
+          assert "script-src 'sha256-"+base64.b64encode(hashlib.sha256(SCRIPT_V3.encode()).digest()).decode()+"'" in html
+          assert '<script>'+SCRIPT_V3+'</script>' in html
+          assert 'https://' not in html and 'http://' not in html
+          assert 'Maher Daoud-Brikci' in html and 'MIT' in html
+          print('ALPHA13_DEMO',json.dumps(dict(source=os.environ['TARGET'],reports=len(reports),blocked=8,model_feasible=12,sha256=hashlib.sha256(p.read_bytes()).hexdigest(),bytes=p.stat().st_size,deterministic=True,external_urls=False,browser_e2e=False)))
+          PY
+          cd "$RUNNER_TEMP/demo"
+          cp "$GITHUB_WORKSPACE/LICENSE" LICENSE
+          sha256sum qryptpath-alpha13-msp-demo.html LICENSE > qryptpath-alpha13-demo-SHA256SUMS.txt
+      - name: Attach verified demo to existing prerelease without replacement
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo=mmxb88/QryptPath
+          test "$GITHUB_REPOSITORY" = "$repo"
+          gh release view "$TAG" --repo "$repo" --json isPrerelease,isDraft,targetCommitish,assets > "$RUNNER_TEMP/release.json"
+          python3.12 - <<'PY'
+          import json,os,pathlib
+          r=json.loads((pathlib.Path(os.environ['RUNNER_TEMP'])/'release.json').read_text())
+          assert r['isPrerelease'] and not r['isDraft']
+          assert r['targetCommitish']==os.environ['TARGET']
+          assert not {a['name'] for a in r['assets']} & {'qryptpath-alpha13-msp-demo.html','qryptpath-alpha13-demo-SHA256SUMS.txt','qryptpath-alpha13-demo-LICENSE.txt'}
+          PY
+          cd "$RUNNER_TEMP/demo"
+          mv LICENSE qryptpath-alpha13-demo-LICENSE.txt
+          sha256sum qryptpath-alpha13-msp-demo.html qryptpath-alpha13-demo-LICENSE.txt > qryptpath-alpha13-demo-SHA256SUMS.txt
+          gh release upload "$TAG" qryptpath-alpha13-msp-demo.html qryptpath-alpha13-demo-SHA256SUMS.txt qryptpath-alpha13-demo-LICENSE.txt --repo "$repo"
+          gh release view "$TAG" --repo "$repo" --json assets
