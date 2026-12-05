@@ -2,19 +2,20 @@
 
 **Founded by Maher Daoud-Brikci** · © 2026 Maher Daoud-Brikci · [MIT License](LICENSE)
 
-## Alpha 15 — experimental research source
+## Alpha 16 — experimental research source
 
-Version 0.1.0-alpha.15. Release candidate; publication and archive preflight are separate.
+Version 0.1.0-alpha.16. Qualified research candidate; publication is a separate gate.
 
-- [Consolidated qualification](docs/ALPHA15-GLOBAL-QUALIFICATION.md): 1439 passed / 1453 scheduled executions, 14 expected skips, zero failures/errors, seven successful jobs on exact candidate `23a1149940742b73cfe04f8caf4cf789f020a7fa`.
-- [Combined encrypted security](docs/ALPHA15-COMBINED-SECURITY-VALIDATION.md): 9/9, four distinct UIDs, two simulated TPMs, eight external transitions, byte-identical encrypted restore.
-- [Mandatory ML-DSA CRL](docs/ALPHA15-PQC-CRL-VALIDATION.md), [persistent CRL rollback guard](docs/ALPHA15-PQC-CRL-ROLLBACK-VALIDATION.md), [simulated TPM authority](docs/ALPHA15-TPM-SIM-VALIDATION.md), [TPM CRL integration](docs/ALPHA15-TPM-CRL-VALIDATION.md).
-- [Independent ML-DSA signatures](docs/ALPHA15-INDEPENDENT-MLDSA-VALIDATION.md), [PKI](docs/ALPHA15-INDEPENDENT-PKI-VALIDATION.md), [mutual TLS](docs/ALPHA15-MUTUAL-TLS-VALIDATION.md), [reverse mutual TLS](docs/ALPHA15-REVERSE-MUTUAL-TLS-VALIDATION.md), [native authority](docs/ALPHA15-PQC-AUTHORITY-VALIDATION.md).
-- [Portable core](docs/ALPHA14-PORTABLE-CORE-VALIDATION.md) and [POSIX authority](docs/ALPHA14-POSIX-AUTHORITY-VALIDATION.md). Windows/macOS portable checks do not qualify native encrypted/TPM profiles.
+- [Consolidated qualification](docs/ALPHA16-GLOBAL-QUALIFICATION.md): 1519 passed / 1533 scheduled profile/platform executions, 14 expected skips, no failures/errors, seven successful jobs on exact candidate `3284b61d4ee18dec9a6f9b5519883c06fa410cf1`.
+- [TPM EK evidence](docs/ALPHA16-TPM-EK-EVIDENCE.md), [credential activation](docs/ALPHA16-TPM-CREDENTIAL-ACTIVATION.md), [PCR quotes](docs/ALPHA16-TPM-PCR-QUOTE.md), [protected NV](docs/ALPHA16-TPM-PROTECTED-NV.md).
+- [Native NV paired benchmark](docs/ALPHA16-TPM-NATIVE-NV-PERFORMANCE.md): median read 10.865 to 2.095 ms; CAS 36.794 to 6.547 ms, SWTPM only.
+- [Combined native security](docs/ALPHA16-NATIVE-COMBINED-VALIDATION.md): 10/10, distinct UIDs, native NV-anchored signed CRL registry, strict hybrid TLS and byte-identical SQLCipher restore.
+- [MSP evaluation protocol](docs/ALPHA16-MSP-EVALUATION.md): synthetic data only; no independent evaluator or customer endorsement.
+- [Alpha 15 qualification](docs/ALPHA15-GLOBAL-QUALIFICATION.md) and [public prerelease](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-alpha.15).
 
-**Scope:** laboratory-only, fictional inputs, no production activation. TPM simulation is not hardware protection; full simulator-state rollback remains a demonstrated limitation. No physical TPM, production certification or independent audit. No DOI claimed. The native laboratory adapters are opt-in source, not installed or activated by default.
+**Scope:** laboratory-only, fictional inputs, no production activation. Native TPM evidence is simulator-only; no physical TPM or measured boot provenance. Full simulator-state rollback remains a demonstrated limitation. Quotes and NV profiles are separate; NV anchors the CRL registry, not every application transaction. No independent audit or production certification. Portable Windows/macOS checks do not qualify native SQLCipher/PQ/TPM profiles. No DOI claimed. Native adapters are opt-in experimental source, not activated by default.
 
-Reproduction: [exact consolidated workflow](.github/workflows/r7-7-alpha15-global.yml) and [combined laboratory workflow](.github/workflows/r7-6-combined-security.yml). The prior qualification source is unchanged in its executable and test files.
+Reproduction: [exact consolidated workflow](.github/workflows/r8-8-alpha16-global.yml). The qualified executable and test files are unchanged.
 
 ## Présentation / Overview
 

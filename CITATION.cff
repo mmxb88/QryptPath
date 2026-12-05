@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use QryptPath in research, please cite this software."
 title: "QryptPath: Post-Quantum Cybersecurity and Migration Research"
 type: software
-version: "0.1.0-alpha.15"
+version: "0.1.0-alpha.16"
 authors:
   - given-names: Maher
     family-names: Daoud-Brikci

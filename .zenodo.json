@@ -5,7 +5,7 @@
       "name": "Daoud-Brikci, Maher"
     }
   ],
-  "description": "Experimental MIT-licensed defensive cybersecurity research on cryptographic inventories, crypto-agility, evidence-aware post-quantum migration planning and integrity controls. The released source must be identified by its exact version and commit. Laboratory results are not production certification. Alpha 15 includes experimental native hybrid TLS, signed CRL and simulator-anchored registry laboratory profiles; no physical TPM or production certification.",
+  "description": "Experimental MIT-licensed defensive cybersecurity research on cryptographic inventories, crypto-agility, evidence-aware post-quantum migration planning and integrity controls. The released source must be identified by its exact version and commit. Laboratory results are not production certification. Alpha 16 adds experimental TPM identity, signed PCR quotes, authenticated native simulator NV and integrated hybrid TLS, signed CRL and SQLCipher laboratory profiles; no physical TPM or production certification.",
   "license": "mit",
   "upload_type": "software",
   "access_right": "open",
@@ -18,5 +18,5 @@
     "migration planning",
     "managed service providers"
   ],
-  "version": "0.1.0-alpha.15"
+  "version": "0.1.0-alpha.16"
 }
