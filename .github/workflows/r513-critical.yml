@@ -1,0 +1,50 @@
+name: R5.13 critical security verification
+on:
+  push:
+    branches:
+      - verification/r5.13-once
+    paths:
+      - .github/workflows/r513-critical.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: qryptpath-r513-critical
+  cancel-in-progress: false
+jobs:
+  critical:
+    if: github.ref == 'refs/heads/verification/r5.13-once'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONPATH: 'tests:.'
+      CANDIDATE: '1fdb348fe879704690e74d20cf8d77a16df76652'
+    steps:
+      - name: Fetch exact public candidate without credentials
+        shell: bash
+        run: |
+          git init candidate
+          cd candidate
+          git remote add origin https://github.com/mmxb88/QryptPath.git
+          git fetch --no-tags --depth=1 origin "$CANDIDATE"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse HEAD^{tree})" = "609470284c017a32e3b58278d9d23fd422722fcf"
+      - name: Reproduce critical security tests
+        working-directory: candidate
+        shell: bash
+        run: |
+          python3 --version
+          python3 - <<'PY'
+          import sqlite3, unittest
+          print("SQLite:", sqlite3.sqlite_version, flush=True)
+          modules = ["test_msp_sqlite", "test_msp_sessions", "test_msp_security",
+                     "test_msp_audit", "test_msp_sealed", "test_msp_restore",
+                     "test_msp_witness", "test_msp_recovery"]
+          suite = unittest.defaultTestLoader.loadTestsFromNames(modules)
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          print("Critical tests:", result.testsRun, "skipped:", len(result.skipped), flush=True)
+          if not result.wasSuccessful() or result.testsRun != 50 or result.skipped:
+              raise SystemExit(1)
+          PY
