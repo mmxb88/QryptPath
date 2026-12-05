@@ -6,6 +6,8 @@
 
 **Open-source defensive cybersecurity research · Experimental · Offline · Not production-certified**
 
+**[Project website / Site officiel](https://mmxb88.github.io/QryptPath/)** · **[Try the demo / Démonstration](https://mmxb88.github.io/QryptPath/demo.html)**
+
 ## Latest experimental release / Dernière version expérimentale
 
 [**QryptPath 0.1.0 Alpha 13 — Experimental Security Research**](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-alpha.13) · Published 2026-12-05 · MIT.
@@ -13,7 +15,7 @@
 Alpha 13 is the separately published experimental source, not the code on this default branch. It includes evidence-aware post-quantum migration planning, SQLCipher-encrypted MSP portfolio and backup-key policy, AES-256-GCM encrypted backup envelopes, offline restore, Linux UID-separated service prototypes, and an external exact-state replay witness contract.
 
 - [Download the experimental release](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-alpha.13)
-- [Interactive bilingual MSP demo (offline HTML)](https://github.com/mmxb88/QryptPath/releases/download/v0.1.0-alpha.13/qryptpath-alpha13-msp-demo.html) — 20 synthetic engine-computed scenarios, 10 targeted tests passed, deterministic build; [checksums](https://github.com/mmxb88/QryptPath/releases/download/v0.1.0-alpha.13/qryptpath-alpha13-demo-SHA256SUMS.txt) · [MIT notice](https://github.com/mmxb88/QryptPath/releases/download/v0.1.0-alpha.13/qryptpath-alpha13-demo-LICENSE.txt) · [build evidence](https://github.com/mmxb88/QryptPath/actions/runs/47549660272). Download and open locally. Browser end-to-end testing remains outstanding.
+- [Interactive bilingual MSP demo (offline HTML)](https://github.com/mmxb88/QryptPath/releases/download/v0.1.0-alpha.13/qryptpath-alpha13-msp-demo.html) — 20 synthetic engine-computed scenarios, 10 targeted tests passed, deterministic build; [checksums](https://github.com/mmxb88/QryptPath/releases/download/v0.1.0-alpha.13/qryptpath-alpha13-demo-SHA256SUMS.txt) · [MIT notice](https://github.com/mmxb88/QryptPath/releases/download/v0.1.0-alpha.13/qryptpath-alpha13-demo-LICENSE.txt) · [build evidence](https://github.com/mmxb88/QryptPath/actions/runs/47549660272). Download and open locally, or [try the hosted simulator](https://mmxb88.github.io/QryptPath/demo.html). [Live HTTPS and Chrome qualification](https://github.com/mmxb88/QryptPath/actions/runs/47550477395): 80/80 language/viewport/scenario combinations; exact deployed demo hash matched. No physical mobile-device qualification.
 - [Qualification and limitations](https://github.com/mmxb88/QryptPath/blob/v0.1.0-alpha.13/docs/ALPHA13-VALIDATION.md): 584 passed, 14 excluded on the R5.54 parent; 23 additional targeted checks passed on the exact release source.
 - [Independent regression](https://github.com/mmxb88/QryptPath/actions/runs/47548025894) · [Release preflight](https://github.com/mmxb88/QryptPath/actions/runs/47548943803)
 - [Performance benchmark](https://github.com/mmxb88/QryptPath/actions/runs/47547793997): synthetic witnessed SQLCipher workload, median write latency −8.75%, CPU time −6.50%.
