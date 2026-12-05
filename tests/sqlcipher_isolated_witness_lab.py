@@ -11,7 +11,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from sqlcipher_anchored_portfolio_lab import MutationLab
+import sqlcipher_anchored_portfolio_lab as mutation_lab
 from qryptpath.msp_anchored_portfolio import AnchoredPortfolio
 from qryptpath.msp_backup_keys import initialize,reference,key_id
 from qryptpath.msp_cipher_restore import RestoreExternal,RestoreRegistry
@@ -53,7 +53,7 @@ def emit(value):
 
 def worker(base,mode):
     assert os.geteuid()==SERVICE
-    f=MutationLab('test_write_read_and_reopen')
+    f=mutation_lab.MutationLab('test_write_read_and_reopen')
     try:
         f.setUp()
         private=base/'service'
