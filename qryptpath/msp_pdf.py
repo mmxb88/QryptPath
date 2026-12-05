@@ -16,7 +16,7 @@ def pdf_report(log, budget=120, staff=1, language='fr'):
     fr = language == 'fr'
     def tr(a, b): return a if fr else b
     out = BytesIO(); c = canvas.Canvas(out, pagesize=A4, invariant=1)
-    c.setTitle('QryptPath | MSP Lab'); c.setAuthor('QryptPath')
+    c.setTitle('QryptPath | MSP Lab'); c.setAuthor('Maher Daoud-Brikci')
     def text(x, y, value, size=10, bold=False, color='#203548'):
         c.setFillColor(HexColor(color)); c.setFont('Helvetica-Bold' if bold else 'Helvetica', size)
         c.drawString(x, y, str(value))
@@ -59,6 +59,7 @@ def pdf_report(log, budget=120, staff=1, language='fr'):
     text(40,115,'Commit: '+r['evidence']['source_commit'],8)
     text(40,95,tr('Aucune preuve client, restauration ou production validée.','No customer, restoration or production evidence verified.'),10,True)
     rect(40,59,515,1,'#CCD9DF'); text(40,42,'QryptPath R5.4 | '+tr('Rapport fictif','Fictional report'),9); text(525,42,'1 / 1',9)
+    text(40,28,'© 2026 Maher Daoud-Brikci | MIT',9)
     c.showPage(); c.save(); return out.getvalue()
 
 

@@ -1,0 +1,33 @@
+{
+  "@context": "https://w3id.org/codemeta/3.0",
+  "@type": "SoftwareSourceCode",
+  "name": "QryptPath",
+  "description": "Experimental open-source defensive cybersecurity research for post-quantum cryptography, crypto-agility and migration planning.",
+  "codeRepository": "https://github.com/mmxb88/QryptPath",
+  "license": "https://spdx.org/licenses/MIT.html",
+  "author": [
+    {
+      "@type": "Person",
+      "givenName": "Maher",
+      "familyName": "Daoud-Brikci"
+    }
+  ],
+  "copyrightHolder": {
+    "@type": "Person",
+    "name": "Maher Daoud-Brikci"
+  },
+  "copyrightYear": 2026,
+  "programmingLanguage": [
+    "Python",
+    "PowerShell"
+  ],
+  "keywords": [
+    "cybersecurity",
+    "post-quantum cryptography",
+    "PQC",
+    "crypto-agility",
+    "cryptographic inventory",
+    "migration planning",
+    "MSP"
+  ]
+}

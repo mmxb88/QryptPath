@@ -75,6 +75,7 @@ SCRIPT_V3 = """(() => {
 def report(data):
     r = data['result']; c = r['candidate'] or {}
     return dict(schema='qryptpath-fictional-report-v1', fictional=True, migration_ready=False,
+                project=dict(name='QryptPath', founder='Maher Daoud-Brikci', copyright_year=2026, license='MIT'),
                 production_evidence_verified=False, recovery_verified=False, tenant='demo-msp',
                 budget=data['budget'], staff=data['staff'], horizon=data['horizon'],
                 unit='abstract-periods-and-fictional-cost-units', status=r['status'],
