@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 import test_remote_authority_anchor as legacy
-from pqc_authority_transport_lab import PQAuthorityLab
+import pqc_authority_transport_lab as fixture
 import pqc_crl_anchor as pq
 from qryptpath.msp_witness_authority_ipc import WitnessStore
 
@@ -16,7 +16,7 @@ I,A,B,C=legacy.I,legacy.A,legacy.B,legacy.C
 class CRLAuthorityLab(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        PQAuthorityLab.setUpClass.__func__(cls)
+        fixture.PQAuthorityLab.setUpClass.__func__(cls)
         d=cls.certs
         (d/'index.txt').write_text('')
         (d/'crlnumber').write_text('1000\n')
@@ -145,4 +145,9 @@ class CRLAuthorityLab(unittest.TestCase):
         self.deny(self.client(),(0,A))
 
 if __name__=='__main__':
-    unittest.main(verbosity=2)
+    suite=unittest.defaultTestLoader.loadTestsFromTestCase(CRLAuthorityLab)
+    if suite.countTestCases()!=9:
+        raise RuntimeError('unexpected CRL test inventory')
+    result=unittest.TextTestRunner(verbosity=2).run(suite)
+    if not result.wasSuccessful() or result.testsRun!=9 or result.skipped or result.expectedFailures:
+        raise SystemExit(1)
