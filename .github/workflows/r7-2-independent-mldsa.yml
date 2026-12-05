@@ -1,0 +1,30 @@
+name: R7.2 independent ML-DSA TLS lab
+on:
+  push:
+    branches: [r7.2-independent-mldsa-candidate]
+    paths: ['.github/workflows/r7-2-independent-mldsa.yml']
+permissions:
+  contents: read
+jobs:
+  interop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact candidate
+        run: |
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Prepare official Fedora laboratory
+        run: |
+          docker pull registry.fedoraproject.org/fedora:44
+          docker image inspect registry.fedoraproject.org/fedora:44 --format '{{.Id}} {{json .RepoDigests}}'
+          docker build --pull=false -t qryptpath-r72-lab - <<'DOCKER'
+          FROM registry.fedoraproject.org/fedora:44
+          RUN dnf -y install python3 openssl gnutls && dnf clean all
+          DOCKER
+          docker image inspect qryptpath-r72-lab --format '{{.Id}}'
+      - name: Execute isolated independent TLS tests
+        run: |
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m -v "$PWD:/src:ro" -w /src -e PYTHONDONTWRITEBYTECODE=1 qryptpath-r72-lab sh -ec 'rpm -q python3 openssl openssl-libs gnutls; python3 tests/independent_mldsa_tls_lab.py'
