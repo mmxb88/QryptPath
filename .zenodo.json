@@ -1,0 +1,21 @@
+{
+  "title": "QryptPath: Post-Quantum Cybersecurity and Migration Research",
+  "creators": [
+    {
+      "name": "Daoud-Brikci, Maher"
+    }
+  ],
+  "description": "Experimental MIT-licensed defensive cybersecurity research on cryptographic inventories, crypto-agility, evidence-aware post-quantum migration planning and integrity controls. The released source must be identified by its exact version and commit. Laboratory results are not production certification.",
+  "license": "mit",
+  "upload_type": "software",
+  "access_right": "open",
+  "language": "eng",
+  "keywords": [
+    "cybersecurity",
+    "post-quantum cryptography",
+    "crypto-agility",
+    "cryptographic inventory",
+    "migration planning",
+    "managed service providers"
+  ]
+}
