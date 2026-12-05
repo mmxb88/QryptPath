@@ -1,0 +1,29 @@
+name: R6.3 exact authority state anchor
+on:
+  push:
+    branches: [r6.3-authority-state-anchor-candidate]
+    paths: ['.github/workflows/r6-3-authority-anchor.yml']
+permissions:
+  contents: read
+jobs:
+  anchor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fetch exact candidate
+        run: |
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Qualify exact-state protocol without optional dependencies
+        run: |
+          python3.12 - <<'PY'
+          import unittest
+          suite=unittest.defaultTestLoader.discover('tests',pattern='test_authority_state_anchor.py')
+          if suite.countTestCases()!=11:
+              raise SystemExit('unexpected test inventory')
+          r=unittest.TextTestRunner(verbosity=2).run(suite)
+          if not r.wasSuccessful() or r.testsRun!=11 or r.skipped or r.expectedFailures:
+              raise SystemExit(1)
+          PY
