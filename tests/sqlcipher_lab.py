@@ -81,7 +81,9 @@ class SQLCipherLab(unittest.TestCase):
     def test_tampered_page_detected(self):
         db = keyed(self.path,self.key)
         try:
-            page_size = db.execute("PRAGMA page_size").fetchone()[0]
+            page_size = int(db.execute("PRAGMA page_size").fetchone()[0])
+            self.assertIn(page_size, (512,1024,2048,4096,8192,16384,32768,65536))
+            self.assertEqual(db.execute("PRAGMA cipher_integrity_check").fetchall(), [])
         finally:
             db.close()
         with self.path.open("r+b") as f:
