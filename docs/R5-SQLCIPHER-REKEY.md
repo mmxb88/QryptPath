@@ -1,0 +1,7 @@
+# R5.41 — Offline storage-key rotation preparation
+
+Founder: Maher Daoud-Brikci. MIT for QryptPath code.
+
+Parent 9b33e652da58801b38880e7503b272efbec215d1. R5.40 passed 16/16 tests in 0.205 s (GitHub Actions 47542037083, job 145742239160). This candidate prepares a new SQLCipher database from the authenticated current encrypted policy, without changing the source or external reference. Distinct old/new 32-byte storage keys, exclusion of backup-key history, exact external ready reference, exclusive target creation, canonical policy equality and encrypted page-integrity validation are required. Synchronizes target file and directory, rechecks external reference. Eight proposed tests, including cross-key refusal, wrong source key, key reuse, overwrite, stale or pending state, sidecars, and changed external reference.
+
+No in-place rekey, activation, old-key revocation or source erasure. Source and target remain potentially admissible to trusted callers; the deployment must exclude all but one writer before cutover. This is preparation, not completed key rotation. Storage-key history and custody are not tracked; a fresh high-entropy key must be supplied independently. Trusted private paths, quiescent operators, and no hostile same-UID writers required. Failed candidate remains unqualified. No production data, independent trust-store encryption, physical power-loss qualification or portfolio encryption. Qualification pending.
