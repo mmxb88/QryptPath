@@ -1,0 +1,50 @@
+name: R6.5 authority profile performance
+on:
+  push:
+    branches: [r6.5-anchor-performance-candidate]
+    paths: ['.github/workflows/r6-5-anchor-performance.yml']
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact candidate
+        run: |
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Compare fresh processes across profiles
+        env:
+          PYTHONPATH: .
+        run: |
+          python3.12 - <<'PY'
+          import json,statistics,subprocess,sys
+          results=[]
+          profiles=('plain','local','tls')
+          for trial in range(5):
+              order=profiles[trial%3:]+profiles[:trial%3]
+              for count in ((2,64) if trial%2==0 else (64,2)):
+                  for mode in order:
+                      p=subprocess.run([sys.executable,'tests/benchmark_r65_anchor.py',mode,str(count)],
+                          check=True,capture_output=True,text=True,timeout=90)
+                      r=json.loads(p.stdout)
+                      assert r['mode']==mode and r['scopes']==count
+                      assert r['operations']==40 and r['commits']==20
+                      assert r['tls_requests_timed']==(80 if mode=='tls' else 0)
+                      results.append(r)
+                      print('R65_RUN',json.dumps(dict(r,trial=trial+1),sort_keys=True),flush=True)
+          assert len(results)==30
+          assert sum(r['operations'] for r in results)==1200
+          for count in (2,64):
+              for mode in profiles:
+                  rows=[r for r in results if r['mode']==mode and r['scopes']==count]
+                  assert len(rows)==5
+                  summary={k:statistics.median(r[k] for r in rows) for k in ('cpu_ms','wall_ms','peak_rss_kib','storage_bytes')}
+                  summary['latency_ms']={op:{stat:statistics.median(r['latency_ms'][op][stat] for r in rows)
+                      for stat in ('median','p95')} for op in ('read','advance')}
+                  print('R65_SUMMARY',json.dumps(dict(summary,mode=mode,scopes=count,runs=len(rows)),sort_keys=True),flush=True)
+          print('R65_COMPLETE',json.dumps(dict(runs=len(results),operations=1200,commits=600)))
+          PY
