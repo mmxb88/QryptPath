@@ -1,0 +1,43 @@
+name: R5.42 encrypted portfolio and regression
+on:
+  push:
+    branches: [verification/r542-once]
+    paths: [.github/workflows/r542.yml]
+permissions:
+  contents: read
+jobs:
+  portfolio:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONPATH: 'tests:.'
+      QRYPTPATH_PQC_LAB: '0'
+    steps:
+      - name: Fetch exact candidate
+        run: |
+          git init candidate
+          cd candidate
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git fded7576a761aa6e9c213f190e1ee3f171008e58
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "fded7576a761aa6e9c213f190e1ee3f171008e58"
+          test "$(git rev-parse HEAD^{tree})" = "c635d41bd0fa0c607422b205d400e9bf9131cf97"
+      - name: Install laboratory dependencies
+        working-directory: candidate
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --only-binary=:all: --require-hashes --no-deps -r requirements-sqlcipher-lab.txt
+          .venv/bin/pip install --only-binary=:all: -r requirements-backup-lab.txt reportlab==4.4.9 pypdf==5.9.0
+          .venv/bin/pip check
+      - name: Encrypted portfolio and ordinary regression
+        working-directory: candidate
+        run: |
+          .venv/bin/python - <<'PY'
+          import unittest
+          patterns=('sqlcipher_portfolio_lab.py','sqlcipher_rekey_lab.py','sqlcipher_migration_lab.py','sqlcipher_registry_lab.py','sqlcipher_lab.py')
+          suite=unittest.TestSuite([unittest.defaultTestLoader.discover('tests',pattern=p) for p in patterns]+[unittest.defaultTestLoader.discover('tests')])
+          r=unittest.TextTestRunner(verbosity=2).run(suite)
+          print("Discovered",r.testsRun,"skipped",len(r.skipped),"failures",len(r.failures),"errors",len(r.errors))
+          assert r.wasSuccessful() and r.testsRun==513 and len(r.skipped)==9
+          assert all(t.__class__.__module__ in ('test_pqc_lab','test_pqc_nss_lab','test_pqc_trust_lab') and reason=='explicit local lab opt-in' for t,reason in r.skipped)
+          PY
