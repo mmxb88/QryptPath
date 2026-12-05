@@ -208,8 +208,10 @@ class IntegrationLab(unittest.TestCase):
             with tempfile.TemporaryDirectory() as tempkeys:
                 keys=Path(tempkeys)
                 def openssl(*args):
-                    subprocess.run(['openssl',*args],cwd=keys,check=True,capture_output=True,
+                    result=subprocess.run(['openssl',*args],cwd=keys,capture_output=True,
                         timeout=30,env=dict(os.environ,OPENSSL_CONF=os.devnull))
+                    if result.returncode:
+                        raise RuntimeError('synthetic PKI setup failed: '+result.stderr.decode(errors='replace')[-4000:])
                 openssl('req','-x509','-newkey','ML-DSA-65','-nodes','-days','1',
                     '-subj','/CN=QryptPath fictional CA','-keyout','ca.key','-out','ca.pem',
                     '-addext','basicConstraints=critical,CA:TRUE','-addext','keyUsage=critical,keyCertSign,cRLSign')
@@ -217,7 +219,7 @@ class IntegrationLab(unittest.TestCase):
                     ('client','clientAuth',AUTH,'2','authority'),('server','serverAuth',EXTERNAL,'3','external')):
                     openssl('req','-new','-newkey','ML-DSA-65','-nodes','-subj','/CN='+name,
                         '-keyout',name+'.key','-out',name+'.csr')
-                    (keys/(name+'.ext')).write_text('basicConstraints=critical,CA:FALSE\\nkeyUsage=critical,digitalSignature\\nextendedKeyUsage='+role+'\\n'+('subjectAltName=DNS:qryptpath.local\\n' if name=='server' else ''))
+                    (keys/(name+'.ext')).write_text('basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage='+role+'\n'+('subjectAltName=DNS:qryptpath.local\n' if name=='server' else ''))
                     openssl('x509','-req','-in',name+'.csr','-CA','ca.pem','-CAkey','ca.key',
                         '-set_serial',serial,'-days','1','-extfile',name+'.ext','-out',name+'.pem')
                     dst=base/directory/(name+'.key')
