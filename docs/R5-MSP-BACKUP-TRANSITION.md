@@ -1,0 +1,9 @@
+# R5.35 — Exact-successor backup policy transition recovery
+
+Founder: Maher Daoud-Brikci. MIT.
+
+Parent ffcd27323ec68e7a6c50e2c5e896f80cfa99ae02. Local backup suite: 72/72 in 3.873 s; SHA-256 c4e6f1379fb3a2e7019fae04cc19e8d9a980997628c8750939a725d89a925562. Command: PYTHONPATH=tests:. PYTHONDONTWRITEBYTECODE=1 python -m unittest test_msp_backup_transition test_msp_backup_diagnostic test_msp_backup_registry test_msp_backup_keys test_msp_backup_intent test_msp_backup_recover test_msp_backup_publish test_msp_backup_workflow test_msp_backup_crypto -v.
+
+A freshly provisioned dedicated laboratory service stores a domain-separated HMAC commitment to identity, client, generation, previous reference and exact successor before the local policy commit. A completed local policy may be acknowledged explicitly only if its canonical digest matches the reserved successor. Old, divergent and stale references are rejected. Generic claim/finish and backup operations are disabled in the new interface. Eight tests cover normal transition, simulated finish interruption followed by reopen and exact recovery, old policy, divergent policy, stale generation, generic APIs, wrong digest and invalid schema. No recovery of R5.33 random pending claims.
+
+Limits: trusted caller, dedicated service instance, exclusive deployment interface, protected paths and quiescent recovery required. The service does not independently verify local commit or authorize policy semantics; its authorized caller must do so. This is a Python interface boundary, not an isolation mechanism. No migration of existing services, remote protocol integration, authenticated cancellation, recovery before local commit, backup operation recovery, simultaneous rollback defense, physical power-loss qualification or live database encryption. Interruption tested by injected error, not actual process termination in this new module. No full regression or hosted CI yet. Alpha 12 unchanged.
