@@ -1,0 +1,67 @@
+name: R7.1b POSIX authority qualification
+on:
+  push:
+    branches: [r7.1b-posix-authority-candidate]
+    paths: ['.github/workflows/r7-1b-posix-authority.yml']
+permissions:
+  contents: read
+jobs:
+  authority:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    env:
+      TARGET: 2176907329a62391a3e10be2e1048cfda592f328
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Fetch exact released source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git config core.autocrlf false
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$TARGET"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$TARGET"
+          git diff --exit-code HEAD
+      - name: Set up Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Qualify POSIX state persistence and TLS loopback
+        shell: bash
+        run: |
+          set -euo pipefail
+          openssl version
+          python - <<'PY'
+          import hashlib,json,os,pathlib,platform,sqlite3,ssl,sys,time,unittest
+          assert sys.platform in ('linux','darwin')
+          sys.path.insert(0,str(pathlib.Path('tests').resolve()))
+          modules={'test_authority_state_anchor':11,'test_remote_authority_anchor':12,
+                   'test_authority_diagnostics':9}
+          def ids(s):
+              for t in s:
+                  if isinstance(t,unittest.TestSuite): yield from ids(t)
+                  else: yield t.id()
+          suite=unittest.TestSuite()
+          names=[]
+          for module,count in modules.items():
+              group=unittest.defaultTestLoader.loadTestsFromName(module)
+              current=list(ids(group))
+              assert len(current)==count and all(n.startswith(module+'.') for n in current),current
+              names.extend(current)
+              suite.addTests(group)
+          assert len(names)==len(set(names))==32
+          print('POSIX_ENV',json.dumps(dict(os=platform.platform(),python=sys.version,
+              sqlite=sqlite3.sqlite_version,openssl=ssl.OPENSSL_VERSION,
+              inventory_sha256=hashlib.sha256('\n'.join(sorted(names)).encode()).hexdigest())))
+          start=time.monotonic()
+          r=unittest.TextTestRunner(verbosity=2).run(suite)
+          print('POSIX_RESULT',json.dumps(dict(tests=r.testsRun,failures=len(r.failures),
+              errors=len(r.errors),skipped=len(r.skipped),seconds=time.monotonic()-start)))
+          assert r.wasSuccessful() and r.testsRun==32 and not r.skipped and not r.expectedFailures
+          PY
