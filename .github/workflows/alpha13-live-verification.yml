@@ -1,0 +1,90 @@
+name: Alpha 13 deployed HTTPS and browser qualification
+on:
+  push:
+    branches: [alpha13-public-demo]
+    paths: ['.github/workflows/alpha13-live-verification.yml']
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify public HTTPS bytes and sitemap
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=https://mmxb88.github.io/QryptPath
+          for file in index.html demo.html sitemap.xml style.css; do
+            curl --fail --silent --show-error --proto '=https' --max-time 30 -D "$RUNNER_TEMP/$file.headers" "$base/$file" -o "$RUNNER_TEMP/$file"
+          done
+          echo "6a242c93bfd2c201866ab6d60bfed61bf648fae34270d2747191937b33c686c3  $RUNNER_TEMP/demo.html" | sha256sum -c -
+          python3.12 - <<'PY'
+          import os, pathlib, xml.etree.ElementTree as ET
+          p=pathlib.Path(os.environ['RUNNER_TEMP'])
+          html=(p/'index.html').read_text()
+          assert '0.1.0a13' in html and 'href="demo.html"' in html
+          assert 'Maher Daoud-Brikci' in html
+          assert 'https://mmxb88.github.io/QryptPath/demo.html' in (p/'sitemap.xml').read_text()
+          ET.parse(p/'sitemap.xml')
+          print('LIVE_HTTPS: 4 resources retrieved with certificate verification; exact demo SHA-256 matched')
+          PY
+      - name: Exercise desktop and mobile viewport using installed Chrome
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v google-chrome
+          command -v chromedriver
+          google-chrome --version
+          chromedriver --version
+          chromedriver --port=9515 > "$RUNNER_TEMP/chromedriver.log" 2>&1 &
+          driver=$!
+          trap 'kill "$driver" 2>/dev/null || true' EXIT
+          python3.12 - <<'PY'
+          import json, time, urllib.request
+          def request(path, data=None, method=None):
+              req=urllib.request.Request('http://127.0.0.1:9515'+path,
+                  data=None if data is None else json.dumps(data).encode(),
+                  headers={'Content-Type':'application/json'},method=method)
+              with urllib.request.urlopen(req,timeout=25) as r:
+                  return json.load(r)['value']
+          for _ in range(30):
+              try:
+                  if request('/status')['ready']: break
+              except OSError: time.sleep(.2)
+          else: raise RuntimeError('driver unavailable')
+          for width,height in ((1280,900),(390,844)):
+              session=request('/session',{'capabilities':{'alwaysMatch':{'browserName':'chrome',
+                  'goog:chromeOptions':{'args':['--headless=new','--window-size='+str(width)+','+str(height)]},
+                  'goog:loggingPrefs':{'browser':'ALL'}}}})
+              prefix='/session/'+session['sessionId']
+              def js(script,args=None):
+                  return request(prefix+'/execute/sync',{'script':script,'args':args or []})
+              try:
+                  request(prefix+'/window/rect',{'width':width,'height':height})
+                  request(prefix+'/url',{'url':'https://mmxb88.github.io/QryptPath/demo.html'})
+                  assert js("return document.querySelectorAll('[data-scenario]').length") == 40
+                  assert js("return document.documentElement.lang") == 'fr'
+                  for lang in ('fr','en'):
+                      js("document.getElementById('lang-'+arguments[0]).click()",[lang])
+                      assert js("return document.documentElement.lang")==lang
+                      for budget in ('80','99','100','120','200'):
+                          for staff in ('1','2','3','4'):
+                              result=js("""
+                              const root=document.getElementById('view-'+arguments[0]);
+                              for (const [selector,value] of [['[data-budget]',arguments[1]],['[data-staff]',arguments[2]]]) {
+                                  const el=root.querySelector(selector); el.value=value;
+                                  el.dispatchEvent(new Event('change',{bubbles:true}));
+                              }
+                              const visible=[...root.querySelectorAll('[data-scenario]')].filter(p=>!p.hidden);
+                              return {count:visible.length,key:visible[0]?.dataset.scenario,
+                                blocked:visible[0]?.textContent.includes(arguments[0]==='fr'?'Aucun calendrier admis.':'No admitted schedule.')};
+                              """,[lang,budget,staff])
+                              assert result=={'count':1,'key':budget+'-'+staff,'blocked':int(budget)<100},result
+                  assert js("return document.documentElement.scrollWidth <= window.innerWidth + 1")
+                  logs=request(prefix+'/log',{'type':'browser'})
+                  assert not [l for l in logs if l['level']=='SEVERE' and 'favicon.ico' not in l['message']],logs
+                  print('LIVE_BROWSER',json.dumps(dict(width=width,height=height,language_scenarios=40,overflow=False,errors=0)))
+              finally:
+                  request(prefix,method='DELETE')
+          PY
