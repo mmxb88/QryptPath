@@ -1,0 +1,70 @@
+name: Alpha 14 supplemental PDF qualification
+on:
+  push:
+    branches: [alpha14-pdf-qualification]
+    paths: ['.github/workflows/alpha14-pdf-qualification.yml']
+permissions:
+  contents: read
+jobs:
+  pdf:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      TARGET: 2176907329a62391a3e10be2e1048cfda592f328
+    steps:
+      - name: Fetch exact release source
+        run: |
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$TARGET"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$TARGET"
+      - name: Install optional PDF laboratory dependencies
+        run: |
+          python3.12 -m venv .venv
+          .venv/bin/pip install --only-binary=:all: reportlab==4.4.9 pypdf==5.9.0
+          .venv/bin/pip check
+          .venv/bin/pip freeze
+      - name: Qualify five excluded tests and two attribution controls
+        run: |
+          PYTHONPATH=tests:. .venv/bin/python - <<'PY'
+          import unittest, json, time
+          import test_msp_pdf, test_msp_attribution
+          suite=unittest.TestSuite([unittest.defaultTestLoader.loadTestsFromModule(m)
+                for m in (test_msp_pdf,test_msp_attribution)])
+          names=[t.id() for group in suite for sub in group for t in sub]
+          assert len(names)==len(set(names))==7
+          start=time.monotonic()
+          r=unittest.TextTestRunner(verbosity=2).run(suite)
+          print('PDF_TESTS',json.dumps(dict(ran=r.testsRun,failed=len(r.failures),errors=len(r.errors),
+                skipped=len(r.skipped),seconds=time.monotonic()-start)))
+          assert r.wasSuccessful() and r.testsRun==7 and not r.skipped and not r.expectedFailures
+          PY
+      - name: Verify bilingual PDF matrix and deterministic output
+        run: |
+          PYTHONPATH=tests:. .venv/bin/python - <<'PY'
+          import hashlib, json, pathlib, itertools, io
+          from pypdf import PdfReader
+          from qryptpath.msp_pdf import pdf_report
+          log=pathlib.Path('tests/fixtures/r4c-targeted.log').read_bytes()
+          records=[]
+          for lang,budget,staff in itertools.product(('fr','en'),(80,99,100,120,200),(1,2,3,4)):
+              data=pdf_report(log,budget,staff,lang)
+              assert data==pdf_report(log,budget,staff,lang)
+              reader=PdfReader(io.BytesIO(data))
+              assert len(reader.pages)==1 and not reader.is_encrypted
+              assert reader.metadata.author=='Maher Daoud-Brikci'
+              page=reader.pages[0]
+              assert 595<float(page.mediabox.width)<596 and 841<float(page.mediabox.height)<843
+              text=page.extract_text()
+              assert 'Maher Daoud-Brikci | MIT' in text
+              assert ('AUCUNE MIGRATION AUTORISÉE' if lang=='fr' else 'NO MIGRATION AUTHORIZED') in text
+              assert ('Aucun calendrier admis.' if lang=='fr' else 'No admitted schedule.') in text if budget<100 else ('Aucun calendrier admis.' if lang=='fr' else 'No admitted schedule.') not in text
+              assert 'X25519MLKEM768' in text and 'ECDSA-P256' in text
+              assert '/Annots' not in page
+              records.append(dict(language=lang,budget=budget,staff=staff,blocked=budget<100,
+                                  size=len(data),sha256=hashlib.sha256(data).hexdigest()))
+          assert len(records)==40 and len({r['sha256'] for r in records})==40
+          print('PDF_MATRIX',json.dumps(records,sort_keys=True))
+          print('PDF_COMPLETE',json.dumps(dict(cases=40,blocked=sum(r['blocked'] for r in records),
+                deterministic=40,author_verified=40,pages=40)))
+          PY
