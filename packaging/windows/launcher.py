@@ -3,10 +3,12 @@ import json
 import sys
 import tempfile
 import subprocess
+import secrets
 from pathlib import Path
 from qryptpath.msp_desktop import main, build
 from qryptpath.msp_local_discovery import collect_windows
 from qryptpath.msp_encrypted_workspace import driver, generate_key
+from qryptpath.msp_windows_dpapi import protect_key
 
 
 def smoke(output):
@@ -40,9 +42,9 @@ def smoke(output):
         with tempfile.TemporaryDirectory() as tmp:
             base_tmp=Path(tmp)
             db=base_tmp/'workspace.db'
-            key=base_tmp/'workspace.key'
+            key=base_tmp/'workspace.dpapi'
             wrong=base_tmp/'wrong.key'
-            generate_key(key)
+            protect_key(secrets.token_bytes(32),key)
             generate_key(wrong)
             view=app.workspace()
             try:
@@ -65,6 +67,22 @@ def smoke(output):
                 except ValueError:
                     if controller.workspace is not None: raise RuntimeError('stale workspace')
                 else: raise RuntimeError('wrong key accepted')
+                controller.open(db,False,key_file=key)
+                backup=base_tmp/'backup.db'
+                recovered=base_tmp/'recovered.db'
+                receipt=controller.copy(backup,key)
+                if not receipt['integrity_checked'] or receipt['snapshots']!=1:
+                    raise RuntimeError('encrypted backup failed')
+                controller.open(backup,False,key_file=key)
+                restored=controller.copy(recovered,key)
+                if restored['logical_sha256']!=receipt['logical_sha256']:
+                    raise RuntimeError('restored digest mismatch')
+                controller.open(recovered,False,key_file=key)
+                view.refresh('demo-only')
+                view.lock()
+                if controller.workspace is not None or view.clients.get_children():
+                    raise RuntimeError('session lock failed')
+                evidence.update(dpapi_key=True,backup_restore=True,session_lock=True)
                 engine=driver().connect(':memory:')
                 try: version=engine.execute('PRAGMA cipher_version').fetchone()[0]
                 finally: engine.close()
