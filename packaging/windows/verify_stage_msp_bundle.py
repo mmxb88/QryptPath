@@ -12,6 +12,7 @@ MAX_TOTAL=384*1024*1024
 MAX_FILES=10000
 ROLES=('client','server','admin')
 TOP={'MANIFEST.json','MSP-LAB-DEPLOYMENT.md','QryptPath-LabService.psm1'}
+SETUP={'QryptPath-LabSetup.psm1','QryptPath-LabSetupGUI.psm1','QryptPath-LabServiceGUI.psm1'}
 SAFE=re.compile(r'[A-Za-z0-9_.+ -]+\Z')
 RESERVED={'CON','PRN','AUX','NUL',*(f'COM{i}' for i in range(1,10)),*(f'LPT{i}' for i in range(1,10))}
 
@@ -28,7 +29,7 @@ def safe_name(name):
     parts=name.split('/')
     if len(name)>240 or any(not SAFE.fullmatch(p) or p in ('.','..') or p.endswith((' ','.')) or p.split('.')[0].upper() in RESERVED for p in parts):
         raise ValueError('unsafe path')
-    if name in TOP:return
+    if name in TOP or name in SETUP:return
     if len(parts)<2 or parts[0] not in ROLES:raise ValueError('unexpected package path')
     role=parts[0];exe='QryptPath-MSP-'+role.title()+'.exe'
     if parts[1] in ('LICENSE',exe):
@@ -58,8 +59,13 @@ def verified_bundle(path,expected_sha):
         if any('/'.join(parts[:i]) in folded for i in range(1,len(parts))):raise ValueError('file/directory conflict')
     if not TOP<=files.keys() or len(files['MANIFEST.json'])>4*1024*1024:raise ValueError('manifest missing or oversized')
     m=json.loads(files['MANIFEST.json'].decode('utf-8'),object_pairs_hook=unique)
-    if type(m) is not dict or m.get('schema')!=2 or m.get('synthetic_only') is not True or m.get('signed') is not False:raise ValueError('unsupported laboratory manifest')
-    for key,expected,pattern in (('sources',{'client_server','admin'},'[0-9a-f]{40}'),('qualification_runs',{'client_server','admin'},'[0-9]+'),('artifacts',set(ROLES),'[0-9a-f]{64}')):
+    if type(m) is not dict or m.get('schema') not in (2,3) or m.get('synthetic_only') is not True or m.get('signed') is not False:raise ValueError('unsupported laboratory manifest')
+    provenance={'client_server','admin'}
+    if m['schema']==3:
+        provenance.add('deployment')
+        if not SETUP<=files.keys():raise ValueError('missing deployment modules')
+    elif SETUP.intersection(files):raise ValueError('unexpected deployment modules')
+    for key,expected,pattern in (('sources',provenance,'[0-9a-f]{40}'),('qualification_runs',provenance,'[0-9]+'),('artifacts',set(ROLES),'[0-9a-f]{64}')):
         obj=m[key]
         if type(obj) is not dict or set(obj)!=expected or any(type(x) is not str or not re.fullmatch(pattern,x) for x in obj.values()):raise ValueError('invalid provenance')
     rows=m['files'];seen=set()
