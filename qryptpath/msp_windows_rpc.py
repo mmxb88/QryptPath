@@ -8,7 +8,7 @@ import secrets
 import struct
 import threading
 from .__main__ import unique_pairs
-from .msp_local_service import OPERATIONS,dispatch,MAX_FRAME
+from .msp_rpc_operations import OPERATIONS,dispatch,MAX_FRAME
 
 def invalid_constant(value):
     raise ValueError('nonfinite JSON number')
