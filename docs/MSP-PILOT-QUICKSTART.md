@@ -70,3 +70,13 @@ Select only an explicitly authorized existing store: CurrentUser or LocalMachine
 ### Desktop collection
 
 On Windows, launch `python -m qryptpath.msp_desktop`. Click **Collecter Windows**, select an existing authorized store and explicitly confirm. The application calls the bundled read-only PowerShell script using the Windows system executable, without elevation or changing execution policy. The collection process has a 20-second timeout; the window may be temporarily unresponsive during this short operation. Results stay in memory until explicit export. The button is disabled on other operating systems; **Importer certificats** accepts a previously collected aggregate JSON on any platform. A failed operation clears the previous result. If the local execution policy refuses the script, use an organization-approved procedure or import a report; do not bypass the policy. This source-based interface is not yet an installer.
+
+## Authorized single-endpoint TLS discovery
+
+Only connect to an endpoint you are authorized to assess, with permission covering the DNS name, resolved addresses and port. No range or bulk scanning. From source:
+
+```sh
+python -m qryptpath.msp_tls_discovery server.example --port 443 --authorized --output tls-observation.json
+```
+
+For an authorized private CA, pass `--ca-file path/to/ca.pem` after reviewing the trust anchor. The TLS handshake uses the runtime trust policy and hostname verification; no insecure fallback, credentials, HTTP request, application payload or protocol enumeration. Records observed protocol, cipher suite, leaf certificate SHA-256 and local timestamp. The Python SSL API used here does not establish negotiated key-exchange group or certificate signature algorithm; PQC status remains unknown, even for TLS 1.3. A successful handshake is not a compliance, revocation or complete server capability assessment. Refused certificates produce no report. Connection timeout applies to individual socket operations, not a global DNS deadline. Reports may contain sensitive endpoint names and fingerprints; protect them locally. This module is source-only pending desktop integration and a new executable build.
