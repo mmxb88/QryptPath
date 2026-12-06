@@ -28,3 +28,7 @@ Build tool: pinned PyInstaller 6.22.3 (https://pypi.org/project/pyinstaller/6.22
 Portable packaging acceptance: build, extract to an isolated directory, execute
 synthetic Tk import and HTML export from the EXE, verify the bundled collector
 exists, record a checksum and retain the package as a workflow artifact.
+
+## Explicit command for authorized local automation
+
+From the extracted directory, invoke `QryptPath.exe --collect-report CurrentUser Root report.json` (PowerShell: use Start-Process -Wait -PassThru to observe the exit code). This collects only the chosen existing certificate store, writes a new local aggregate report and exits. Exit code 2 indicates refusal or failure. No automatic upload, elevation, execution-policy bypass or overwrite. The JSON is an assessed certificate report, not a migration inventory. Protect the file as local plaintext.
