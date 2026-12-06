@@ -32,3 +32,7 @@ exists, record a checksum and retain the package as a workflow artifact.
 ## Explicit command for authorized local automation
 
 From the extracted directory, invoke `QryptPath.exe --collect-report CurrentUser Root report.json` (PowerShell: use Start-Process -Wait -PassThru to observe the exit code). This collects only the chosen existing certificate store, writes a new local aggregate report and exits. Exit code 2 indicates refusal or failure. No automatic upload, elevation, execution-policy bypass or overwrite. The JSON is an assessed certificate report, not a migration inventory. Protect the file as local plaintext.
+
+## Encrypted Control Center candidate
+
+This build adds the local MSP Control Center and optional SQLCipher 4 encrypted workspace using the separately hash-pinned Windows CPython 3.12 x64 wheel. It also includes the authorized single-endpoint TLS observation UI. The encrypted smoke test creates a synthetic workspace, saves a revision, checks the actual native engine, reopens it, verifies integrity, and refuses a wrong key. The key must be separately protected and backed up. Windows key-file ACLs are not verified by the application; use an operator-private protected directory on an encrypted volume. Source inventories and report exports remain plaintext. No production, multi-user isolation, TPM or Windows 10 qualification is asserted. The published wheel hash pins bytes, not publisher provenance or an independent security audit.
