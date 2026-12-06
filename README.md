@@ -10,20 +10,18 @@
 
 ## Latest experimental release / Dernière version expérimentale
 
-[**QryptPath 0.1.0 Alpha 17 — Experimental Post-Quantum Security Research**](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-alpha.17) · Published 2026-12-05 (Quebec) · MIT.
+[**QryptPath 0.1.0 Alpha 18 — Experimental Post-Quantum Security Research**](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-alpha.18) · Published 2026-12-05 (Quebec) · MIT.
 
-- [Verified source archive](https://github.com/mmxb88/QryptPath/releases/download/v0.1.0-alpha.17/qryptpath-0.1.0-alpha.17.tar.gz) · [SHA-256 manifest](https://github.com/mmxb88/QryptPath/releases/download/v0.1.0-alpha.17/SHA256SUMS.txt)
-- Exact release commit: `e3bfb7868efd0dd8f8d46bc9f2247857f64f5b7f`.
-- [Consolidated qualification](https://github.com/mmxb88/QryptPath/blob/v0.1.0-alpha.17/docs/ALPHA17-GLOBAL-QUALIFICATION.md): 1,595 successful executions / 1,609 scheduled, 14 expected skips, zero failures/errors, eight successful jobs. Counts include repeated platform/profile executions, not distinct tests.
-- [Release preflight](https://github.com/mmxb88/QryptPath/actions/runs/47588584308): 21/21 targeted tests, 458 source files verified, deterministic archive. [Publication and download verification](https://github.com/mmxb88/QryptPath/actions/runs/47589248031): successful.
-- New laboratory profiles: NV history recovery, coordinated SQLite witness recovery, signed CRL recovery, strict PQ TLS recovery, four-UID recoverable encrypted integration and synthetic Windows TPM reporting. Byte-identical encrypted restoration demonstrated on synthetic data.
-- Retained [TPM identity evidence](https://github.com/mmxb88/QryptPath/blob/v0.1.0-alpha.16/docs/ALPHA16-TPM-EK-EVIDENCE.md), [signed PCR quotes](https://github.com/mmxb88/QryptPath/blob/v0.1.0-alpha.16/docs/ALPHA16-TPM-PCR-QUOTE.md), [protected NV](https://github.com/mmxb88/QryptPath/blob/v0.1.0-alpha.16/docs/ALPHA16-TPM-PROTECTED-NV.md) and [combined encrypted security](https://github.com/mmxb88/QryptPath/blob/v0.1.0-alpha.16/docs/ALPHA16-NATIVE-COMBINED-VALIDATION.md).
-- Portable core: 227/227 each on Linux, Windows and macOS ARM64. POSIX authority: 32/32 each on Linux and macOS. Windows TPM report: 12/12 synthetic tests, no device query. These do not qualify native PQ/SQLCipher/TPM profiles on Windows or macOS.
-- [MSP evaluation protocol](https://github.com/mmxb88/QryptPath/blob/v0.1.0-alpha.16/docs/ALPHA16-MSP-EVALUATION.md): synthetic evaluation only; no independent evaluator endorsement.
+- [Verified source archive](https://github.com/mmxb88/QryptPath/releases/download/v0.1.0-alpha.18/qryptpath-0.1.0-alpha.18.tar.gz) · [SHA-256 manifest](https://github.com/mmxb88/QryptPath/releases/download/v0.1.0-alpha.18/SHA256SUMS.txt)
+- Exact release commit: `d008a35b669de9344b8dd69b8040d25d0b7c5e2c`.
+- [Consolidated qualification](https://github.com/mmxb88/QryptPath/blob/v0.1.0-alpha.18/docs/ALPHA18-GLOBAL-QUALIFICATION.md): 1,684 successful executions / 1,698 scheduled, 14 expected skips, zero failures/errors, eight successful jobs. Counts include repeated platform/profile executions.
+- [Release preflight](https://github.com/mmxb88/QryptPath/actions/runs/47596272717): 21/21 targeted tests, 478 files verified, deterministic archive. [Publication and download verification](https://github.com/mmxb88/QryptPath/actions/runs/47596537456): successful.
+- [Independent freshness scope](https://github.com/mmxb88/QryptPath/blob/v0.1.0-alpha.18/docs/ALPHA18-FRESHNESS-SCOPE.md): exact checkpoint comparison, ML-DSA-65 signed challenges, persistent SQLite authority, coordinated native simulated TPM NV recovery, same-UID single-scope SQLCipher portfolio integration.
+- Portable core: 227/227 each on Linux, Windows and macOS ARM64. POSIX authority: 32/32 each on Linux and macOS. Windows TPM: 12 synthetic tests; no hardware query.
 
-**Limitations / Limites :** experimental source, synthetic data only. No physical TPM, actual power loss, malicious host resistance, trusted manufacturer provenance, independent audit or production certification qualified. Full simulator/local rollback remains a demonstrated limitation. Recovery is explicit and limited to NV history, SQLite witness and CRL registry, not interrupted application CAS or SQLCipher mutations. Trusted exclusive writer and separately protected keys required. The default branch remains the historical research baseline; advanced source is in the release archive. No DOI claimed.
+**Limitations / Limites :** experimental research, synthetic data only. The new same-UID profile is not an independent security boundary and cannot automatically recover interrupted application mutations. Full simulator and authority rollback remains possible. No physical TPM, actual power loss, malicious host resistance, independently trusted manufacturer provenance, independent audit or production certification. Native PQ/SQLCipher/TPM profiles are not qualified on Windows/macOS. Default branch remains historical; advanced source is in the release archive. No DOI claimed.
 
-Previous releases: [Alpha 16](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-alpha.16) · [Alpha 15](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-alpha.15) · [Alpha 14](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-alpha.14).
+Previous releases: [Alpha 17](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-alpha.17) · [Alpha 16](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-alpha.16) · [Alpha 15](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-alpha.15).
 
 ## Présentation / Overview
 
