@@ -6,6 +6,9 @@ from pathlib import Path
 from .msp_pilot import assess, render_html, MAX_BYTES, LABELS
 from .msp_cert_inventory import assess_store, render_store
 from .msp_local_discovery import collect_windows
+from .msp_tls_discovery import observe, render_tls, validate_endpoint
+import threading
+import queue
 
 
 class Session:
@@ -40,7 +43,10 @@ class Session:
         if self.report is None:
             raise ValueError('analyze inventory first')
         if fmt == 'html':
-            body = render_store(self.report, language) if 'location' in self.report else render_html(self.report, language)
+            if self.report.get('schema')=='qryptpath-msp-tls-observation-1':
+                body=render_tls(self.report,language)
+            else:
+                body = render_store(self.report, language) if 'location' in self.report else render_html(self.report, language)
         elif fmt == 'json':
             body = json.dumps(self.report, ensure_ascii=False, indent=2, sort_keys=True)
         else:
@@ -57,6 +63,8 @@ def build(root):
     class Desktop:
         def __init__(self):
             self.session = Session()
+            self.generation = 0
+            self.tls_busy = False
             self.path = tk.StringVar()
             self.tenant = tk.StringVar()
             self.lo = tk.StringVar(value='60')
@@ -97,6 +105,8 @@ def build(root):
             self.json_button.pack(side='left')
             self.collect_button=ttk.Button(actions,text='Collecter Windows',command=self.collect,state='normal' if sys.platform=='win32' else 'disabled')
             self.collect_button.pack(side='left',padx=8)
+            self.tls_button=ttk.Button(actions,text='Observer TLS',command=self.tls_dialog)
+            self.tls_button.pack(side='left',padx=8)
             self.summary=ttk.Label(page,text='Aucun résultat',font=('TkDefaultFont',12,'bold'),wraplength=650)
             self.summary.grid(row=6,column=0,columnspan=3,sticky='w',pady=8)
             table=ttk.Frame(page)
@@ -119,6 +129,7 @@ def build(root):
                 var.trace_add('write',self.invalidate)
 
         def invalidate(self,*args):
+            self.generation += 1
             self.session.clear()
             children=self.tree.get_children()
             if children: self.tree.delete(*children)
@@ -211,6 +222,73 @@ def build(root):
             self.html_button.configure(state='normal')
             self.json_button.configure(state='normal')
             self.status.set('Métadonnées agrégées non vérifiées. Chaque ligne représente un champ algorithmique, pas un certificat distinct.')
+
+        def tls_dialog(self):
+            if self.tls_busy: return
+            dialog=tk.Toplevel(root)
+            dialog.title('Observation TLS autorisée')
+            dialog.transient(root)
+            host=tk.StringVar()
+            port=tk.StringVar(value='443')
+            ca=tk.StringVar()
+            for label,var in [('Serveur DNS ou IP',host),('Port',port),('CA privée facultative (PEM)',ca)]:
+                ttk.Label(dialog,text=label).pack(padx=12,pady=(8,0))
+                ttk.Entry(dialog,textvariable=var,width=48).pack(padx=12,pady=4)
+            def select_ca():
+                path=filedialog.askopenfilename(parent=dialog,filetypes=[('Certificats PEM','*.pem *.crt'),('Tous','*')])
+                if path: ca.set(path)
+            ttk.Button(dialog,text='Choisir CA…',command=select_ca).pack()
+            def confirm():
+                try:
+                    endpoint=validate_endpoint(host.get(),int(port.get()))
+                except (ValueError,TypeError):
+                    messagebox.showerror('Serveur invalide','Saisissez un nom DNS ou une IP et un port.',parent=dialog)
+                    return
+                if not messagebox.askyesno('Autorisation',f'Confirmez-vous la permission de connecter {endpoint[0]}:{endpoint[1]}, y compris ses adresses résolues ? Une seule observation TLS, sans requête applicative.',parent=dialog): return
+                cafile=ca.get() or None
+                dialog.destroy()
+                self.start_tls(*endpoint,cafile=cafile,authorized=True)
+            ttk.Button(dialog,text='Observer',command=confirm).pack(pady=8)
+            ttk.Button(dialog,text='Annuler',command=dialog.destroy).pack(pady=(0,12))
+            dialog.grab_set()
+
+        def start_tls(self,host,port,cafile=None,*,authorized=False):
+            if authorized is not True or self.tls_busy: return
+            host,port=validate_endpoint(host,port)
+            self.invalidate()
+            self.path.set('')
+            token=self.generation
+            self.tls_busy=True
+            self.tls_button.configure(state='disabled')
+            self.status.set('Observation TLS en cours…')
+            result=queue.Queue(maxsize=1)
+            def worker():
+                try: result.put((True,observe(host,port,authorized=True,cafile=cafile)))
+                except (ValueError,TypeError,OSError,RecursionError) as exc: result.put((False,type(exc).__name__))
+            def poll():
+                try: ok,value=result.get_nowait()
+                except queue.Empty:
+                    root.after(50,poll)
+                    return
+                self.tls_busy=False
+                self.tls_button.configure(state='normal')
+                if token!=self.generation: return
+                if not ok:
+                    self.status.set('Observation TLS refusée : '+value)
+                    return
+                self.session.report=value
+                self.show_tls_report(value)
+            threading.Thread(target=worker,daemon=True).start()
+            root.after(50,poll)
+
+        def show_tls_report(self,r):
+            for col,label in [('id','Serveur'),('algorithm','Protocole'),('classification','Suite TLS'),('criticality','Confiance'),('finish','PQC')]:
+                self.tree.heading(col,text=label)
+            self.tree.insert('','end',values=(f"{r['host']}:{r['port']}",r['protocol'],r['cipher_suite'],'Profil vérifié','Inconnu'))
+            self.summary.configure(text='Connexion TLS observée · statut post-quantique inconnu')
+            self.html_button.configure(state='normal')
+            self.json_button.configure(state='normal')
+            self.status.set('Un seul échange TLS. Groupe négocié, signature et révocation non établis.')
 
         def save(self,fmt):
             if self.session.report is None: return
