@@ -1,0 +1,6 @@
+id,role,algorithm,duration_months,confidentiality_months,criticality,depends_on,evidence
+ca,signature,RSA,8,,5,,synthetic-ca
+gateway,key-establishment,ECDH,4,120,5,ca,synthetic-tls
+storage,symmetric,AES-256,0,120,4,,synthetic-storage
+legacy-vpn,unknown,unknown,6,,4,gateway,synthetic-unknown
+lab-kem,key-establishment,ML-KEM-768,0,12,1,,synthetic-kem
