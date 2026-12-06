@@ -10,6 +10,7 @@ OPERATIONS={
     'read':('token','tenant','revision'),
     'compare':('token','tenant','before','after'),
     'save':('token','tenant','raw_b64','fmt','horizon','expected_revision'),
+    'list_users':('token',),
     'add_user':('token','username','password','role','tenant'),
     'revoke_user':('token','username'),
 }
@@ -31,6 +32,6 @@ def dispatch(broker,request):
     # Exact allowlist, not arbitrary method dispatch.
     handlers={'login':broker.login,'logout':broker.logout,'clients':broker.clients,
               'history':broker.history,'read':broker.read,'compare':broker.compare,
-              'add_user':broker.add_user,'revoke_user':broker.revoke_user}
+              'list_users':lambda **kw:broker.list_users(**kw),'add_user':broker.add_user,'revoke_user':broker.revoke_user}
     return handlers[op](**args)
 
