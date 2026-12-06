@@ -10,7 +10,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     env:
-      TARGET: d6ec48ec50f7e2b6de66eef0102e9fcddd646e4a
+      TARGET: 7c9eb3859055631099c86294151049407f3a4b2c
       PYTHONUTF8: '1'
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
@@ -73,13 +73,36 @@ jobs:
           $hash = (Get-FileHash QryptPath-MSP-pilot-win-x64.zip -Algorithm SHA256).Hash.ToLower()
           "$hash  QryptPath-MSP-pilot-win-x64.zip" | Set-Content SHA256SUMS.txt -Encoding ascii
           Write-Output "WINDOWS_PACKAGE $hash $((Get-Item QryptPath-MSP-pilot-win-x64.zip).Length)"
+      - name: Exercise real certificate collection from frozen executable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $test = Join-Path $env:RUNNER_TEMP 'qryptpath-extracted-test'
+          $app = Join-Path $test 'QryptPath'
+          $report = Join-Path $test 'frozen-collection.json'
+          $oldPath = $env:PATH
+          try {
+            $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+            $proc = Start-Process -FilePath "$app/QryptPath.exe" -WorkingDirectory $app -ArgumentList "--collect-report","LocalMachine","Root",('"' + $report + '"') -PassThru
+            if (-not $proc.WaitForExit(60000)) { $proc.Kill(); throw 'Collection timed out' }
+            if ($proc.ExitCode -ne 0) { throw "Collection refused: $($proc.ExitCode)" }
+            $again = Start-Process -FilePath "$app/QryptPath.exe" -WorkingDirectory $app -ArgumentList "--collect-report","LocalMachine","Root",('"' + $report + '"') -PassThru
+            if (-not $again.WaitForExit(60000)) { $again.Kill(); throw 'Repeat timed out' }
+            if ($again.ExitCode -ne 2) { throw 'Existing output was not refused' }
+          } finally { $env:PATH = $oldPath }
+          $r = Get-Content -Raw -Encoding utf8 $report | ConvertFrom-Json
+          if ($r.total -le 0 -or $r.location -ne 'LocalMachine' -or $r.store -ne 'Root' -or $r.chain_verified -or $r.migration_authorized) { throw 'Collection evidence mismatch' }
+          @{profile='frozen-local-read-only';total=$r.total;scope='LocalMachine/Root';no_overwrite=$true} | ConvertTo-Json -Compress | Set-Content FROZEN-COLLECTION.json -Encoding utf8
+          Get-Content FROZEN-COLLECTION.json
+          Remove-Item -LiteralPath $report
       - name: Retain tested package and evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: QryptPath-MSP-pilot-win-x64-candidate
+          name: QryptPath-MSP-pilot-win-x64-collection-candidate
           path: |
             QryptPath-MSP-pilot-win-x64.zip
             SHA256SUMS.txt
             EXE-SMOKE.json
+            FROZEN-COLLECTION.json
           if-no-files-found: error
           retention-days: 14
