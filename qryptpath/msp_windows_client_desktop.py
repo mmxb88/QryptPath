@@ -276,6 +276,9 @@ class Desktop:
         self.tls_text.configure(state='normal');self.tls_text.insert('1.0','\n'.join(lines));self.tls_text.configure(state='disabled')
     def clear_discovery(self):
         self.clear_tls()
+        for w in (self.tls_host,self.tls_port):
+            w.configure(state='normal');w.delete(0,'end')
+        self.tls_port.insert(0,'443')
         self.discovery.clear()
         self.discovery_tree.delete(*self.discovery_tree.get_children())
         self.discovery_summary.configure(text='')
