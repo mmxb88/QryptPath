@@ -42,7 +42,11 @@ The Export HTML action requests a fresh authorized inventory read, requires expl
 
 The Import inventory tab accepts CSV or JSON. Select an existing authorized tenant, provide the scenario horizon, validate locally and review the source SHA-256 and proposed revision. Confirm synthetic data before saving. The server checks authorization and expected revision. No automatic retry follows an uncertain write: reconnect and inspect the history before any further attempt. Source files are not modified. This interface is not a discovery scanner or production remediation tool.
 
-## V6 application administration
+## V7 local certificate discovery
+
+The frozen V7 client passed native Windows observation of 554 root certificates twice in run 47618807715, without uploading real fingerprints. A separate synthetic observation was used to create revision 5 and verify persistence after restart. The collector reads public certificate metadata only and never accesses private keys. Observations remain in memory; each store requires explicit consent. A fingerprint identifies a certificate, not an application or a proven cryptographic usage. To append a manually reviewed asset, supply the exact original source inventory matching the current revision hash and manually declare usage, duration, criticality and dependencies. Review and separately confirm the resulting complete revision before saving. No automatic remediation or trust-chain verification is performed.
+
+## V6 application administration (retained in V7)
 
 The Administration tab allows a logged-in application administrator to retrieve account metadata, create a scoped reader or analyst, revoke an account and create a new tenant through its first validated CSV/JSON inventory. Server-side authorization is required for each operation. A reader cannot write inventory or list users; an analyst cannot create tenants. Revocation is irreversible in this candidate and invalidates existing sessions. Reload the directory after confirmed changes; reconnect and inspect the state after an uncertain mutation. Windows accounts and application accounts remain separate. The account list does not include password verifiers or tokens. A shared permitted Windows client SID does not prove isolation between mutually untrusted people using that same OS identity.
 
