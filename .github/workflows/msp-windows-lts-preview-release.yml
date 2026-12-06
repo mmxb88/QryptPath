@@ -1,0 +1,117 @@
+name: Publish bounded MSP Windows LTS preview
+on:
+  push:
+    branches: [msp-pilot-v0.1-candidate]
+    paths: ['.github/workflows/msp-windows-lts-preview-release.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: msp-windows-lts-preview-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: mmxb88/QryptPath
+      TARGET: 5ae2137daf523b66e8c9dd1863a2065afd960ec2
+      TAG: v0.1.0-msp-pilot.1-win-lts
+      ARTIFACT_SHA: e83ce6d9c810537b75a9d5e0fe9cbb992b7111e9900ee4b3daa19469f2543b87
+      PAYLOAD_SHA: f8c22273c31c49603fa394a14436262bf2f3026b4ff44f3d43f8ab9d78f36612
+    steps:
+      - name: Fetch exact source and verify release tag unused
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "$GH_REPO"
+          git init .
+          git fetch --depth=1 "https://github.com/$GH_REPO.git" "$TARGET"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$TARGET"
+          if git ls-remote --exit-code "https://github.com/$GH_REPO.git" "refs/tags/$TAG"; then
+            echo 'Tag already exists; refuse overwrite'
+            exit 1
+          else
+            test "$?" -eq 2
+          fi
+          if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            echo 'Release already exists; refuse overwrite'
+            exit 1
+          fi
+      - name: Verify exact artifact and add community hooks notice only
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/artifacts/15969496838/zip" > artifact.zip
+          printf '%s  artifact.zip\n' "$ARTIFACT_SHA" | sha256sum -c
+          mkdir release-assets
+          python3 - <<'PY'
+          import hashlib,io,json,os,pathlib,zipfile
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          out=pathlib.Path('release-assets')
+          with zipfile.ZipFile('artifact.zip') as z:
+              p=z.read('QryptPath-MSP-pilot-lts-final-win-x64.zip')
+              assert sha(p)==os.environ['PAYLOAD_SHA']
+              receipt=json.loads(z.read('FINAL-INVENTORY.json'))
+              assert receipt['wheel_attestation_verified'] is True and receipt['executable_changed'] is False
+              assert receipt['final_payload_sha256']==sha(p)
+              for name in ('WHEEL-ATTESTATION.json','ORIGINAL-PREFLIGHT.json','EXE-SMOKE.json','FROZEN-COLLECTION.json'):
+                  (out/name).write_bytes(z.read(name))
+          with zipfile.ZipFile(io.BytesIO(p)) as z:
+              rows=[x for x in z.infolist() if not x.is_dir()]
+              files={x.filename:z.read(x) for x in rows}
+              assert len(rows)==len(files)==62
+          expected={r['path']:r for r in receipt['files']}
+          assert len(expected)==62 and set(expected)==set(files)
+          for path,data in files.items():
+              assert sha(data)==expected[path]['sha256'] and len(data)==expected[path]['bytes']
+          notice='PyInstaller-hooks-contrib-2026.10-LICENSE.txt'
+          key='QryptPath/runtime-notices/'+notice
+          assert key not in files
+          files[key]=(pathlib.Path('packaging/windows/notices-lts')/notice).read_bytes()
+          assert files[key]
+          archive=out/'QryptPath-MSP-pilot.1-win-lts-x64.zip'
+          with zipfile.ZipFile(archive,'x',zipfile.ZIP_DEFLATED,compresslevel=9) as z:
+              for path,data in sorted(files.items()):
+                  entry=zipfile.ZipInfo(path,(2026,12,5,0,0,0))
+                  entry.compress_type=zipfile.ZIP_DEFLATED
+                  z.writestr(entry,data)
+          with zipfile.ZipFile(archive) as z:
+              assert len(z.namelist())==63
+              assert all(z.read(path)==data for path,data in files.items())
+          digest=sha(archive.read_bytes())
+          (out/'SHA256SUMS.txt').write_text(digest+'  '+archive.name+'\n')
+          receipt.update(preview_payload_sha256=digest,preview_files=63,preview_tag=os.environ['TAG'],
+              preview_source_tag_target=os.environ['TARGET'],preview_notice_added=notice,
+              limited_redistribution_review=True,commercial_release_authorized=False,
+              independent_security_audit=False,
+              files=[dict(path=path,bytes=len(data),sha256=sha(data)) for path,data in sorted(files.items())])
+          receipt.pop('permanent_release_published',None)
+          (out/'RELEASE-INVENTORY.json').write_text(json.dumps(receipt,indent=2,sort_keys=True))
+          print('PREVIEW_PACKAGE',digest,archive.stat().st_size,63)
+          PY
+      - name: Create draft prerelease with exact assets
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" release-assets/* --repo "$GH_REPO" --target "$TARGET" --draft --prerelease --latest=false --title "QryptPath MSP Pilot 0.1.0-pilot.1 — Windows LTS preview" --notes-file packaging/windows/MSP-LTS-PREVIEW-RELEASE.md
+      - name: Verify uploaded draft assets before public preview
+        run: |
+          set -euo pipefail
+          mkdir verified-upload
+          gh release download "$TAG" --repo "$GH_REPO" --dir verified-upload --pattern '*'
+          diff -qr release-assets verified-upload
+          gh release view "$TAG" --repo "$GH_REPO" --json isDraft,isPrerelease,tagName,assets > draft.json
+          python3 - <<'PY'
+          import json,os,pathlib
+          r=json.loads(pathlib.Path('draft.json').read_text())
+          assert r['isDraft'] and r['isPrerelease'] and r['tagName']==os.environ['TAG']
+          assert {a['name'] for a in r['assets']}=={p.name for p in pathlib.Path('release-assets').iterdir()}
+          PY
+          gh release edit "$TAG" --repo "$GH_REPO" --draft=false --prerelease --latest=false
+          gh release view "$TAG" --repo "$GH_REPO" --json url,isDraft,isPrerelease,tagName,assets > published.json
+          python3 - <<'PY'
+          import json,pathlib,os
+          r=json.loads(pathlib.Path('published.json').read_text())
+          assert not r['isDraft'] and r['isPrerelease'] and r['tagName']==os.environ['TAG']
+          print('PUBLISHED_PREVIEW',r['url'],len(r['assets']))
+          PY
