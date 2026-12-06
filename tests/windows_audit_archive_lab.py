@@ -1,4 +1,5 @@
 """Native SQLCipher archive qualification, no source deletion or production data."""
+from contextlib import closing
 import hashlib
 import os
 from pathlib import Path
@@ -63,7 +64,7 @@ class Tests(unittest.TestCase):
         a=self.anchor()
         for sk,ak in ((os.urandom(32),self.ak),(self.sk,os.urandom(32)),(self.sk,self.sk)):
             with self.assertRaises(ValueError):Archive(self.dst,sk,ak).verify(**a)
-        with sqlite3.connect(self.dst) as plain:
+        with closing(sqlite3.connect(self.dst.as_uri()+'?mode=ro',uri=True)) as plain:
             with self.assertRaises(sqlite3.DatabaseError):plain.execute('SELECT * FROM audit').fetchall()
         self.assertNotEqual(self.dst.read_bytes()[:16],b'SQLite format 3\0')
 
