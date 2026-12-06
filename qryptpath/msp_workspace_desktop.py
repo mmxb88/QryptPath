@@ -1,5 +1,7 @@
 """Local single-operator desktop workspace; storage is plaintext."""
 import csv
+import os
+import secrets
 import json
 import sqlite3
 import time
@@ -7,10 +9,18 @@ from pathlib import Path
 from .msp_workspace import Workspace
 from .msp_encrypted_workspace import EncryptedWorkspace, load_key, generate_key, driver
 from .msp_workspace_backup import copy_workspace
+from .msp_windows_dpapi import protect_key, load_protected_key
 from .msp_pilot import MAX_BYTES, read_inventory
 from .core import identifier
 
 ERRORS=(ValueError,TypeError,OSError,RecursionError,csv.Error,sqlite3.Error)
+KEY_FILTERS=[('Clé protégée Windows','*.dpapi'),('Clé binaire','*.key'),('Tous','*')]
+
+
+def read_selected_key(path):
+    # Explicit file extension chooses the provider; never fall back on failure.
+    if Path(path).suffix.lower()=='.dpapi':return load_protected_key(path)
+    return load_key(path)
 
 
 class Controller:
@@ -29,7 +39,7 @@ class Controller:
         if type(read_only) is not bool or (create and read_only):
             raise ValueError('invalid session mode')
         if key_file is not None:
-            key=load_key(key_file)
+            key=read_selected_key(key_file)
             candidate=EncryptedWorkspace.create(path,key) if create else EncryptedWorkspace(path,key)
         else:
             candidate=Workspace.create(path) if create else Workspace(path)
@@ -44,7 +54,7 @@ class Controller:
         return w
 
     def copy(self,destination,key_file):
-        return copy_workspace(self.require_write(),destination,load_key(key_file))
+        return copy_workspace(self.require_write(),destination,read_selected_key(key_file))
 
     @property
     def encrypted(self):
@@ -95,6 +105,9 @@ def open_window(parent):
             protection.pack(fill='x',pady=(6,0))
             ttk.Button(protection,text='Sauvegarder vers une nouvelle base',command=lambda:self.copy_dialog(False)).pack(side='left')
             ttk.Button(protection,text='Restaurer vers une nouvelle base',command=lambda:self.copy_dialog(True)).pack(side='left',padx=6)
+            if os.name=='nt':
+                ttk.Button(protection,text='Nouvelle clé DPAPI',command=self.new_protected_key).pack(side='left',padx=6)
+                ttk.Button(protection,text='Protéger une clé existante',command=self.wrap_key).pack(side='left')
             self.status=tk.StringVar(value='Aucun espace ouvert.')
             ttk.Label(page,textvariable=self.status,wraplength=850).pack(anchor='w',pady=8)
             columns=ttk.Panedwindow(page,orient='horizontal')
@@ -194,13 +207,37 @@ def open_window(parent):
                 self.status.set('Clé créée. Stocker et sauvegarder séparément.')
             except ERRORS as exc:self.error(exc)
 
+        def new_protected_key(self):
+            if not messagebox.askyesno('Clé Windows','Clé liée au compte Windows. La récupération sur un autre compte ou ordinateur n’est pas garantie. Si vous avez besoin d’une clé de récupération indépendante, utilisez une clé binaire protégée séparément et la fonction Protéger une clé existante. Continuer ?',parent=self.window):return
+            path=filedialog.asksaveasfilename(parent=self.window,defaultextension='.dpapi',filetypes=[('Clé protégée Windows','*.dpapi')])
+            if not path:return
+            try:
+                if Path(path).suffix.lower()!='.dpapi':raise ValueError('protected extension required')
+                driver()
+                protect_key(secrets.token_bytes(32),path)
+                self.status.set('Clé DPAPI créée pour le compte Windows courant.')
+            except ERRORS as exc:self.error(exc)
+
+        def wrap_key(self):
+            source=filedialog.askopenfilename(parent=self.window,title='Clé binaire source à conserver',filetypes=[('Clé binaire','*.key')])
+            if not source:return
+            path=filedialog.asksaveasfilename(parent=self.window,defaultextension='.dpapi',filetypes=[('Clé protégée Windows','*.dpapi')])
+            if not path:return
+            if not messagebox.askyesno('Protection Windows','Créer une enveloppe DPAPI ? La clé source restera intacte et en clair. Conservez-la dans un emplacement de récupération indépendant et protégé.',parent=self.window):return
+            try:
+                if Path(path).suffix.lower()!='.dpapi':raise ValueError('protected extension required')
+                driver()
+                protect_key(load_key(source),path)
+                self.status.set('Clé protégée. Original conservé, à sécuriser séparément.')
+            except ERRORS as exc:self.error(exc)
+
         def choose_encrypted(self,create):
             if create:
                 path=filedialog.asksaveasfilename(parent=self.window,defaultextension='.db',filetypes=[('Base chiffrée','*.db')])
             else:
                 path=filedialog.askopenfilename(parent=self.window,filetypes=[('Base chiffrée','*.db')])
             if not path:return
-            key=filedialog.askopenfilename(parent=self.window,filetypes=[('Clé binaire','*.key'),('Tous','*')])
+            key=filedialog.askopenfilename(parent=self.window,filetypes=KEY_FILTERS)
             if not key:return
             self.clear()
             self.controller.lock()
@@ -220,7 +257,7 @@ def open_window(parent):
             operation='Restauration' if restore else 'Sauvegarde'
             path=filedialog.asksaveasfilename(parent=self.window,title=operation+' — nouvelle base',defaultextension='.db',filetypes=[('Base chiffrée','*.db')])
             if not path:return
-            key=filedialog.askopenfilename(parent=self.window,title='Clé de destination existante',filetypes=[('Clé binaire','*.key'),('Tous','*')])
+            key=filedialog.askopenfilename(parent=self.window,title='Clé de destination existante',filetypes=KEY_FILTERS)
             if not key:return
             if not messagebox.askyesno(operation,'Copier la base chiffrée actuellement ouverte vers un nouveau fichier ? La source restera inchangée. La clé de destination doit être conservée séparément. Une restauration ne prouve pas la fraîcheur des données.',parent=self.window):return
             self.show('')
