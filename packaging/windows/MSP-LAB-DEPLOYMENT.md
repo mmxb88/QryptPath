@@ -8,12 +8,23 @@
 - server/: portable QryptPath-MSP-Server.exe and its complete runtime.
 - admin/: portable QryptPath-MSP-Admin.exe and its complete runtime; administrator-only offline recovery.
 - QryptPath-LabService.psm1: explicit manual service registration and removal.
+- QryptPath-LabSetup.psm1: first-run preparation with protected storage ACL readback.
+- QryptPath-LabSetupGUI.psm1: native setup assistant.
+- QryptPath-LabServiceGUI.psm1: explicit service registration, start, stop and removal controls.
 - MANIFEST.json: SHA-256 and length of each distributed payload file.
 - LICENSE and runtime-notices in each executable directory: project and third-party terms.
 
 Do not separate executables from their _internal directories. Verify the outer archive SHA-256 against independent build evidence, then verify the manifest before staging. The manifest alone is not a signature or a trust root.
 
-## Required setup
+## V5 graphical preparation (see manifest for exact qualification)
+
+Use a trusted elevated 64-bit PowerShell session in STA mode on a disposable Windows VM. First verify the archive externally and stage it in a new protected directory. Do not run scripts from an unverified archive. The separately distributed verifier can authenticate and stage the archive but does not establish ACLs or install anything.
+
+Pre-provision both standard local accounts and the service logon right, and independently verify the protected root and all executable/module ACLs. Import QryptPath-LabSetupGUI.psm1 and call New-QryptPathLabSetupWindow; display its Form with ShowDialog(). The operator must explicitly confirm the isolated synthetic setup. Enter separate application credentials (not Windows passwords) and the two account SIDs. Record the nonsecret service name and pipe; the assistant does not create Windows accounts, grant rights, register or start services. The returned State.Result contains the setup plan on success. Dispose the window after closing it. Do not repeat a failed preparation into a partial destination.
+
+With the successful setup result, import QryptPath-LabServiceGUI.psm1 and call Show-QryptPathLabServiceWindow -Plan with that result. Enter the dedicated Windows service account password only for registration. Confirm each action individually. Start and stop are separate; removal is refused while running. If the state is uncertain, inspect manually rather than retrying. The graphical control does not persist credentials or delete storage, accounts or rights. Use the manual procedure below as an alternative, not in addition to a completed graphical preparation.
+
+## Required setup (manual alternative)
 
 An administrator must pre-provision a new local directory matching C:\qp followed by exactly ten lowercase hexadecimal digits, two distinct non-administrative local accounts (service and client), and the service account's Log on as a service right. Do not modify a shared policy or grant administrator privileges. Use a separate disposable machine. Apply protected ACLs: administrator and SYSTEM full control; service and client read/execute on program files; only administrator, SYSTEM and service account on private storage (service needs modify access); no client write access to the executables or service configuration. Check the actual ACLs and effective privileges independently. The registration module does not provision or prove these ACLs.
 
@@ -25,7 +36,7 @@ Run the complete client package under the designated standard client account, wi
 
 ## New client functionality (V4; see exact package manifest)
 
-The V4 client/server pair passed the hosted native full lifecycle qualification in run 47615339477. The dashboard presents the inventory supplied by the server, not a verified discovery or compliance result. Revision tracking compares two retained inventories for the selected tenant only, using the same scenario horizon. Removed assets and changed algorithms are not proof of remediation. The inventory index is captured at login; reconnect to refresh it. The V4 native pipe admits frames up to 1 MiB. A separate capacity qualification (47614949741) exercised 100, 500 and 1000 synthetic assets. This is not a universal asset-count guarantee; encoded size, dependencies and history length matter.
+The unchanged V4 client/server pair in V5 passed the hosted native full lifecycle qualification in run 47615339477. The dashboard presents the inventory supplied by the server, not a verified discovery or compliance result. Revision tracking compares two retained inventories for the selected tenant only, using the same scenario horizon. Removed assets and changed algorithms are not proof of remediation. The inventory index is captured at login; reconnect to refresh it. The V4 native pipe admits frames up to 1 MiB. A separate capacity qualification (47614949741) exercised 100, 500 and 1000 synthetic assets. This is not a universal asset-count guarantee; encoded size, dependencies and history length matter.
 
 The Export HTML action requests a fresh authorized inventory read, requires explicit consent, and exclusively creates a new local HTML file. It never overwrites a file. The exported report is plaintext, not a SQLCipher backup. Choose an authorized private local directory; do not share outside the lab. French is the graphical default; the report renderer also supports English through its API. The file includes the inventory revision, source SHA-256 and scenario limitations. File access and retention after export are the operator's responsibility.
 
@@ -41,6 +52,6 @@ The backup contains three encrypted database files and an authenticated manifest
 
 Stop the service, verify Stopped, and run Unregister-QryptPathLab -Plan ... -AuthorizeSynthetic. The module refuses to remove a running or mismatched service. It does not delete any data, key, account or service logon right. The administrator is responsible for separate account and right cleanup in the disposable VM. Do not reuse the test harness on a real PC.
 
-Remaining gates include protected storage admission at runtime, crash-safe automated cutover and rollback, independent audit freshness, broader input and failure tests, multiple OS client identities, transport capacity, and signing. No claims of production security, physical TPM protection, audit certification or customer-data readiness. The supplied synthetic credentials are not a substitute for production provisioning.
+Remaining gates include protected storage admission at runtime, crash-safe automated cutover and rollback, independent audit freshness, broader input and failure tests, multiple OS client identities, larger or concurrent workloads, and signing. No claims of production security, physical TPM protection, audit certification or customer-data readiness. The supplied synthetic credentials are not a substitute for production provisioning.
 
 Project author: Maher Daoud-Brikci. Project source: https://github.com/mmxb88/QryptPath .
