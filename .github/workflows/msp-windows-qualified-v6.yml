@@ -1,0 +1,57 @@
+name: MSP Windows qualified V6 multi-tenant bundle bundle
+on:
+  push:
+    branches: [msp-pilot-v0.1-candidate]
+    paths: ['.github/workflows/msp-windows-qualified-v6.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      TARGET: 692706c504cb91f5bff6df9c094ea5377a33ecdf
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Fetch exact assembly source
+        run: |
+          set -euo pipefail
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$TARGET"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$TARGET"
+      - name: Fetch previously qualified archives only
+        run: |
+          set -euo pipefail
+          gh api repos/mmxb88/QryptPath/actions/runs/47616119581 --jq '.conclusion' | grep -x success
+          gh api repos/mmxb88/QryptPath/actions/runs/47615941340 --jq '.conclusion' | grep -x success
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git c1de4961afbfc2cada3e3cdeb76b38ba568302fb
+          for module in QryptPath-LabService.psm1 QryptPath-LabSetup.psm1 QryptPath-LabSetupGUI.psm1 QryptPath-LabServiceGUI.psm1; do
+            git show "c1de4961afbfc2cada3e3cdeb76b38ba568302fb:packaging/windows/$module" | cmp - "packaging/windows/$module"
+          done
+          gh api repos/mmxb88/QryptPath/actions/runs/47617742552 --jq '.conclusion' | grep -x success
+          gh api repos/mmxb88/QryptPath/actions/runs/47618073814 --jq '.conclusion' | grep -x success
+          gh api repos/mmxb88/QryptPath/actions/artifacts/15974660803/zip > admin.zip
+          echo 'cd9110ca568f72fbd35b07294215bb8ff19e06d38f3aaa941f0901d6e8efc217  admin.zip' | sha256sum -c
+          gh api repos/mmxb88/QryptPath/actions/artifacts/15973959007/zip > client.zip
+          gh api repos/mmxb88/QryptPath/actions/artifacts/15973789824/zip > server.zip
+          echo '232e4f1817f0fb85ef0c42b6776028fc7939d01b3b1ea377618135936159d01d  client.zip' | sha256sum -c
+          echo 'bf54b283f0152cfdfecd49929e8a7f1c67111f64e4b5e742bf58464468ada0bf  server.zip' | sha256sum -c
+      - name: Assemble and verify distribution without rebuilding binaries
+        run: |
+          set -euo pipefail
+          python3 packaging/windows/assemble_msp_lab_v5.py --client client.zip --client-sha 232e4f1817f0fb85ef0c42b6776028fc7939d01b3b1ea377618135936159d01d --server server.zip --server-sha bf54b283f0152cfdfecd49929e8a7f1c67111f64e4b5e742bf58464468ada0bf --admin admin.zip --admin-sha cd9110ca568f72fbd35b07294215bb8ff19e06d38f3aaa941f0901d6e8efc217 --admin-source 8dab42f316204768743436b7e5c55e58a8270d8e --admin-run 47618073814 --source 9d7d656e33308fb46bf40326e5d32431392b6ead --run 47617742552 --deployment-source c1de4961afbfc2cada3e3cdeb76b38ba568302fb --deployment-run 47616119581 --docs packaging/windows --output QryptPath-MSP-Windows-x64-Lab-v6.zip
+          sha256sum QryptPath-MSP-Windows-x64-Lab-v6.zip > SHA256SUMS
+          cat SHA256SUMS
+          python3 packaging/windows/verify_stage_msp_bundle.py --archive QryptPath-MSP-Windows-x64-Lab-v6.zip --sha256 "$(cut -d ' ' -f1 SHA256SUMS)"
+          python3 -m unittest discover -s tests -p msp_bundle_stage_lab.py -v
+      - name: Retain combined lab archive
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: QryptPath-MSP-Windows-x64-Lab-v6
+          path: |
+            QryptPath-MSP-Windows-x64-Lab-v6.zip
+            SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
