@@ -83,6 +83,27 @@ def observe(host,port=443,*,authorized=False,cafile=None):
                     'limitations':'Group and handshake signature are reported only if exposed by the runtime. Certificate signature algorithm, revocation, full server capabilities and post-quantum assurance are not established.'}
 
 
+def migration_action(report,language='fr'):
+    """Local advisory only; no risk score, compliance decision or migration."""
+    if language not in ('fr','en'):raise ValueError('unsupported language')
+    fr=language=='fr'
+    def tr(a,b):return a if fr else b
+    group=report.get('negotiated_key_exchange')
+    category=report.get('key_exchange_classification')
+    verified=(report.get('schema')=='qryptpath-msp-tls-observation-1'
+              and report.get('handshake_completed') is True
+              and report.get('certificate_hostname_verified') is True
+              and report.get('protocol')=='TLSv1.3')
+    if verified and isinstance(group,str) and group in CLASSICAL and category=='classical-group-observed':
+        return tr('Planifier la revue de migration de cet échange classique : confirmer la durée de confidentialité, les dépendances et la compatibilité hybride avant tout changement.',
+                  'Plan a migration review of this classical exchange: confirm confidentiality lifetime, dependencies and hybrid compatibility before any change.')
+    if verified and isinstance(group,str) and group in HYBRID and category=='hybrid-pqc-group-observed':
+        return tr('Échange hybride observé : examiner encore les signatures, les certificats, les autres clients et les chemins de repli avant toute conclusion.',
+                  'Hybrid exchange observed: still review signatures, certificates, other clients and fallback paths before drawing any conclusion.')
+    return tr('Compléter les preuves : identifier le groupe réellement négocié avec un runtime compatible, puis confirmer les dépendances et les signatures.',
+              'Complete the evidence: identify the actual negotiated group using a compatible runtime, then confirm dependencies and signatures.')
+
+
 def render_tls(report,language='fr'):
     if language not in ('fr','en'): raise ValueError('unsupported language')
     fr=language=='fr'
@@ -106,8 +127,7 @@ def render_tls(report,language='fr'):
     rows=''.join('<tr><th scope="row">'+e(k)+'</th><td>'+e(v)+'</td></tr>' for k,v in fields)
     note=tr('Une seule connexion TLS authentifiée selon le profil de confiance sélectionné. Le groupe et la signature de la poignée de main ne sont affichés que si le runtime les expose. La signature du certificat, la révocation et la couverture complète des capacités du serveur ne sont pas établies. Aucune conclusion PQC ou autorisation de migration.',
             'One authenticated TLS handshake under the selected trust profile. Group and handshake signature are shown only if exposed by the runtime. Certificate signature, revocation and full server capability coverage are not established. No PQC conclusion or migration authorization.')
-    action=tr('Confirmer les groupes et signatures réellement utilisés, les propriétaires, les dépendances et la durée de confidentialité avant de planifier une migration.',
-              'Confirm actual groups and signatures, ownership, dependencies and confidentiality duration before planning migration.')
+    action=migration_action(report,language)
     return f"""<!doctype html><html lang="{language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>{e(title)}</title><style>body{{font:15px/1.5 system-ui,sans-serif;background:#f3f6f8;color:#172d40;margin:0}}main{{max-width:950px;margin:auto;padding:24px}}header{{font-weight:800;color:#12665d}}aside{{background:#fff5df;border-left:4px solid #b77922;padding:16px}}table{{margin:20px 0;border-collapse:collapse;background:white;width:100%}}th,td{{text-align:left;padding:10px;border-bottom:1px solid #dbe4eb;overflow-wrap:anywhere}}footer{{color:#53677b}}</style></head><body><main><header>QryptPath / MSP PILOT</header><h1>{e(title)}</h1><aside>{e(note)}</aside><table>{rows}</table><h2>{tr('Prochaine action','Next action')}</h2><p>{e(action)}</p><footer>© 2026 Maher Daoud-Brikci · MIT</footer></main></body></html>"""
 
 
