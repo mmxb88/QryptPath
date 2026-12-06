@@ -147,7 +147,7 @@ try {
     Wait-State Stopped
     if (Test-Path -LiteralPath "$private/result.json") { throw 'Unexpected graceful shutdown report' }
     Write-Output 'SQLCIPHER_SERVICE_ABRUPT_EXIT_OK committed_rpc=true graceful_report=false'
-    python -m tests.windows_sqlcipher_recovery_integrity $private 18
+    python tests/windows_sqlcipher_recovery_integrity.py $private 18
     if ($LASTEXITCODE -ne 0) { throw 'Stopped store integrity failed' }
     foreach ($file in $keys.Keys) {
         if ((Get-FileHash -LiteralPath (Join-Path $private $file) -Algorithm SHA256).Hash -cne $keys[$file]) { throw 'Key changed' }
@@ -155,7 +155,7 @@ try {
     Set-QryptPathLabRunning -Plan $plan -Action Start -AuthorizeSynthetic | Out-Null
     Invoke-Role restart client
     Assert-StoppedReport 30 6
-    python -m tests.windows_sqlcipher_recovery_integrity $private 30
+    python tests/windows_sqlcipher_recovery_integrity.py $private 30
     if ($LASTEXITCODE -ne 0) { throw 'Restarted store integrity failed' }
     foreach ($file in $keys.Keys) {
         if ((Get-FileHash -LiteralPath (Join-Path $private $file) -Algorithm SHA256).Hash -cne $keys[$file]) { throw 'Key changed after restart' }
