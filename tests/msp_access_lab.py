@@ -3,7 +3,7 @@ import secrets
 import tempfile
 import unittest
 from pathlib import Path
-from qryptpath.msp_access import AccessRegistry,AccessBroker,SESSION_SECONDS
+from qryptpath.msp_access import AccessRegistry,AccessBroker,SESSION_SECONDS,LOGIN_WINDOW,LOGIN_LIMIT,GLOBAL_LOGIN_LIMIT
 from qryptpath.msp_encrypted_workspace import EncryptedWorkspace
 from qryptpath.msp_workspace import Workspace
 
@@ -28,7 +28,7 @@ class AccessTests(unittest.TestCase):
         self.w.save('alpha',raw_for('alpha'),'json',[60,180],0)
         self.w.save('beta',raw_for('beta'),'json',[60,180],0)
         self.key=secrets.token_bytes(32)
-        self.r=AccessRegistry.create(self.base/'access.db',self.key,'admin',ADMIN)
+        self.r=AccessRegistry.create(self.base/'access.db',self.key,'admin',ADMIN,workspace=self.w)
         self.now=100
         self.b=AccessBroker(self.w,self.r,clock=lambda:self.now)
         self.admin=self.b.login('admin',ADMIN)
@@ -105,7 +105,40 @@ class AccessTests(unittest.TestCase):
     def test_no_plaintext_or_overwrite(self):
         with self.assertRaises(ValueError):AccessBroker(Workspace.create(self.base/'plain.db'),self.r)
         before=self.r.path.read_bytes()
-        with self.assertRaises(FileExistsError):AccessRegistry.create(self.r.path,self.key,'another',ADMIN)
+        with self.assertRaises(FileExistsError):AccessRegistry.create(self.r.path,self.key,'another',ADMIN,workspace=self.w)
         self.assertEqual(self.r.path.read_bytes(),before)
+
+    def test_wrong_workspace_refused(self):
+        other=EncryptedWorkspace.create(self.base/'other.db',secrets.token_bytes(32))
+        other_registry=AccessRegistry.create(self.base/'other-access.db',secrets.token_bytes(32),'admin',ADMIN,workspace=other)
+        with self.assertRaises(ValueError): AccessBroker(self.w,other_registry)
+        with self.assertRaises(ValueError): AccessBroker(other,self.r)
+
+    def test_unbound_and_rebind_refused(self):
+        other=EncryptedWorkspace.create(self.base/'unbound.db',secrets.token_bytes(32))
+        with self.assertRaises(ValueError): AccessBroker(other,self.r)
+        with self.assertRaises(ValueError): AccessRegistry.create(self.base/'duplicate.db',self.key,'admin',ADMIN,workspace=self.w)
+        self.assertEqual(len(self.b.clients(self.admin)),2)
+
+    def test_throttle_and_recovery(self):
+        self.b.add_user(self.admin,'limited',PW,'viewer','alpha')
+        for _ in range(LOGIN_LIMIT):
+            with self.assertRaisesRegex(PermissionError,'authentication refused'): self.b.login('limited','wrong-password-123')
+        with self.assertRaisesRegex(PermissionError,'temporarily limited'): self.b.login('limited',PW)
+        self.now+=LOGIN_WINDOW
+        self.assertEqual(self.b.clients(self.b.login('limited',PW)),[{'tenant':'alpha','revision':1}])
+
+    def test_global_limit(self):
+        for i in range(GLOBAL_LOGIN_LIMIT-1):
+            with self.assertRaisesRegex(PermissionError,'authentication refused'): self.b.login('missing-'+str(i),PW)
+        with self.assertRaisesRegex(PermissionError,'temporarily limited'): self.b.login('admin',ADMIN)
+        self.now+=LOGIN_WINDOW
+        self.assertEqual(len(self.b.clients(self.b.login('admin',ADMIN))),2)
+
+    def test_binding_change_revokes_sessions(self):
+        with self.w.connection() as db:
+            db.execute('UPDATE access_binding SET workspace_id=?',(secrets.token_bytes(32),))
+        with self.assertRaises(PermissionError):self.b.clients(self.admin)
+        self.assertFalse(self.b._sessions)
 
 if __name__=='__main__':unittest.main()
