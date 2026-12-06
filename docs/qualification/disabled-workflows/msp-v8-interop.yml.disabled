@@ -1,0 +1,53 @@
+name: MSP V8 retained archive interoperability
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  isolation:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    env:
+      TARGET: 336b97ee07b9c5c4708debb2a8a9993b45e024df
+      PYTHONUTF8: '1'
+    steps:
+      - name: Fetch exact laboratory source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$TARGET"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$TARGET"
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.14.10'
+          architecture: x64
+      - name: Install pinned SQLCipher for existing lab helpers
+        shell: bash
+        run: python -m pip install --only-binary=:all: --require-hashes --no-deps -r requirements-sqlcipher-lts-win-cp314-x64.txt
+      - name: Retrieve retained V8 client with official action
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          github-token: ${{ github.token }}
+          repository: mmxb88/QryptPath
+          run-id: '47621354117'
+          artifact-ids: '15976021156'
+          path: dist/QryptPath-MSP-Client
+          merge-multiple: true
+      - name: Retrieve retained V7 server with official action
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          github-token: ${{ github.token }}
+          repository: mmxb88/QryptPath
+          run-id: '47618807715'
+          artifact-ids: '15975275209'
+          path: dist/QryptPath-MSP-Server
+          merge-multiple: true
+      - name: Verify every extracted file against independently pinned content digests
+        shell: bash
+        run: python tests/verify_msp_v8_extracted.py
+      - name: Execute existing synthetic SCM isolation lab
+        shell: pwsh
+        run: ./tests/windows_scm_discovery_lab.ps1
