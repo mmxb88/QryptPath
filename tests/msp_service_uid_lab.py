@@ -111,7 +111,7 @@ def verify_audit(base):
     require(os.geteuid()==pwd.getpwnam(SVC).pw_uid!=0,'service UID required')
     j=AuditJournal(data/'audit.db',load_key(data/'audit.key'))
     v=j.verify()
-    require(v['valid'] and v['unresolved_intents']==0 and v['events']==20,'audit coverage mismatch')
+    require(v['valid'] and v['unresolved_intents']==0 and v['events']==22,'audit coverage mismatch')
     events=j.events()
     require(sum(e['state']=='permission-refused' for e in events)==5,'denial audit mismatch')
     require(PW not in str(events) and ANALYST not in str(events) and ADMIN not in str(events),'credential disclosure')
