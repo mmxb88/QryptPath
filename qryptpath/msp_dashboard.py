@@ -41,3 +41,51 @@ def dashboard(report,tenant):
                            label=LABELS[by_id[k]['classification']][0],criticality=by_id[k]['criticality'],
                            finish=by_id[k]['earliest_finish_months'],action=ACTIONS[by_id[k]['classification']][0],
                            dependencies=by_id[k]['depends_on'],margin=by_id[k]['margin_months']) for k in order])
+
+
+def revision_history(value):
+    import re
+    if type(value) is not list or not 1<=len(value)<=1000:raise ValueError('invalid history')
+    result={}
+    previous=1001
+    for r in value:
+        if type(r) is not dict or set(r)!={'revision','created','source_sha256','horizon'}:raise ValueError('invalid history row')
+        rev=integer(r['revision'],1,1000)
+        if rev>=previous:raise ValueError('invalid revision order')
+        previous=rev
+        if type(r['created']) is not str or not 1<=len(r['created'])<=64 or not r['created'].isascii():raise ValueError('invalid timestamp')
+        if type(r['source_sha256']) is not str or not re.fullmatch('[0-9a-f]{64}',r['source_sha256']):raise ValueError('invalid digest')
+        h=r['horizon']
+        if type(h) is not list or len(h)!=2 or integer(h[0],1,1200)>integer(h[1],1,1200):raise ValueError('invalid horizon')
+        result[rev]=tuple(h)
+    return result
+
+def progress(value,tenant,before,after,horizon):
+    if type(value) is not dict or value.get('tenant')!=tenant or value.get('before')!=before or value.get('after')!=after or value.get('horizon')!=list(horizon):
+        raise ValueError('comparison scope mismatch')
+    if value.get('evidence_verified') is not False or value.get('migration_authorized') is not False:raise ValueError('unverified comparison required')
+    counts=[]
+    for name in ('before_counts','after_counts'):
+        v=value[name]
+        if type(v) is not dict or set(v)!=set(CLASS_ORDER):raise ValueError('invalid counts')
+        counts.append({k:integer(v[k],0,10000) for k in CLASS_ORDER})
+    delta={k:counts[1][k]-counts[0][k] for k in CLASS_ORDER}
+    if value['count_delta']!=delta:raise ValueError('invalid count delta')
+    groups=[]
+    for name in ('added','removed'):
+        v=value[name]
+        if type(v) is not list or len(v)>10000:raise ValueError('invalid asset list')
+        ids=[identifier(x) for x in v]
+        if len(set(ids))!=len(ids):raise ValueError('duplicate asset')
+        groups.append(ids)
+    retained=integer(value['retained'],0,10000)
+    if set(groups[0])&set(groups[1]) or sum(counts[0].values())!=retained+len(groups[1]) or sum(counts[1].values())!=retained+len(groups[0]):raise ValueError('invalid inventory totals')
+    changed=value['changed']
+    if type(changed) is not list or len(changed)>retained:raise ValueError('invalid change list')
+    seen=set(groups[0]+groups[1]);rows=[]
+    for r in changed:
+        k=identifier(r['id'])
+        if k in seen or r['before'] not in CLASS_ORDER or r['after'] not in CLASS_ORDER:raise ValueError('invalid change')
+        seen.add(k)
+        rows.append((k,identifier(r['before_algorithm']),identifier(r['after_algorithm']),LABELS[r['before']][0],LABELS[r['after']][0]))
+    return dict(before=before,after=after,counts=counts,delta=delta,added=groups[0],removed=groups[1],changed=rows,retained=retained)
