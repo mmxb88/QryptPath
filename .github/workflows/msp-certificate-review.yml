@@ -1,0 +1,53 @@
+name: MSP Windows read-only certificate discovery
+on:
+  push:
+    branches: [msp-pilot-v0.1-candidate]
+    paths: ['.github/workflows/msp-certificate-review.yml']
+permissions:
+  contents: read
+jobs:
+  discovery:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    env:
+      TARGET: 7f040502a1a2aa31a9dea24203153eeebc488e8a
+    steps:
+      - name: Fetch exact source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$TARGET"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$TARGET"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.14.10'
+          architecture: x64
+      - name: Verify eight offline discovery contracts
+        shell: bash
+        run: |
+          python - <<'PY'
+          import sys,unittest
+          sys.path.insert(0,'tests')
+          s=unittest.defaultTestLoader.loadTestsFromName('msp_certificate_review_lab')
+          r=unittest.TextTestRunner(verbosity=2).run(s)
+          assert r.wasSuccessful() and r.testsRun==8 and not r.skipped
+          PY
+      - name: Observe existing hosted Windows root store twice without publishing fingerprints
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $script=Join-Path $PWD 'collectors/msp_windows_certificates_v2.ps1'
+          $a=Join-Path $env:RUNNER_TEMP 'qryptpath-first.json'
+          $b=Join-Path $env:RUNNER_TEMP 'qryptpath-second.json'
+          try {
+            foreach ($path in @($a,$b)) {
+              & "$env:SystemRoot/System32/WindowsPowerShell/v1.0/powershell.exe" -NoLogo -NoProfile -NonInteractive -File $script -Location LocalMachine -Store Root -AuthorizeReadOnly > $path
+              if ($LASTEXITCODE -ne 0) {throw 'Collector refused'}
+            }
+            python -c "from pathlib import Path; import sys; from qryptpath.msp_certificate_review import review_queue,compare_queues; a,b=(Path(x).read_bytes() for x in sys.argv[1:]); q=review_queue(a); c=compare_queues(a,b); assert q['total']>0 and c['retained']==q['total'] and not c['added'] and not c['removed']; print('CERT_REVIEW_OK count='+str(q['total'])+' stable=true fingerprints_not_logged=true')" $a $b
+            if ($LASTEXITCODE -ne 0) {throw 'Review refused'}
+          } finally {
+            foreach ($path in @($a,$b)) {if (Test-Path -LiteralPath $path) {Remove-Item -LiteralPath $path}}
+          }
