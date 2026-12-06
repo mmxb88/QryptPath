@@ -2,20 +2,19 @@
 
 **Founded by Maher Daoud-Brikci** · © 2026 Maher Daoud-Brikci · [MIT License](LICENSE)
 
-## Alpha 16 — experimental research source
+## Alpha 17 — experimental research source
 
-Version 0.1.0-alpha.16. Qualified research candidate; publication is a separate gate.
+Version 0.1.0-alpha.17. Qualified research candidate; publication is a separate gate.
 
-- [Consolidated qualification](docs/ALPHA16-GLOBAL-QUALIFICATION.md): 1519 passed / 1533 scheduled profile/platform executions, 14 expected skips, no failures/errors, seven successful jobs on exact candidate `3284b61d4ee18dec9a6f9b5519883c06fa410cf1`.
-- [TPM EK evidence](docs/ALPHA16-TPM-EK-EVIDENCE.md), [credential activation](docs/ALPHA16-TPM-CREDENTIAL-ACTIVATION.md), [PCR quotes](docs/ALPHA16-TPM-PCR-QUOTE.md), [protected NV](docs/ALPHA16-TPM-PROTECTED-NV.md).
-- [Native NV paired benchmark](docs/ALPHA16-TPM-NATIVE-NV-PERFORMANCE.md): median read 10.865 to 2.095 ms; CAS 36.794 to 6.547 ms, SWTPM only.
-- [Combined native security](docs/ALPHA16-NATIVE-COMBINED-VALIDATION.md): 10/10, distinct UIDs, native NV-anchored signed CRL registry, strict hybrid TLS and byte-identical SQLCipher restore.
-- [MSP evaluation protocol](docs/ALPHA16-MSP-EVALUATION.md): synthetic data only; no independent evaluator or customer endorsement.
-- [Alpha 15 qualification](docs/ALPHA15-GLOBAL-QUALIFICATION.md) and [public prerelease](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-alpha.15).
+- [Consolidated qualification](docs/ALPHA17-GLOBAL-QUALIFICATION.md): 1595 passed / 1609 scheduled profile/platform executions, 14 expected skips, no failures/errors, eight successful jobs on exact candidate `316c9eaac9b2ba2d75db95ae5d8b775cfe0f2bf8`.
+- [Windows TPM discovery](docs/ALPHA17-HARDWARE-ADMISSION.md): synthetic tests only, no hardware query.
+- [Explicit NV recovery](docs/ALPHA17-NV-RECOVERY.md) · [Coordinated SQLite witness recovery](docs/ALPHA17-WITNESS-RECOVERY.md) · [Signed CRL recovery](docs/ALPHA17-CRL-RECOVERY.md).
+- [Strict PQ TLS integration](docs/ALPHA17-PQ-TLS-RECOVERY.md) · [Four-UID encrypted integration](docs/ALPHA17-ENCRYPTED-RECOVERY.md): byte-identical SQLCipher restoration following pre-extension recovery; zero application transitions after recovered committed revocation.
+- [Alpha 16 qualification](docs/ALPHA16-GLOBAL-QUALIFICATION.md) and [public prerelease](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-alpha.16).
 
-**Scope:** laboratory-only, fictional inputs, no production activation. Native TPM evidence is simulator-only; no physical TPM or measured boot provenance. Full simulator-state rollback remains a demonstrated limitation. Quotes and NV profiles are separate; NV anchors the CRL registry, not every application transaction. No independent audit or production certification. Portable Windows/macOS checks do not qualify native SQLCipher/PQ/TPM profiles. No DOI claimed. Native adapters are opt-in experimental source, not activated by default.
+**Scope:** synthetic laboratory only, no production activation. Explicit recovery never extends NV; it reconciles NV history, SQLite witness and CRL registry, not interrupted application CAS or SQLCipher mutations. Trusted exclusive writer, protected configuration and independently managed keys required. Full simulator-state rollback remains a demonstrated limitation. No physical TPM, real power-loss qualification, trusted measured boot or manufacturer provenance, or independent audit. Portable Windows/macOS checks do not qualify native SQLCipher/PQ/TPM profiles. No DOI claimed.
 
-Reproduction: [exact consolidated workflow](.github/workflows/r8-8-alpha16-global.yml). The qualified executable and test files are unchanged.
+Reproduction: [exact consolidated workflow](.github/workflows/r9-5-alpha17-global.yml). Qualified executable and test files unchanged.
 
 ## Présentation / Overview
 
