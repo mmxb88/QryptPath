@@ -4,6 +4,7 @@ import sys
 import tempfile
 import subprocess
 import secrets
+import ssl
 from pathlib import Path
 from qryptpath.msp_desktop import main, build
 from qryptpath.msp_local_discovery import collect_windows
@@ -84,9 +85,17 @@ def smoke(output):
                     raise RuntimeError('session lock failed')
                 evidence.update(dpapi_key=True,backup_restore=True,session_lock=True)
                 engine=driver().connect(':memory:')
-                try: version=engine.execute('PRAGMA cipher_version').fetchone()[0]
+                try:
+                    engine.execute("PRAGMA key = 'synthetic-only'")
+                    engine.execute('CREATE TABLE probe(x)')
+                    version=engine.execute('PRAGMA cipher_version').fetchone()[0]
+                    provider=engine.execute('PRAGMA cipher_provider_version').fetchone()[0]
                 finally: engine.close()
-                if not version.startswith('4.20.0'): raise RuntimeError('unexpected cipher version')
+                if not version.startswith('4.21.0') or not provider.startswith('OpenSSL 3.5.10 '):
+                    raise RuntimeError('unexpected cipher runtime')
+                if sys.version_info[:3]!=(3,14,10) or not ssl.OPENSSL_VERSION.startswith('OpenSSL 3.5.9 '):
+                    raise RuntimeError('unexpected Python runtime')
+                evidence.update(sqlcipher_provider_version=provider,python_openssl=ssl.OPENSSL_VERSION,python_version=sys.version.split()[0])
                 evidence.update(sqlcipher_version=version,encrypted_workspace=True,wrong_key_refused=True,workspace_widgets=True)
             finally:
                 view.controller.workspace=None
