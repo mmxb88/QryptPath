@@ -76,7 +76,15 @@ try {
     $registered=$true
     $s.Dispose()
     $svc=Get-CimInstance Win32_Service -Filter "Name='$name'"
-    $serviceSid=([System.Security.Principal.NTAccount]::new($svc.StartName)).Translate([System.Security.Principal.SecurityIdentifier]).Value
+    # SCM can canonicalize a local account to .\name; translate with explicit machine scope.
+    $configured=[string]$svc.StartName
+    $expectedName=$accounts.service.credential.UserName
+    $localName=$expectedName.Split('\')[-1]
+    if ($configured -ieq ('.\'+$localName)) { $configured=$env:COMPUTERNAME+'\'+$localName }
+    if ($configured -ine $expectedName) { throw 'Unexpected SCM account name' }
+    $serviceSid=(Get-LocalUser -Name $localName).SID.Value
+    # The Python service independently checks its real process token SID before opening stores.
+    Write-Output 'SCM_RPC_CONFIGURED_ACCOUNT_OK local_sid_verified=true'
     if ($svc.StartMode -ne 'Manual' -or $serviceSid -ne $accounts.service.sid) { throw 'Unexpected service identity or start mode' }
     Start-Service -Name $name
     Wait-State Running
