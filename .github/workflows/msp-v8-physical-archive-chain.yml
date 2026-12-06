@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 6
     env:
       SERVER_TARGET: ceb4df085d28572859039fb3003364a175bd8a97
-      LAB_TARGET: a642699577f55728e8401057795a9a856ea1fe19
+      LAB_TARGET: c8cbd29c49b5a7b9bb83ba7e181865bd1508b6d8
       PYTHONUTF8: '1'
     steps:
       - name: Fetch exact server and audit benchmark source
@@ -68,4 +68,4 @@ jobs:
               Remove-Item -LiteralPath $scratch -Recurse -Force
           }
           if (Test-Path -LiteralPath $scratch) { throw 'Scratch cleanup failed' }
-          Write-Output 'PHYSICAL_ARCHIVE_NATIVE_ACCEPTED tests=10 cleanup=true'
+          Write-Output 'PHYSICAL_ARCHIVE_NATIVE_ACCEPTED tests=12 cleanup=true'
