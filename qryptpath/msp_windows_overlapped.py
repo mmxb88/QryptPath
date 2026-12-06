@@ -1,0 +1,134 @@
+"""Experimental overlapped Windows pipe I/O; cancellation is drained before release.
+
+No hard guarantee of driver cancellation latency; no permanent service.
+One outstanding I/O per handle. The caller must serialize handle access.
+"""
+import ctypes
+import math
+import struct
+import time
+from ctypes import wintypes as W
+from .msp_windows_pipe import Native,Endpoint,bind,REJECT_REMOTE,INVALID,CLIENT_ACCESS,pipe_path
+from .msp_windows_rpc_transport import LIMIT,check_frame
+
+OVERLAPPED_FLAG=0x40000000
+PENDING=997
+CONNECTED=535
+WAIT_TIMEOUT=258
+INCOMPLETE=996
+NOT_FOUND=1168
+
+class Overlapped(ctypes.Structure):
+    _fields_=[('Internal',ctypes.c_size_t),('InternalHigh',ctypes.c_size_t),
+              ('Offset',W.DWORD),('OffsetHigh',W.DWORD),('hEvent',W.HANDLE)]
+
+class Stopped(OSError):pass
+
+class IO:
+    def __init__(self,api):
+        self.api=api
+        k=ctypes.WinDLL('kernel32.dll',use_last_error=True,winmode=0x800)
+        P=ctypes.c_void_p;D=W.DWORD;H=W.HANDLE;B=W.BOOL
+        self.event=bind(k,'CreateEventW',[P,B,B,W.LPCWSTR],H)
+        self.result=bind(k,'GetOverlappedResultEx',[H,P,ctypes.POINTER(D),D,B],B)
+        self.drain=bind(k,'GetOverlappedResult',[H,P,ctypes.POINTER(D),B],B)
+        self.cancel=bind(k,'CancelIoEx',[H,P],B)
+
+    def call(self,h,op,deadline,*,data=None,size=None,stop=None):
+        if stop is not None and stop.is_set():raise Stopped('stop requested')
+        if time.monotonic()>=deadline:raise TimeoutError('I/O deadline')
+        if op=='read':
+            if type(size) is not int or not 1<=size<=LIMIT:raise ValueError('read size')
+            buf=ctypes.create_string_buffer(size)
+        elif op=='write':
+            if type(data) is not bytes or not 1<=len(data)<=LIMIT+4:raise ValueError('write size')
+            size=len(data);buf=ctypes.create_string_buffer(data)
+        elif op=='connect':buf=None
+        else:raise ValueError('operation')
+        event=self.event(None,True,False,None)
+        if not event:raise ctypes.WinError(ctypes.get_last_error())
+        ov=Overlapped();ov.hEvent=event
+        n=W.DWORD();pending=False
+        try:
+            if op=='connect':ok=self.api.connect(h,ctypes.byref(ov))
+            else:
+                f=self.api.read if op=='read' else self.api.write
+                ok=f(h,buf,size,ctypes.byref(n),ctypes.byref(ov))
+            if not ok:
+                error=ctypes.get_last_error()
+                if op=='connect' and error==CONNECTED:return None
+                if error!=PENDING:raise ctypes.WinError(error)
+                pending=True
+                while True:
+                    if stop is not None and stop.is_set():raise Stopped('stop requested')
+                    left=deadline-time.monotonic()
+                    if left<=0:raise TimeoutError('I/O deadline')
+                    ms=max(1,min(100,math.ceil(left*1000)))
+                    if self.result(h,ctypes.byref(ov),ctypes.byref(n),ms,False):
+                        pending=False;break
+                    error=ctypes.get_last_error()
+                    if error in (WAIT_TIMEOUT,INCOMPLETE):continue
+                    # Completed error (e.g. broken pipe).
+                    pending=False
+                    raise ctypes.WinError(error)
+            if op=='connect':return None
+            if not 1<=n.value<=size:raise OSError('invalid I/O count')
+            if op=='read':return bytes(buf.raw[:n.value])
+            if n.value!=size:raise OSError('partial write; no replay')
+        finally:
+            if pending:
+                # Keep OVERLAPPED and buffer alive until the kernel completes.
+                # This drain may exceed deadline if the driver does not cancel.
+                self.cancel(h,ctypes.byref(ov))
+                self.drain(h,ctypes.byref(ov),ctypes.byref(n),True)
+            self.api.close(event)
+
+    def read_exact(self,h,size,deadline,stop=None):
+        if type(size) is not int or not 1<=size<=LIMIT:raise ValueError('read size')
+        out=bytearray()
+        while len(out)<size:
+            out.extend(self.call(h,'read',deadline,size=size-len(out),stop=stop))
+        return bytes(out)
+
+    def receive(self,h,deadline,stop=None):
+        head=self.read_exact(h,4,deadline,stop)
+        size=struct.unpack('!I',head)[0]
+        if not 1<=size<=LIMIT:raise ValueError('transport frame limit')
+        return head+self.read_exact(h,size,deadline,stop)
+
+class OverlappedEndpoint(Endpoint):
+    _open_flags=OVERLAPPED_FLAG
+    _pipe_mode=REJECT_REMOTE # byte mode, blocking mode with overlapped operations
+    def __init__(self,name,client_sid):
+        super().__init__(name,client_sid)
+        try:self.io=IO(self.api)
+        except BaseException:self.close();raise
+
+    def accept(self,timeout=3,stop=None):
+        if not 0<timeout<=15:raise ValueError('timeout')
+        self.io.call(self.handle,'connect',time.monotonic()+timeout,stop=stop)
+
+    def receive_probe(self,*args,**kwargs):raise ValueError('use overlapped IO')
+    def acknowledge_probe(self,*args,**kwargs):raise ValueError('use overlapped IO')
+
+    def exchange_once(self,dispatcher,*,timeout=15,stop=None):
+        if not 0<timeout<=15:raise ValueError('timeout')
+        self.accept(timeout,stop)
+        try:
+            raw=self.io.receive(self.handle,time.monotonic()+timeout,stop)
+            if stop is not None and stop.is_set():raise Stopped('stop requested')
+            response=dispatcher.exchange(raw)
+            check_frame(response)
+            self.io.call(self.handle,'write',time.monotonic()+timeout,data=response,stop=stop)
+            if self.io.read_exact(self.handle,1,time.monotonic()+timeout,stop)!=b'\x06':
+                raise ValueError('response receipt missing')
+        finally:
+            if not self.api.disconnect(self.handle):
+                error=ctypes.get_last_error()
+                if error not in (232,233):raise ctypes.WinError(error)
+
+def open_lab_client(api,name):
+    """Test helper; callers must verify owner/DACL before sending credentials."""
+    h=api.open(pipe_path(name),CLIENT_ACCESS,0,None,3,0x00110000|OVERLAPPED_FLAG,None)
+    if h in (None,INVALID):raise ctypes.WinError(ctypes.get_last_error())
+    return h
