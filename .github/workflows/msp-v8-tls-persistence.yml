@@ -10,7 +10,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 12
     env:
-      CLIENT_TARGET: 5cd3612ba0b8af5095eb6182275b743101ae0bc6
+      CLIENT_TARGET: fbbec5dc73883f11d403f8cad9cd5f7dddacbd56
       SERVER_TARGET: ceb4df085d28572859039fb3003364a175bd8a97
       PYTHONUTF8: '1'
     steps:
@@ -30,6 +30,28 @@ jobs:
         with:
           python-version: '3.15.2'
           architecture: x64
+      - name: Validate revision fixture and TLS draft before building
+        shell: bash
+        working-directory: client
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib,json,sys
+          sys.path.insert(0,'tests')
+          from msp_frozen_tls_persistence_lab import base_revision_five
+          from qryptpath.msp_tls_draft import append_tls_draft
+          from qryptpath.msp_pilot import assess
+          base=base_revision_five()
+          rows=json.loads(base)['assets']
+          assert len(rows)==2 and rows[1]['id']=='new-app' and rows[1]['evidence']=='cert-'+'a'*64+'-key'
+          obs=dict(schema='qryptpath-msp-tls-observation-1',host='127.0.0.1',port=443,protocol='TLSv1.3',certificate_sha256='b'*64,handshake_completed=True,certificate_hostname_verified=True,pqc_status='unknown',migration_authorized=False,negotiated_key_exchange='X25519MLKEM768',key_exchange_classification='hybrid-pqc-group-observed')
+          p=append_tls_draft(obs,base,'json','alpha',5,(60,180),hashlib.sha256(base).hexdigest(),asset_id='tls-loopback',duration=3,criticality=4,confidentiality=120,dependencies=['ca'],confirmed=True)
+          assert p.assets==3 and p.expected_revision==5 and json.loads(p.raw)['assets'][:-1]==rows
+          r=assess(p.raw,'json',(60,180))
+          row=next(x for x in r['analysis']['assets'] if x['id']=='tls-loopback')
+          assert row['classification']=='unknown-review-required' and r['migration_authorized'] is False
+          print('TLS_FIXTURE_PREFLIGHT_OK base_assets=2 draft_assets=3 revision=5')
+          PY
       - name: Build and prove fresh V8 client
         shell: bash
         working-directory: client
