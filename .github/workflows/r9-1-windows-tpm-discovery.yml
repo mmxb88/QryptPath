@@ -1,0 +1,38 @@
+name: R9.1 Windows TPM report synthetic qualification
+on:
+  push:
+    branches: [r9.1-windows-tpm-admission-candidate]
+    paths: ['.github/workflows/r9-1-windows-tpm-discovery.yml']
+permissions:
+  contents: read
+jobs:
+  report:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - name: Fetch exact candidate
+        run: |
+          git init .
+          git config core.autocrlf false
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'fetch refused' }
+          git checkout --detach FETCH_HEAD
+          if ($LASTEXITCODE -ne 0 -or (git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'candidate mismatch' }
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git af5a001fc7b80c19a18cb3a2ee7fb3b7d31b9740
+          if ($LASTEXITCODE -ne 0) { throw 'reference unavailable' }
+          git diff --exit-code af5a001fc7b80c19a18cb3a2ee7fb3b7d31b9740 HEAD -- qryptpath LICENSE AUTHORS.md
+          if ($LASTEXITCODE -ne 0) { throw 'historical source changed' }
+      - name: Native PowerShell synthetic tests and default no-query entry point
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSVersionTable.PSVersion.ToString()
+          & ./tests/tpm_windows_readonly_lab.ps1
+          $raw = & ./experimental/tpm-authority/tpm_windows_readonly.ps1
+          $r = $raw | ConvertFrom-Json
+          if ($r.status -cne 'not_queried' -or $r.query_attempted -ne $false -or
+              $r.hardware_verified -ne $false -or $r.provisioning_authorized -ne $false -or
+              $r.runtime_authorized -ne $false) { throw 'unexpected entry point report' }
+          Write-Output 'R91_DEFAULT_NO_QUERY_OK'
