@@ -17,11 +17,15 @@
 
 | Frozen dashboard, history and export | [33 tests, 23 operations, 46 audit events](https://github.com/mmxb88/QryptPath/actions/runs/47614446764); 7 expected denials, zero unresolved intents, actual frozen client and server, six files preserved |
 
+| Native 1 MiB transport | [10/10](https://github.com/mmxb88/QryptPath/actions/runs/47614817234); bidirectional maximum frame and blocked write cancellation under a standard account |
+| Large inventory service | [42 operations, 84 audit events](https://github.com/mmxb88/QryptPath/actions/runs/47614949741); synthetic 100, 500 and 1000 assets; exact persisted reports after restart |
+| Frozen full inventory lifecycle | [41 tests, 29 operations, 58 audit events](https://github.com/mmxb88/QryptPath/actions/runs/47615339477); actual CSV/JSON import, comparison and export, 7 expected denials, zero unresolved intents |
+
 Each result applies only to its exact source, environment and scope. The V2 archive contains the separately qualified original client/server pair and admin executable; later cutover and dashboard work do not retroactively qualify its archive as a whole.
 
 ## Remaining admission gates
 
-The transport is experimental: one authorized Windows client SID per endpoint, 16 KiB frames, serial operations, no automatic mutation replay. Overlapped native I/O supports cancellation; a hard worst-case cancellation bound is not established. The service was registered and removed on disposable hosted runners, not customer machines. The application roles are separate from the Windows account admission policy; per-Windows-user audit attribution is not claimed.
+The transport is experimental: one authorized Windows client SID per endpoint, 1 MiB frames in the qualified capacity/lifecycle candidates (earlier V3 pair: 16 KiB), serial operations, no automatic mutation replay. Overlapped native I/O supports cancellation; a hard worst-case cancellation bound is not established. The service was registered and removed on disposable hosted runners, not customer machines. The application roles are separate from the Windows account admission policy; per-Windows-user audit attribution is not claimed.
 
 Offline recovery requires exclusion of all writers, independent retention of three database keys and a distinct recovery key. Manual staging and cutover were exercised in a disposable lab; crash-safe automatic rollback and external freshness are not established. A valid older backup may be replayed. Runtime ACL admission, multi-identity support, representative larger inventories, failure injection during cutover, clean-machine installer qualification and signing remain open. Exported HTML is plaintext. Neither the synthetic-only flag nor the report label guarantees that supplied data are fictional.
 
