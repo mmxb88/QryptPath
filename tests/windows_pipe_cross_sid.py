@@ -44,6 +44,9 @@ def run(role,name,service,client,outsider,private,gate):
     else:
         deny_file(private)
         deny_open(api,name,CLIENT_ACCESS|4)
+        deny_open(api,name,CLIENT_ACCESS|0x40000)
+        deny_open(api,name,CLIENT_ACCESS|0x80000)
+        print('CROSS_SID_CLIENT_RESTRICTIONS_OK private_refused=true create_instance_refused=true write_dacl_refused=true write_owner_refused=true',flush=True)
         synthetic_client(name,PAYLOAD,expected_owner=service)
         print('CROSS_SID_CLIENT_OK private_refused=true extra_access_refused=true server_owner_verified=true',flush=True)
 
