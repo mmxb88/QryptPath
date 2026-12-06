@@ -6,6 +6,7 @@ from qryptpath.msp_recovery_desktop import RecoveryDesktop,main
 from qryptpath.msp_access import AccessRegistry,AccessBroker
 from qryptpath.msp_encrypted_workspace import EncryptedWorkspace
 from qryptpath.msp_service_audit import AuditJournal
+from qryptpath.msp_windows_rpc import AuditedDispatcher,encode_frame,decode_frame
 from qryptpath.msp_coordinated_backup import NAMES
 from qryptpath.msp_recovery_admin import KEY_NAMES
 
@@ -26,12 +27,31 @@ def self_test():
             fixture['tenant']=t
             w.save(t,json.dumps(fixture).encode(),'json',[60,180],0)
         pw=secrets.token_hex(32)
-        r=AccessRegistry.create(src/NAMES[1],k[NAMES[1]],'admin',secrets.token_hex(32),workspace=w)
+        admin_pw=secrets.token_hex(32)
+        r=AccessRegistry.create(src/NAMES[1],k[NAMES[1]],'admin',admin_pw,workspace=w)
         r.add('analyst',pw,'analyst','alpha')
         r.add('revoked',pw,'viewer','beta');r.revoke('revoked')
         j=AuditJournal.create(src/NAMES[2],k[NAMES[2]])
         correlation=secrets.token_hex(16)
         j.append(correlation,'read','intent');j.append(correlation,'read','success')
+        # Exercise new audited administration operations before backup, not just handcrafted events.
+        broker=AccessBroker(w,r)
+        dispatcher=AuditedDispatcher(broker,j)
+        def call(op,**args):
+            result=decode_frame(dispatcher.exchange(encode_frame(dict(operation=op,args=args))))
+            assert result['ok'] is True
+            return result['result']
+        try:
+            token=call('login',username='admin',password=admin_pw)
+            fixture['tenant']='gamma'
+            import base64
+            assert call('save',token=token,tenant='gamma',raw_b64=base64.b64encode(json.dumps(fixture).encode()).decode(),fmt='json',horizon=[60,180],expected_revision=0)==1
+            call('add_user',token=token,username='gamma-reader',password=pw,role='viewer',tenant='gamma')
+            assert any(x['username']=='gamma-reader' and x['active'] for x in call('list_users',token=token))
+            call('revoke_user',token=token,username='gamma-reader')
+            call('logout',token=token)
+        finally:broker.close()
+        assert j.verify()['events']==14 and j.verify()['unresolved_intents']==0
         def hashes(folder):
             return {n:hashlib.sha256((folder/n).read_bytes()).hexdigest() for n in NAMES}
         initial=hashes(src)
@@ -70,6 +90,9 @@ def self_test():
                 except PermissionError:pass
                 else:raise AssertionError('revoked account admitted')
                 assert rj.events()==j.events()
+                assert rw.read('gamma',1)['report']['analysis']['tenant']=='gamma'
+                assert any(x['username']=='gamma-reader' and not x['active'] for x in rr.users())
+                assert any(x['operation']=='list_users' and x['state']=='success' for x in rj.events())
             finally:b.close()
             d.offline.set(True);d.synthetic.set(True);d.run_button.invoke()
             deadline=time.monotonic()+40
@@ -79,7 +102,7 @@ def self_test():
             d.close();assert d.closed
         finally:
             if not d.closed and not d.pending:root.destroy()
-        print('MSP_ADMIN_FROZEN_OK native_tk=true backup=true restore=true databases=3 audit_events=2 revoked_refused=true overwrite_refused=true keys_copied=false',flush=True)
+        print('MSP_ADMIN_FROZEN_OK native_tk=true backup=true restore=true databases=3 audit_events=14 tenant_preserved=true directory_audit_preserved=true revoked_refused=true overwrite_refused=true keys_copied=false',flush=True)
 
 if __name__=='__main__':
     if sys.argv[1:]==['--synthetic-self-test']:self_test()
