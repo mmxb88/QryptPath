@@ -1,5 +1,6 @@
 import json
 import sqlite3
+from contextlib import closing
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -92,7 +93,7 @@ class WorkspaceTests(unittest.TestCase):
 
     def test_integrity_mismatch(self):
         self.save()
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("UPDATE snapshots SET raw=?",(b'{}',))
         with self.assertRaises(ValueError): self.w.read('demo-only',1)
 
