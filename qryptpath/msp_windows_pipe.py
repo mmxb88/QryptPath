@@ -141,6 +141,7 @@ class Endpoint:
         until=time.monotonic()+timeout
         while time.monotonic()<until:
             ok=self.api.connect(self.handle,None)
+            if ok:return
             if not ok:
                 err=ctypes.get_last_error()
                 if err==535:return # ERROR_PIPE_CONNECTED
