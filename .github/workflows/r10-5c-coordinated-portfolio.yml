@@ -13,9 +13,9 @@ jobs:
       - name: Fetch exact candidate
         run: |
           git init .
-          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git 29a2d07767dd609260a0e5b8a6ad47fc47da8994
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git 76e8d69e7c094f1089a2287254efb4e3fda61a3b
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 29a2d07767dd609260a0e5b8a6ad47fc47da8994
+          test "$(git rev-parse HEAD)" = 76e8d69e7c094f1089a2287254efb4e3fda61a3b
           git fetch --depth=1 https://github.com/mmxb88/QryptPath.git e3bfb7868efd0dd8f8d46bc9f2247857f64f5b7f
           test "$(git rev-parse e3bfb7868efd0dd8f8d46bc9f2247857f64f5b7f:qryptpath)" = "$(git rev-parse HEAD:qryptpath)"
           git diff --exit-code e3bfb7868efd0dd8f8d46bc9f2247857f64f5b7f HEAD -- qryptpath/
