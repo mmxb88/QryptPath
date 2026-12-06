@@ -1,0 +1,15 @@
+QryptPath MSP Pilot — Windows system-runtime profile
+
+Experimental single-operator edition, not a production security certification.
+Intended platform: Windows 10 or later, x64. A clean Windows 10 installation has not yet been qualified.
+Prerequisite: an up-to-date Microsoft Visual C++ v14 x64 runtime compatible with the build.
+Obtain it directly from Microsoft's official page:
+https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
+No redistributable installer, VCRUNTIME140, UCRT or Windows API-set DLLs are supplied in this profile.
+No prerequisite is installed automatically. Do not disable OS security protections.
+
+Extract the entire QryptPath folder and run QryptPath.exe. The executable is unsigned.
+Use fictional data only until independent review. Keep data and keys outside the application directory.
+DPAPI envelopes are bound to the current Windows user context; separate recovery material is necessary for recovery on a different system. No TPM-backed guarantee.
+The existing README describes the underlying pilot. This prerequisite document supersedes any implication of a completely self-contained Windows runtime.
+The program is MIT; third-party components retain their licenses. See runtime-notices.
