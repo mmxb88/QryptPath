@@ -28,7 +28,7 @@ function Get-QryptPathLabPlan {
     if (-not (Test-Path -LiteralPath $server -PathType Leaf)) { throw 'Server missing' }
     if ([IO.File]::ReadAllText((Join-Path $private 'SYNTHETIC-ONLY')) -cne 'QryptPath disposable lab v2') { throw 'Synthetic marker required' }
     $binary='"'+$server+'" --synthetic-only --service '+$Name+' --pipe '+$Pipe+' --owner-sid '+$OwnerSid+' --client-sid '+$ClientSid+' --private '+$private
-    [pscustomobject]@{Name=$Name;Binary=$binary;Root=$Root;OwnerSid=$OwnerSid;ClientSid=$ClientSid}
+    [pscustomobject]@{Name=$Name;Pipe=$Pipe;Binary=$binary;Root=$Root;OwnerSid=$OwnerSid;ClientSid=$ClientSid}
 }
 function Assert-QryptPathLabIdentity {
     param($Plan,$Service)
@@ -43,6 +43,7 @@ function Register-QryptPathLab {
     [CmdletBinding()]
     param([Parameter(Mandatory)]$Plan,[Parameter(Mandatory)][PSCredential]$Credential,[switch]$AuthorizeSynthetic)
     if (-not $AuthorizeSynthetic) { throw 'Explicit synthetic authorization required' }
+    $Plan=Get-QryptPathLabPlan -Root $Plan.Root -Name $Plan.Name -Pipe $Plan.Pipe -OwnerSid $Plan.OwnerSid -ClientSid $Plan.ClientSid
     $local=Get-LocalUser -SID $Plan.OwnerSid -ErrorAction Stop
     $client=Get-LocalUser -SID $Plan.ClientSid -ErrorAction Stop
     if (-not $local.Enabled -or -not $client.Enabled -or $Credential.UserName -ine ($env:COMPUTERNAME+'\'+$local.Name)) { throw 'Dedicated local accounts required' }
@@ -58,6 +59,7 @@ function Unregister-QryptPathLab {
     [CmdletBinding()]
     param([Parameter(Mandatory)]$Plan,[switch]$AuthorizeSynthetic)
     if (-not $AuthorizeSynthetic) { throw 'Explicit synthetic authorization required' }
+    $Plan=Get-QryptPathLabPlan -Root $Plan.Root -Name $Plan.Name -Pipe $Plan.Pipe -OwnerSid $Plan.OwnerSid -ClientSid $Plan.ClientSid
     $svc=Get-CimInstance Win32_Service -Filter "Name='$($Plan.Name)'"
     if ($null -eq $svc) { throw 'Service not found' }
     Assert-QryptPathLabIdentity $Plan $svc
