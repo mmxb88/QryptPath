@@ -38,3 +38,21 @@ recoverable by this protocol. Fault injection and simulator restart
 are not real power-loss or filesystem endurance qualification.
 The local environment has no SWTPM or TPM device; targeted GitHub
 qualification is required. No production authorization.
+
+## Qualification result
+
+Exact tested candidate a1d3a8101dacf7fb16ab8f08e6bbd0436c99dfbf.
+[Campaign](https://github.com/mmxb88/QryptPath/actions/runs/47586577528),
+job 145882899348, successful first run. 70 retained and 14 new
+simulator test executions passed, no failures/skips. New recovery
+suite: 1.128 seconds. Native helper SHA256 reproduced:
+490f30247f08ae1bc154714802ce2500f3de40df1075b3ee66affa5529374045.
+Read-only container/source, no network, no capabilities, no
+physical TPM nodes. Recovery tests explicitly forbid any NV extend
+through the recovery call. Real simulated extension and restart,
+synthetic interruption injection; no physical power loss.
+The retained paired benchmark also completed; its results are not
+measurements of the new recovery protocol. Next gate: authenticate
+and reconcile the outer witness transaction separately, including
+local SQLite commit ambiguity, exact predecessor and successor,
+and the relationship between the two durable journals.
