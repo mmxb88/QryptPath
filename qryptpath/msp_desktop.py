@@ -123,6 +123,8 @@ def build(root):
             children=self.tree.get_children()
             if children: self.tree.delete(*children)
             self.summary.configure(text='Aucun résultat')
+            for col,label in [('id','Actif'),('algorithm','Algorithme'),('classification','Classification'),('criticality','Criticité'),('finish','Fin (mois)')]:
+                self.tree.heading(col,text=label)
             self.html_button.configure(state='disabled')
             self.json_button.configure(state='disabled')
             self.status.set('Analyse requise.')
@@ -164,9 +166,11 @@ def build(root):
                 self.status.set('Inventaire certificats refusé : '+type(exc).__name__)
                 messagebox.showerror('Import refusé','Vérifiez le rapport du collecteur Windows.',parent=root)
                 return
+            for col,label in [('id','Champ'),('algorithm','Algorithme'),('classification','Classification'),('criticality','Nombre'),('finish','OID')]:
+                self.tree.heading(col,text=label)
             for row in r['rows']:
                 for a in row['classification']:
-                    self.tree.insert('','end',values=(a['field'],a['algorithm'] or a['oid'],a['classification'],'—','—'))
+                    self.tree.insert('','end',values=(a['field'],a['algorithm'] or a['oid'],a['classification'],row['count'],a['oid']))
             self.summary.configure(text=f"{r['total']} certificats observés · {r['counts']['public-key']['classical']} clés classiques · {r['counts']['certificate-signature']['classical']} signatures classiques")
             self.html_button.configure(state='normal')
             self.json_button.configure(state='normal')
