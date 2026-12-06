@@ -1,0 +1,93 @@
+name: MSP LTS wheel provenance and final notices
+on:
+  push:
+    branches: [msp-pilot-v0.1-candidate]
+    paths: ['.github/workflows/msp-windows-lts-provenance.yml']
+permissions:
+  contents: read
+  actions: read
+  attestations: read
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      TARGET: 99e0d3965ee0409cfddb578483f2ed213de00ada
+      GH_TOKEN: ${{ github.token }}
+      ARTIFACT_SHA: 309b97a4d464d1db8a9a6476766f29b6421c57e46cc5dfde05b57b7df46875c6
+    steps:
+      - name: Fetch exact verification and notice source
+        run: |
+          set -euo pipefail
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$TARGET"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$TARGET"
+      - name: Obtain pinned Windows wheel and verify upstream attestation
+        run: |
+          set -euo pipefail
+          python3 -m pip download --platform win_amd64 --implementation cp --python-version 3.14 --abi cp314 --only-binary=:all: --no-deps --require-hashes -r requirements-sqlcipher-lts-win-cp314-x64.txt -d wheels
+          wheel=$(find wheels -type f -name '*.whl')
+          test "$(find wheels -type f -name '*.whl' | wc -l)" = 1
+          gh attestation verify "$wheel" --repo rotki/pysqlcipher3 --source-digest 6dac609a9ee44354078b3b751ae7692541ff8db9 --format json > WHEEL-ATTESTATION.json
+      - name: Verify retained executable payload and add only notices
+        run: |
+          set -euo pipefail
+          gh api repos/mmxb88/QryptPath/actions/artifacts/15969361669/zip > artifact.zip
+          python3 packaging/windows/verify_lts_candidate.py artifact.zip "$ARTIFACT_SHA" ORIGINAL-PREFLIGHT.json
+          python3 - <<'PY'
+          import hashlib,io,json,pathlib,zipfile
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          with zipfile.ZipFile('artifact.zip') as outer:
+              payload=outer.read('QryptPath-MSP-pilot-lts-win-x64.zip')
+              for name in ('EXE-SMOKE.json','FROZEN-COLLECTION.json'):
+                  pathlib.Path(name).write_bytes(outer.read(name))
+          with zipfile.ZipFile(io.BytesIO(payload)) as z:
+              original={x.filename:z.read(x) for x in z.infolist() if not x.is_dir()}
+          assert len(original)==60
+          wheel=next(pathlib.Path('wheels').glob('*.whl'))
+          with zipfile.ZipFile(wheel) as w:
+              member='sqlcipher3/_sqlite3.cp314-win_amd64.pyd'
+              native=w.read(member)
+          path='QryptPath/_internal/'+member
+          assert original[path]==native,'frozen native wheel binary mismatch'
+          print('WHEEL_NATIVE_MATCH',sha(native))
+          files=dict(original)
+          for name in ('LibTomMath-LICENSE.txt','ATTRIBUTION.txt'):
+              key='QryptPath/runtime-notices/'+name
+              assert key not in files
+              files[key]=(pathlib.Path('packaging/windows/notices-lts')/name).read_bytes()
+          output=pathlib.Path('QryptPath-MSP-pilot-lts-final-win-x64.zip')
+          with zipfile.ZipFile(output,'x',zipfile.ZIP_DEFLATED,compresslevel=9) as z:
+              for p,b in sorted(files.items()):
+                  m=zipfile.ZipInfo(p,(2026,12,5,0,0,0))
+                  m.compress_type=zipfile.ZIP_DEFLATED
+                  z.writestr(m,b)
+          with zipfile.ZipFile(output) as z:
+              assert len(z.namelist())==62
+              assert all(z.read(p)==b for p,b in files.items())
+          digest=sha(output.read_bytes())
+          pathlib.Path('SHA256SUMS.txt').write_text(digest+'  '+output.name+'\n')
+          receipt=dict(original_payload_sha256=sha(payload),final_payload_sha256=digest,
+                       retained_files=60,added_files=2,wheel_sha256=sha(wheel.read_bytes()),
+                       embedded_native_sha256=sha(native),wheel_attestation_verified=True,
+                       executable_changed=False,commercial_release_authorized=False,
+                       independent_security_audit=False,permanent_release_published=False,
+                       files=[dict(path=p,bytes=len(b),sha256=sha(b)) for p,b in sorted(files.items())])
+          pathlib.Path('FINAL-INVENTORY.json').write_text(json.dumps(receipt,indent=2,sort_keys=True))
+          print('FINAL_LTS_PACKAGE',digest,output.stat().st_size)
+          PY
+      - name: Retain candidate and exact evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: QryptPath-MSP-lts-final-candidate
+          path: |
+            QryptPath-MSP-pilot-lts-final-win-x64.zip
+            SHA256SUMS.txt
+            FINAL-INVENTORY.json
+            ORIGINAL-PREFLIGHT.json
+            WHEEL-ATTESTATION.json
+            EXE-SMOKE.json
+            FROZEN-COLLECTION.json
+          if-no-files-found: error
+          retention-days: 14
