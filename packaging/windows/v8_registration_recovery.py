@@ -1,4 +1,4 @@
-"""Hosted-only registration recovery: real SCM, inert fixture, no service start."""
+"""Hosted-only registration recovery: mandatory current-user DPAPI, inert fixture."""
 import argparse
 import hashlib
 import os
@@ -86,7 +86,7 @@ def main():
     guard.check(a.root.lstat(), directory=True)
     adapter = Adapter(a.root,a.name,a.pipe,a.owner,a.client,a.crash)
     result = guard.session(a.root / ('journal-'+a.slot),adapter.identity,adapter,
-                           a.action,authorized=True,steps=('register',))
+                           a.action,authorized=True,steps=('register',),key_format='dpapi-user-v1')
     print('RECOVERY='+result, flush=True)
     return 0 if result in ('committed','committed-no-rollback','rolled-back') else 2
 
