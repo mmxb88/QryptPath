@@ -2,19 +2,17 @@
 
 **Founded by Maher Daoud-Brikci** · © 2026 Maher Daoud-Brikci · [MIT License](LICENSE)
 
-## Alpha 17 — experimental research source
+## Alpha 18 — experimental research source
 
-Version 0.1.0-alpha.17. Qualified research candidate; publication is a separate gate.
+Version 0.1.0-alpha.18. Qualified research candidate; publication is a separate gate.
 
-- [Consolidated qualification](docs/ALPHA17-GLOBAL-QUALIFICATION.md): 1595 passed / 1609 scheduled profile/platform executions, 14 expected skips, no failures/errors, eight successful jobs on exact candidate `316c9eaac9b2ba2d75db95ae5d8b775cfe0f2bf8`.
-- [Windows TPM discovery](docs/ALPHA17-HARDWARE-ADMISSION.md): synthetic tests only, no hardware query.
-- [Explicit NV recovery](docs/ALPHA17-NV-RECOVERY.md) · [Coordinated SQLite witness recovery](docs/ALPHA17-WITNESS-RECOVERY.md) · [Signed CRL recovery](docs/ALPHA17-CRL-RECOVERY.md).
-- [Strict PQ TLS integration](docs/ALPHA17-PQ-TLS-RECOVERY.md) · [Four-UID encrypted integration](docs/ALPHA17-ENCRYPTED-RECOVERY.md): byte-identical SQLCipher restoration following pre-extension recovery; zero application transitions after recovered committed revocation.
-- [Alpha 16 qualification](docs/ALPHA16-GLOBAL-QUALIFICATION.md) and [public prerelease](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-alpha.16).
+- [Consolidated qualification](docs/ALPHA18-GLOBAL-QUALIFICATION.md): 1684 passed / 1698 scheduled profile/platform executions, 14 expected skips, no failures/errors, eight successful jobs on exact candidate `b245f80945a6de94169a22acabb125f4734b534c`.
+- [Independent checkpoint laboratory scope](docs/ALPHA18-FRESHNESS-SCOPE.md): comparison, ML-DSA-65 signed challenges, SQLite persistence, native simulated TPM NV anchoring, authenticated coordinated recovery, and same-UID single-scope SQLCipher integration.
+- [Alpha 17 qualification](docs/ALPHA17-GLOBAL-QUALIFICATION.md) and [public prerelease](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-alpha.17).
 
-**Scope:** synthetic laboratory only, no production activation. Explicit recovery never extends NV; it reconciles NV history, SQLite witness and CRL registry, not interrupted application CAS or SQLCipher mutations. Trusted exclusive writer, protected configuration and independently managed keys required. Full simulator-state rollback remains a demonstrated limitation. No physical TPM, real power-loss qualification, trusted measured boot or manufacturer provenance, or independent audit. Portable Windows/macOS checks do not qualify native SQLCipher/PQ/TPM profiles. No DOI claimed.
+**Scope:** synthetic laboratory only. No production activation, physical TPM, actual power-loss qualification, trusted measured boot or manufacturer provenance, or independent audit. Full simulator and authority rollback remains a limitation. The new same-UID adapter does not establish independent process isolation or recover interrupted application CAS/SQLCipher mutations. Explicit authority recovery never extends NV. Trusted exclusive writers, private directories and separately protected keys are required. Portable Windows/macOS checks do not qualify native SQLCipher/PQ/TPM profiles. No DOI claimed.
 
-Reproduction: [exact consolidated workflow](.github/workflows/r9-5-alpha17-global.yml). Qualified executable and test files unchanged.
+Reproduction: [exact consolidated workflow](.github/workflows/r10-6-alpha18-global.yml). Qualified executable and test files unchanged.
 
 ## Présentation / Overview
 
