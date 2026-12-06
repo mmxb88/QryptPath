@@ -56,6 +56,36 @@ class Native:
         self.token=bind(a,'OpenProcessToken',[H,D,ctypes.POINTER(H)],B)
         self.token_info=bind(a,'GetTokenInformation',[H,D,P,D,ctypes.POINTER(D)],B)
         self.sid_string=bind(a,'ConvertSidToStringSidW',[P,ctypes.POINTER(P)],B)
+        self.get_security=bind(a,'GetSecurityInfo',[H,D,D,ctypes.POINTER(P),ctypes.POINTER(P),ctypes.POINTER(P),ctypes.POINTER(P),ctypes.POINTER(P)],D)
+        self.get_control=bind(a,'GetSecurityDescriptorControl',[P,ctypes.POINTER(W.WORD),ctypes.POINTER(D)],B)
+        self.get_ace=bind(a,'GetAce',[P,D,ctypes.POINTER(P)],B)
+
+    def string_sid(self,p):
+        s=ctypes.c_void_p()
+        if not self.sid_string(p,ctypes.byref(s)):raise ctypes.WinError(ctypes.get_last_error())
+        try:return ctypes.wstring_at(s)
+        finally:self.local_free(s)
+
+    def inspect(self,h):
+        owner=ctypes.c_void_p();dacl=ctypes.c_void_p();sd=ctypes.c_void_p()
+        status=self.get_security(h,6,5,ctypes.byref(owner),None,ctypes.byref(dacl),None,ctypes.byref(sd))
+        if status:raise ctypes.WinError(status)
+        try:
+            if not owner.value or not dacl.value:raise OSError('missing owner or DACL')
+            control=W.WORD();revision=W.DWORD()
+            if not self.get_control(sd,ctypes.byref(control),ctypes.byref(revision)):raise ctypes.WinError(ctypes.get_last_error())
+            header=ctypes.string_at(dacl,8)
+            count=int.from_bytes(header[4:6],'little')
+            if count!=2:raise OSError('unexpected ACE count')
+            entries=[]
+            for i in range(count):
+                ace=ctypes.c_void_p()
+                if not self.get_ace(dacl,i,ctypes.byref(ace)):raise ctypes.WinError(ctypes.get_last_error())
+                head=ctypes.string_at(ace,8)
+                if head[0]!=0 or head[1]!=0:raise OSError('unexpected ACE type or flags')
+                entries.append((self.string_sid(ace.value+8),int.from_bytes(head[4:8],'little')))
+            return self.string_sid(owner),bool(control.value&0x1000),entries
+        finally:self.local_free(sd)
 
     def current_sid(self):
         h=W.HANDLE()
@@ -89,6 +119,15 @@ class Endpoint:
             if h in (None,INVALID):raise ctypes.WinError(ctypes.get_last_error())
             self.handle=h
         finally:self.api.local_free(p)
+        try:
+            actual_owner,protected,entries=self.api.inspect(self.handle)
+            masks=dict(entries)
+            if actual_owner!=owner or not protected or len(masks)!=2 or masks.get(owner) not in (0x10000000,0x1f01ff) or masks.get(client_sid)!=CLIENT_ACCESS:
+                raise OSError('named pipe DACL readback mismatch')
+            self.acl_verified=True
+        except BaseException:
+            self.close()
+            raise
 
     def __enter__(self):return self
     def __exit__(self,*args):self.close()
