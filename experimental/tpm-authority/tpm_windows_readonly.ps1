@@ -30,7 +30,7 @@ function ConvertTo-QryptTpmReport {
         return [pscustomobject]$report
     }
     if ($Spec -isnot [string] -or $Spec.Length -gt 64 -or
-        $Spec -cnotmatch '^2\.0, [0-9A-Fa-f]+, [0-9A-Fa-f]+$') {
+        $Spec -cnotmatch '^2\.0, [0-9A-Fa-f]+, [0-9A-Fa-f]+(?:\.[0-9A-Fa-f]+)?\z') {
         return [pscustomobject]$report
     }
     $report.status = 'tpm2_reported_identity_unverified'
