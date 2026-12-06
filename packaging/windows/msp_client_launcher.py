@@ -10,7 +10,7 @@ import tkinter as tk
 from qryptpath.msp_windows_client_desktop import Client,Desktop,main
 from qryptpath.msp_windows_overlapped import request
 
-from qryptpath.msp_windows_lab_credentials import analyst
+from qryptpath.msp_windows_lab_credentials import analyst,bootstrap
 
 def lab_live_test(pipe,owner,credential_path):
     if not getattr(sys,'frozen',False):raise ValueError('frozen binary required')
@@ -85,7 +85,71 @@ def lab_live_test(pipe,owner,credential_path):
     finally:
         if not desktop.closed:root.destroy()
 
+def lab_admin_test(pipe,owner,credential_path,restart=False):
+    if not getattr(sys,'frozen',False):raise ValueError('frozen binary required')
+    import secrets
+    password,_=bootstrap(credential_path)
+    root=tk.Tk();root.withdraw();model=Client(pipe,owner);d=Desktop(root,model)
+    def wait():
+        until=time.monotonic()+35
+        while d.pending and time.monotonic()<until:root.update();time.sleep(.01)
+        assert not d.pending
+    def rpc(op,**args):return request(pipe,owner,op,**args)
+    try:
+        d.user.insert(0,'admin');d.password.insert(0,password);d.connect.invoke();wait()
+        assert model.tenants==({'alpha':4,'beta':1,'gamma':1} if restart else {'alpha':4,'beta':1})
+        d.account_load.invoke();wait()
+        if restart:
+            assert d.account_rows['gamma-reader']['active'] is False
+            d.tenant.set('gamma');d.read_button.invoke();wait()
+            report=json.loads(d.report.get('1.0','end'))
+            assert report['inventory_size']==1 and report['analysis']['tenant']=='gamma'
+            d.disconnect.invoke();wait()
+            print('SCM_RPC_ADMIN-RESTART_OK persisted_tenant=true persisted_revocation=true',flush=True)
+        else:
+            assert set(d.account_rows)=={'admin','analyst'}
+            with tempfile.TemporaryDirectory() as folder:
+                path=Path(folder)/'first.csv'
+                path.write_bytes(b'id,role,algorithm,duration_months,confidentiality_months,criticality,depends_on,evidence\nca,signature,RSA,1,,5,,synthetic-onboarding\n')
+                d.new_tenant.insert(0,'gamma')
+                with patch('tkinter.simpledialog.askinteger',side_effect=[60,180]),patch('qryptpath.msp_windows_client_desktop.filedialog.askopenfilename',return_value=str(path)),patch('qryptpath.msp_windows_client_desktop.messagebox.askyesno',return_value=True):
+                    d.tenant_create.invoke();wait()
+                assert model.tenants['gamma']==1
+            d.account_load.invoke();wait()
+            reader_password=secrets.token_hex(32)
+            d.account_fields['username'].insert(0,'gamma-reader')
+            d.account_fields['password'].insert(0,reader_password)
+            d.account_fields['role'].set('viewer');d.account_fields['tenant'].set('gamma')
+            with patch('qryptpath.msp_windows_client_desktop.messagebox.askyesno',return_value=True):
+                d.account_add.invoke();wait()
+            d.account_load.invoke();wait()
+            assert d.account_rows['gamma-reader']['active'] is True
+            token=rpc('login',username='gamma-reader',password=reader_password)['result']
+            assert rpc('clients',token=token)['result']==[dict(tenant='gamma',revision=1)]
+            assert rpc('read',token=token,tenant='gamma',revision=1)['result']['report']['inventory_size']==1
+            assert rpc('read',token=token,tenant='alpha',revision=4)['error']=='permission-refused'
+            assert rpc('list_users',token=token)['error']=='permission-refused'
+            from qryptpath.msp_client_import import prepare,arguments
+            p=prepare(b'id,role,algorithm,duration_months,confidentiality_months,criticality,depends_on,evidence\nca,signature,RSA,1,,5,,synthetic\n','csv','gamma',1,(60,180))
+            assert rpc('save',**arguments(p,token))['error']=='permission-refused'
+            d.account_tree.selection_set('gamma-reader');root.update()
+            with patch('qryptpath.msp_windows_client_desktop.messagebox.askyesno',return_value=True):
+                d.account_revoke.invoke();wait()
+            d.account_load.invoke();wait()
+            assert d.account_rows['gamma-reader']['active'] is False
+            assert rpc('clients',token=token)['error']=='permission-refused'
+            assert rpc('login',username='gamma-reader',password=reader_password)['error']=='permission-refused'
+            d.disconnect.invoke();wait()
+            assert not d.account_rows and model.token is None
+            print('SCM_RPC_ADMIN-DESKTOP_OK frozen=true native_tk=true tenant_created=true user_created=true scope_refused=true revoked_session=true',flush=True)
+        d.close()
+        return 0
+    finally:
+        if not d.closed:root.destroy()
+
 if __name__=='__main__':
     if len(sys.argv)==5 and sys.argv[1]=='--lab-live-test':
         raise SystemExit(lab_live_test(sys.argv[2],sys.argv[3],sys.argv[4]))
+    if len(sys.argv)==5 and sys.argv[1] in ('--lab-admin-test','--lab-admin-restart'):
+        raise SystemExit(lab_admin_test(sys.argv[2],sys.argv[3],sys.argv[4],sys.argv[1]=='--lab-admin-restart'))
     main()
