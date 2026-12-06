@@ -1,0 +1,84 @@
+name: MSP standalone setup alpha native qualification
+on:
+  push:
+    branches: [msp-pilot-v0.1-candidate]
+    paths: ['.github/workflows/msp-v8-standalone-setup.yml']
+permissions:
+  contents: read
+jobs:
+  setup:
+    runs-on: windows-latest
+    timeout-minutes: 6
+    env:
+      TARGET: 5fc7408b5f279a5feeed57ac92bf2e8e7df3941d
+      PYTHONUTF8: '1'
+    steps:
+      - name: Fetch exact setup source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$TARGET"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$TARGET"
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.15.2'
+          architecture: x64
+      - name: Verify native scratch environment and source regressions
+        shell: pwsh
+        run: |
+          $scratch = python -c "import tempfile; print(tempfile.gettempdir())"
+          if ($LASTEXITCODE -ne 0) { throw 'Scratch discovery failed' }
+          if ((Get-Volume -FilePath $scratch).FileSystem -ne 'NTFS') { throw 'NTFS required' }
+          python packaging/windows/test_v8_native_assistant.py
+          if ($LASTEXITCODE -ne 0) { throw 'Source regressions failed' }
+      - name: Build standalone setup executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --only-binary=:all: pyinstaller==6.22.3 pyinstaller-hooks-contrib==2026.10 altgraph==0.17.5 packaging==26.4 pefile==2024.8.26 pywin32-ctypes==0.2.3 setuptools==84.2.1
+          python -m pip check
+          python -m PyInstaller --noconfirm --clean --onefile --console --noupx --name QryptPath-MSP-Setup --paths packaging/windows --exclude-module sqlcipher3 packaging/windows/v8_setup_launcher.py
+          test -f dist/QryptPath-MSP-Setup.exe
+          cp LICENSE dist/
+      - name: Qualify frozen executable and refusal boundaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          exe=dist/QryptPath-MSP-Setup.exe
+          "$exe" --version > identity.json
+          "$exe" --diagnose > diagnostic.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          i=json.loads(Path('identity.json').read_text(encoding='utf-8'))
+          d=json.loads(Path('diagnostic.json').read_text(encoding='utf-8'))
+          assert i['frozen'] is True and i['installation_authorized'] is False and i['redistribution_approved'] is False
+          assert d['windows_x64_candidate'] is True and d['scratch_space_sufficient'] is True and d['installation_authorized'] is False
+          print('FROZEN_SETUP_IDENTITY_DIAGNOSTIC_OK')
+          PY
+          "$exe" --lab-self-test
+          printf 'not a package' > invalid.zip
+          set +e
+          "$exe" --preflight invalid.zip invalid.zip
+          rc=$?
+          set -e
+          test "$rc" = 2
+          set +e
+          "$exe" --install
+          rc=$?
+          set -e
+          test "$rc" = 2
+          echo FROZEN_SETUP_REFUSALS_OK
+      - name: Record executable identity without distributing binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib,json,os
+          from pathlib import Path
+          files=sorted(p for p in Path('dist').iterdir() if p.is_file())
+          assert {p.name for p in files}=={'QryptPath-MSP-Setup.exe','LICENSE'}
+          print(json.dumps({'scope':'experimental standalone setup, no permanent install, no redistribution approval','source':os.environ['TARGET'],'files':[{'path':p.name,'size':p.stat().st_size,'sha256':hashlib.sha256(p.read_bytes()).hexdigest()} for p in files]},sort_keys=True),flush=True)
+          PY
