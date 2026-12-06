@@ -6,7 +6,9 @@ import tkinter as tk
 from qryptpath.msp_windows_client_desktop import Client,Desktop,main
 from qryptpath.msp_windows_overlapped import request
 
-def lab_live_test(pipe,owner):
+from qryptpath.msp_windows_lab_credentials import analyst
+
+def lab_live_test(pipe,owner,credential_path):
     if not getattr(sys,'frozen',False):raise ValueError('frozen binary required')
     root=tk.Tk();root.withdraw()
     model=Client(pipe,owner)
@@ -18,7 +20,7 @@ def lab_live_test(pipe,owner):
         assert not desktop.pending,'GUI operation timed out'
     try:
         desktop.user.insert(0,'analyst')
-        desktop.password.insert(0,'fictional-only-qp-password')
+        desktop.password.insert(0,analyst(credential_path))
         desktop.connect.invoke();wait()
         assert desktop.password.get()==''
         assert model.token is not None and model.tenants=={'alpha':2}
@@ -38,6 +40,6 @@ def lab_live_test(pipe,owner):
         if not desktop.closed:root.destroy()
 
 if __name__=='__main__':
-    if len(sys.argv)==4 and sys.argv[1]=='--lab-live-test':
-        raise SystemExit(lab_live_test(sys.argv[2],sys.argv[3]))
+    if len(sys.argv)==5 and sys.argv[1]=='--lab-live-test':
+        raise SystemExit(lab_live_test(sys.argv[2],sys.argv[3],sys.argv[4]))
     main()
