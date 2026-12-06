@@ -1,0 +1,41 @@
+name: MSP V8 native filesystem recovery smoke
+on:
+  push:
+    branches: [msp-pilot-v0.1-candidate]
+    paths: ['.github/workflows/msp-v8-native-filesystem.yml']
+permissions:
+  contents: read
+jobs:
+  recovery:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    env:
+      TARGET: 235ebbeab5d89c1aaaae2b8dcb4725e2bf37739b
+      PYTHONUTF8: '1'
+    steps:
+      - name: Fetch exact synthetic test candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$TARGET"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$TARGET"
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.15.2'
+          architecture: x64
+      - name: Verify Windows native interpreter and NTFS scratch
+        shell: pwsh
+        run: |
+          python -c "import sys,struct,platform; assert sys.platform == 'win32' and struct.calcsize('P') == 8 and platform.machine().lower() in ('amd64','x86_64'); print(sys.version)"
+          if ($LASTEXITCODE -ne 0) { throw 'Native interpreter refused' }
+          $scratch = python -c "import tempfile; print(tempfile.gettempdir())"
+          $volume = Get-Volume -FilePath $scratch
+          if ($volume.FileSystem -ne 'NTFS') { throw 'NTFS scratch required' }
+          Write-Output "NATIVE_SCRATCH_FILESYSTEM=NTFS"
+      - name: Execute synthetic filesystem recovery tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python packaging/windows/test_v8_native_filesystem.py
