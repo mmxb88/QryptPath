@@ -1,0 +1,92 @@
+"""Encrypted service audit journal; local chain, not an external freshness witness."""
+import hmac
+import json
+import os
+import re
+from datetime import datetime,timezone
+from pathlib import Path
+from .msp_encrypted_workspace import EncryptedWorkspace,driver
+
+SCHEMA=201
+MAX_EVENTS=100000
+ZERO=b'\0'*32
+OPS=frozenset(('login','logout','clients','history','read','compare','save','add_user','revoke_user','invalid'))
+STATES=frozenset(('intent','success','permission-refused','invalid-request','connection-refused','operation-refused'))
+
+class AuditJournal:
+    connection=EncryptedWorkspace.connection
+
+    def __init__(self,path,key):
+        self.path=Path(path).absolute()
+        if type(key) is not bytes or len(key)!=32:raise ValueError('invalid audit key')
+        self._key=key
+        self._mac_key=hmac.digest(key,b'QryptPath MSP service audit v1','sha256')
+        self._driver=driver()
+        if self.path.is_symlink() or not self.path.is_file() or not self.path.stat().st_size:
+            raise ValueError('existing journal required')
+        with self.connection() as db:
+            if db.execute('PRAGMA user_version').fetchone()!=(SCHEMA,):raise ValueError('audit schema mismatch')
+        if not self.verify()['valid']:raise ValueError('audit verification failed')
+
+    @classmethod
+    def create(cls,path,key):
+        if type(key) is not bytes or len(key)!=32:raise ValueError('invalid audit key')
+        obj=cls.__new__(cls)
+        obj.path=Path(path).absolute()
+        obj._key=key
+        obj._driver=driver()
+        fd=os.open(obj.path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+        os.close(fd)
+        with obj.connection() as db:
+            db.execute('CREATE TABLE audit(seq INTEGER PRIMARY KEY, stamp TEXT NOT NULL, correlation TEXT NOT NULL, operation TEXT NOT NULL, state TEXT NOT NULL, previous BLOB NOT NULL, mac BLOB NOT NULL)')
+            db.execute('CREATE TABLE head(singleton INTEGER PRIMARY KEY CHECK(singleton=1), seq INTEGER NOT NULL, mac BLOB NOT NULL)')
+            db.execute('INSERT INTO head VALUES(1,0,?)',(ZERO,))
+            db.execute('PRAGMA user_version=201')
+        return cls(path,key)
+
+    def digest(self,seq,stamp,correlation,operation,state,previous):
+        raw=json.dumps([seq,stamp,correlation,operation,state,previous.hex()],ensure_ascii=True,separators=(',',':')).encode()
+        return hmac.digest(self._mac_key,raw,'sha256')
+
+    def append(self,correlation,operation,state):
+        if type(correlation) is not str or not re.fullmatch('[0-9a-f]{32}',correlation):raise ValueError('invalid correlation')
+        if type(operation) is not str or operation not in OPS or type(state) is not str or state not in STATES:raise ValueError('invalid audit event')
+        with self.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            seq,previous=db.execute('SELECT seq,mac FROM head WHERE singleton=1').fetchone()
+            last=db.execute('SELECT seq,mac FROM audit ORDER BY seq DESC LIMIT 1').fetchone()
+            if (last or (0,ZERO))!=(seq,previous):raise ValueError('audit head mismatch')
+            seq+=1
+            if seq>MAX_EVENTS:raise ValueError('audit capacity reached')
+            stamp=datetime.now(timezone.utc).isoformat()
+            mac=self.digest(seq,stamp,correlation,operation,state,previous)
+            db.execute('INSERT INTO audit VALUES(?,?,?,?,?,?,?)',(seq,stamp,correlation,operation,state,previous,mac))
+            db.execute('UPDATE head SET seq=?,mac=? WHERE singleton=1',(seq,mac))
+        return seq
+
+    def verify(self):
+        previous=ZERO
+        count=0
+        pending={}
+        valid=True
+        with self.connection() as db:
+            db.execute('BEGIN')
+            for seq,stamp,correlation,operation,state,prev,mac in db.execute('SELECT seq,stamp,correlation,operation,state,previous,mac FROM audit ORDER BY seq LIMIT ?',(MAX_EVENTS+1,)):
+                count+=1
+                if count>MAX_EVENTS or seq!=count or prev!=previous or operation not in OPS or state not in STATES:
+                    valid=False;break
+                if not hmac.compare_digest(self.digest(seq,stamp,correlation,operation,state,prev),mac):
+                    valid=False;break
+                if state=='intent':
+                    if correlation in pending:valid=False;break
+                    pending[correlation]=operation
+                elif pending.pop(correlation,None)!=operation:
+                    valid=False;break
+                previous=mac
+            if db.execute('SELECT seq,mac FROM head WHERE singleton=1').fetchone()!=(count,previous):valid=False
+        return dict(valid=valid,events=count,unresolved_intents=len(pending),external_freshness_verified=False)
+
+    def events(self):
+        with self.connection() as db:
+            return [dict(seq=s,stamp=t,correlation=c,operation=o,state=v)
+                    for s,t,c,o,v in db.execute('SELECT seq,stamp,correlation,operation,state FROM audit ORDER BY seq LIMIT ?',(MAX_EVENTS,))]
