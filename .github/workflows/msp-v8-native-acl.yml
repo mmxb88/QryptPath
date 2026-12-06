@@ -1,0 +1,31 @@
+name: MSP V8 native account ACL isolation
+on:
+  push:
+    branches: [msp-pilot-v0.1-candidate]
+    paths: ['.github/workflows/msp-v8-native-acl.yml']
+permissions:
+  contents: read
+jobs:
+  acl:
+    runs-on: windows-latest
+    timeout-minutes: 6
+    env:
+      TARGET: bcae9ad136f2134abe291a5bd3344bf43115acf4
+    steps:
+      - name: Fetch exact ACL test sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$TARGET"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$TARGET"
+      - name: Confirm native NTFS system volume
+        shell: pwsh
+        run: |
+          $volume=Get-Volume -DriveLetter $env:SystemDrive.TrimEnd(':')
+          if ($volume.FileSystem -ne 'NTFS') { throw 'NTFS required' }
+          Write-Output 'NATIVE_ACL_FILESYSTEM=NTFS'
+      - name: Execute isolated account ACL proof
+        shell: pwsh
+        run: ./tests/windows_install_acl_lab.ps1
