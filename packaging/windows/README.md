@@ -1,0 +1,30 @@
+# QryptPath MSP Pilot — Windows portable package
+
+Founder: Maher Daoud-Brikci. QryptPath source: MIT.
+
+The first distribution target is a portable Windows x64 ZIP rather than a
+machine-wide installer. Extract the entire directory and open QryptPath.exe.
+Do not move the EXE alone: its bundled Python/Tk runtime and collector are required.
+No separate Python installation or administrator rights required by design.
+Use the supplied fictional CSV in the bundled examples directory first.
+A local certificate-store collection requires explicit authorization and existing
+Windows/PowerShell permissions; policy refusals are not bypassed.
+
+The package candidate is unsigned. Do not disable antivirus, SmartScreen or
+organization policy to run it. Use source and hashes for review and consult
+your organization's approved software distribution procedure. Not yet a
+qualified Windows 10 or production deployment. The Windows runner is the
+initial build/smoke profile, not a substitute for independent user testing.
+The native experimental TPM/SQLCipher/PQ laboratory is not bundled.
+
+The build records exact source commit, Python version and resolved build
+dependencies. It includes the project license and available bundled runtime
+license notices. License completeness, dependency security review and
+Authenticode signing are separate release gates; no public executable release
+is authorized by a build alone. The bundle is not asserted reproducible.
+No updater, telemetry, automatic remediation or network scanner.
+
+Build tool: pinned PyInstaller 6.22.3 (https://pypi.org/project/pyinstaller/6.22.3/).
+Portable packaging acceptance: build, extract to an isolated directory, execute
+synthetic Tk import and HTML export from the EXE, verify the bundled collector
+exists, record a checksum and retain the package as a workflow artifact.
