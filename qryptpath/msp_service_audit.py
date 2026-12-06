@@ -69,27 +69,41 @@ class AuditJournal:
             db.execute('UPDATE head SET seq=?,mac=? WHERE singleton=1',(seq,mac))
         return seq
 
-    def verify(self):
+    def _scan(self,db):
         previous=ZERO
         count=0
         pending={}
         valid=True
+        for seq,stamp,correlation,operation,state,prev,mac in db.execute('SELECT seq,stamp,correlation,operation,state,previous,mac FROM audit ORDER BY seq LIMIT ?',(MAX_EVENTS+1,)):
+            count+=1
+            if count>MAX_EVENTS or seq!=count or prev!=previous or operation not in OPS or state not in STATES:
+                valid=False;break
+            if not hmac.compare_digest(self.digest(seq,stamp,correlation,operation,state,prev),mac):
+                valid=False;break
+            if state=='intent':
+                if correlation in pending:valid=False;break
+                pending[correlation]=(operation,seq,mac)
+            elif (state=='recovered-commit' and operation!='save-receipt-v1') or pending.pop(correlation,(None,))[0]!=operation:
+                valid=False;break
+            previous=mac
+        if db.execute('SELECT seq,mac FROM head WHERE singleton=1').fetchone()!=(count,previous):valid=False
+        return valid,count,pending,previous
+
+    def verify(self):
         with self.connection() as db:
             db.execute('BEGIN')
-            for seq,stamp,correlation,operation,state,prev,mac in db.execute('SELECT seq,stamp,correlation,operation,state,previous,mac FROM audit ORDER BY seq LIMIT ?',(MAX_EVENTS+1,)):
-                count+=1
-                if count>MAX_EVENTS or seq!=count or prev!=previous or operation not in OPS or state not in STATES:
-                    valid=False;break
-                if not hmac.compare_digest(self.digest(seq,stamp,correlation,operation,state,prev),mac):
-                    valid=False;break
-                if state=='intent':
-                    if correlation in pending:valid=False;break
-                    pending[correlation]=operation
-                elif (state=='recovered-commit' and operation!='save-receipt-v1') or pending.pop(correlation,None)!=operation:
-                    valid=False;break
-                previous=mac
-            if db.execute('SELECT seq,mac FROM head WHERE singleton=1').fetchone()!=(count,previous):valid=False
+            valid,count,pending,_=self._scan(db)
         return dict(valid=valid,events=count,unresolved_intents=len(pending),external_freshness_verified=False)
+
+    def pending_receipt(self):
+        with self.connection() as db:
+            db.execute('BEGIN')
+            valid,count,pending,head=self._scan(db)
+            if not valid or len(pending)!=1:raise ValueError('single verified intent required')
+            correlation,(operation,seq,mac)=next(iter(pending.items()))
+            if operation!='save-receipt-v1' or seq!=count or mac!=head:
+                raise ValueError('receipt intent refused')
+            return correlation,mac.hex(),(seq,mac)
 
     def events(self):
         with self.connection() as db:
