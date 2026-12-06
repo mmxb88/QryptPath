@@ -1,0 +1,49 @@
+name: MSP Windows qualified V3 three-program bundle
+on:
+  push:
+    branches: [msp-pilot-v0.1-candidate]
+    paths: ['.github/workflows/msp-windows-qualified-v3.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      TARGET: d3376d57bd78c373d675226d4aa9d779d7db04c9
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Fetch exact assembly source
+        run: |
+          set -euo pipefail
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$TARGET"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$TARGET"
+      - name: Fetch previously qualified archives only
+        run: |
+          set -euo pipefail
+          gh api repos/mmxb88/QryptPath/actions/runs/47614446764 --jq '.conclusion' | grep -x success
+          gh api repos/mmxb88/QryptPath/actions/runs/47613575874 --jq '.conclusion' | grep -x success
+          gh api repos/mmxb88/QryptPath/actions/artifacts/15972437143/zip > admin.zip
+          echo 'bc42017acd1f61344029c50255169576b466ce50490587137787834024e637c6  admin.zip' | sha256sum -c
+          gh api repos/mmxb88/QryptPath/actions/artifacts/15972647185/zip > client.zip
+          gh api repos/mmxb88/QryptPath/actions/artifacts/15971909926/zip > server.zip
+          echo '7784535200a2a2f20a855e4c11c5dba873d9d313cdc6db9d29639a7efa64ddfd  client.zip' | sha256sum -c
+          echo '63a5cd5fc6cd65724e1597e7395a061f6b591203e20f20eff11d79adc145e8dd  server.zip' | sha256sum -c
+      - name: Assemble and verify distribution without rebuilding binaries
+        run: |
+          set -euo pipefail
+          python3 packaging/windows/assemble_msp_lab_triple.py --client client.zip --client-sha 7784535200a2a2f20a855e4c11c5dba873d9d313cdc6db9d29639a7efa64ddfd --server server.zip --server-sha 63a5cd5fc6cd65724e1597e7395a061f6b591203e20f20eff11d79adc145e8dd --admin admin.zip --admin-sha bc42017acd1f61344029c50255169576b466ce50490587137787834024e637c6 --admin-source 53d21fac5b3b13b38917668074a715ba5dee80b0 --admin-run 47613575874 --source 829e52a5d39f29ba984326cedaed235785659859 --run 47614446764 --docs packaging/windows --output QryptPath-MSP-Windows-x64-Lab-v3.zip
+          sha256sum QryptPath-MSP-Windows-x64-Lab-v3.zip > SHA256SUMS
+          cat SHA256SUMS
+      - name: Retain combined lab archive
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: QryptPath-MSP-Windows-x64-Lab-v3
+          path: |
+            QryptPath-MSP-Windows-x64-Lab-v3.zip
+            SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
