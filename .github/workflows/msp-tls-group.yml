@@ -10,7 +10,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 5
     env:
-      TARGET: f034b1e659c8987b573bb669bed69b42a84795ad
+      TARGET: 977aa7864fd8f4b75a0fdb0357a7960b5da94549
     steps:
       - name: Fetch exact source
         shell: bash
