@@ -1,0 +1,307 @@
+name: R9.5 Alpha 17 consolidated experimental qualification
+on:
+  push:
+    branches: [r9.5-alpha17-global-candidate]
+    paths: ['.github/workflows/r9-5-alpha17-global.yml']
+permissions:
+  contents: read
+jobs:
+  historical:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact candidate
+        run: |
+          lab=$(mktemp -d /tmp/qryptpath-global.XXXXXXXX)
+          chmod 0755 "$lab"
+          echo "QRYPT_LAB=$lab" >> "$GITHUB_ENV"
+          cd "$lab"
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sha256sum LICENSE AUTHORS.md
+      - name: Install laboratory dependencies
+        run: |
+          cd "$QRYPT_LAB"
+          umask 022
+          python3.12 -m venv .venv
+          .venv/bin/pip install --only-binary=:all: --require-hashes --no-deps -r requirements-sqlcipher-lab.txt
+          .venv/bin/pip install --only-binary=:all: -r requirements-backup-lab.txt
+          .venv/bin/pip check
+          .venv/bin/python -V
+          .venv/bin/pip freeze
+          openssl version
+      - name: Baseline and R6 protocol regressions
+        run: |
+          cd "$QRYPT_LAB"
+          unset QRYPTPATH_PQC_LAB
+          PYTHONPATH=tests:. .venv/bin/python - <<'PY'
+          import json, unittest, time
+          def ids(s):
+              for t in s:
+                  if isinstance(t,unittest.TestSuite): yield from ids(t)
+                  else: yield t.id()
+          suite=unittest.defaultTestLoader.discover('tests',pattern='test_*.py')
+          names=list(ids(suite))
+          assert len(names)==len(set(names))==510,(len(names),len(set(names)))
+          start=time.monotonic()
+          r=unittest.TextTestRunner(verbosity=2).run(suite)
+          skip_ids={t.id() for t,_ in r.skipped}
+          expected={'test_msp_attribution.AttributionTests.test_pdf',
+              'test_msp_pdf.MSPPDFTests.test_blocked','test_msp_pdf.MSPPDFTests.test_integrity',
+              'test_msp_pdf.MSPPDFTests.test_languages','test_msp_pdf.MSPPDFTests.test_twenty_scenarios',
+              'test_pqc_lab.PqcLabTests.test_groups','test_pqc_lab.PqcLabTests.test_no_classical_fallback',
+              'test_pqc_lab.PqcLabTests.test_wrong_identity',
+              'test_pqc_nss_lab.NssLabTests.test_classical_control','test_pqc_nss_lab.NssLabTests.test_independent_hybrid',
+              'test_pqc_nss_lab.NssLabTests.test_refusals','test_pqc_trust_lab.PqcTrustLabTests.test_chain',
+              'test_pqc_trust_lab.PqcTrustLabTests.test_chain_refusals','test_pqc_trust_lab.PqcTrustLabTests.test_independent_control'}
+          print('R77_BASELINE',json.dumps(dict(discovered=len(names),ran=r.testsRun,failures=len(r.failures),
+              errors=len(r.errors),skipped=sorted(skip_ids),expected_failures=len(r.expectedFailures),
+              unexpected_successes=len(r.unexpectedSuccesses),seconds=time.monotonic()-start)))
+          assert r.wasSuccessful() and r.testsRun==510 and not r.expectedFailures and skip_ids==expected
+          PY
+      - name: SQLCipher laboratory regression
+        if: always()
+        run: |
+          cd "$QRYPT_LAB"
+          PYTHONPATH=tests:. .venv/bin/python - <<'PY'
+          import glob,json,pathlib,unittest,time
+          from sqlcipher3 import dbapi2
+          db=dbapi2.connect(':memory:')
+          version=db.execute('PRAGMA cipher_version').fetchone()[0]
+          db.close()
+          assert version.startswith('4.20.0'),version
+          separate={'sqlcipher_restore_ipc_lab.py','sqlcipher_portfolio_ipc_lab.py',
+              'sqlcipher_backup_operator_ipc_lab.py','sqlcipher_root_replay_lab.py',
+              'sqlcipher_isolated_witness_lab.py'}
+          expected={'sqlcipher_backup_registry_lab.py','sqlcipher_backup_lab.py',
+              'sqlcipher_portfolio_lab.py','sqlcipher_rekey_lab.py','sqlcipher_migration_lab.py',
+              'sqlcipher_registry_lab.py','sqlcipher_lab.py','sqlcipher_restore_lab.py',
+              'sqlcipher_restore_anchor_lab.py','sqlcipher_anchored_portfolio_lab.py'}
+          paths={pathlib.Path(p).name for p in glob.glob('tests/sqlcipher*_lab.py')}
+          assert paths==expected|separate,paths^(expected|separate)
+          suite=unittest.TestSuite([unittest.defaultTestLoader.discover('tests',pattern=p) for p in sorted(expected)])
+          def ids(s):
+              for t in s:
+                  if isinstance(t,unittest.TestSuite): yield from ids(t)
+                  else: yield t.id()
+          names=list(ids(suite))
+          assert len(names)==len(set(names))==83
+          start=time.monotonic()
+          r=unittest.TextTestRunner(verbosity=2).run(suite)
+          print('R77_SQLCIPHER',json.dumps(dict(version=version,discovered=len(names),ran=r.testsRun,
+              failures=len(r.failures),errors=len(r.errors),skipped=len(r.skipped),seconds=time.monotonic()-start)))
+          assert r.wasSuccessful() and r.testsRun==83 and not r.skipped and not r.expectedFailures
+          PY
+      - name: Separate UID, replay and R6 integration
+        if: always()
+        run: |
+          cd "$QRYPT_LAB"
+          sudo env PYTHONPATH="$PWD/tests:$PWD" "$PWD/.venv/bin/python" - <<'PY'
+          import json,unittest,time
+          patterns=('sqlcipher_restore_ipc_lab.py','sqlcipher_portfolio_ipc_lab.py',
+              'sqlcipher_backup_operator_ipc_lab.py','sqlcipher_root_replay_lab.py',
+              'witness_authority_ipc_lab.py','sqlcipher_isolated_witness_lab.py')
+          suite=unittest.TestSuite([unittest.defaultTestLoader.discover('tests',pattern=p) for p in patterns])
+          def ids(s):
+              for t in s:
+                  if isinstance(t,unittest.TestSuite): yield from ids(t)
+                  else: yield t.id()
+          names=list(ids(suite))
+          assert len(names)==len(set(names))==52,(len(names),len(set(names)))
+          start=time.monotonic()
+          r=unittest.TextTestRunner(verbosity=2).run(suite)
+          print('R77_UID',json.dumps(dict(discovered=len(names),ran=r.testsRun,failures=len(r.failures),
+              errors=len(r.errors),skipped=len(r.skipped),seconds=time.monotonic()-start)))
+          assert r.wasSuccessful() and r.testsRun==52 and not r.skipped and not r.expectedFailures
+          PY
+  portable:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    env:
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      TARGET: ${{ github.sha }}
+    steps:
+      - name: Fetch exact consolidated candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git config core.autocrlf false
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$TARGET"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$TARGET"
+          git diff --exit-code HEAD
+      - name: Set up Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Test portable research core without optional dependencies
+        shell: bash
+        run: |
+          python - <<'PY'
+          import hashlib, json, os, pathlib, platform, sqlite3, ssl, sys, time, unittest
+          modules = {"test_adcs":9,"test_cert_evidence":8,"test_compatibility_network":4,"test_core":19,"test_dependency_graph":10,"test_evidence_graph":10,"test_failure_coverage":6,"test_graph_adversarial":6,"test_rollback_compat":6,"test_scale_compat":5,"test_scale_coverage":6,"test_scale_policy":5,"test_scale_recovery":5,"test_scale_rollback":5,"test_scale_rollback_compat":4,"test_scale_search":4,"test_scheduler":6,"test_scheduler_adversarial":2,"test_scheduler_alternatives":6,"test_scheduler_compatibility":6,"test_scheduler_coupled":6,"test_scheduler_greedy":5,"test_scheduler_hybrid":5,"test_scheduler_multi":6,"test_scheduler_policy":7,"test_scheduler_portfolio":3,"test_scheduler_recovery":7,"test_scheduler_rollback":6,"test_ssh_evidence":7,"test_tls_evidence":7,"test_unified_graph":10,"test_windows_store":7,"test_pqc_lab_admission":5,"test_msp_bilingual":3,"test_msp_demo":4,"test_msp_interactive":3,"test_msp_canonical_encoding":4}
+          sys.path.insert(0, str(pathlib.Path('tests').resolve()))
+          suite = unittest.TestSuite()
+          names = []
+          def ids(s):
+              for t in s:
+                  if isinstance(t, unittest.TestSuite): yield from ids(t)
+                  else: yield t.id()
+          for module, count in modules.items():
+              group = unittest.defaultTestLoader.loadTestsFromName(module)
+              current = list(ids(group))
+              assert len(current) == count, (module, current)
+              assert all(n.startswith(module + '.') for n in current), current
+              names.extend(current)
+              suite.addTests(group)
+          assert len(names) == len(set(names)) == sum(modules.values())
+          fixture = pathlib.Path('tests/fixtures/r4c-targeted.log').read_bytes()
+          assert hashlib.sha256(fixture).hexdigest() == 'fe70db4a2a85e0cc0d024ffb42c14f40a44cc5b5e3060b9e12ac77429cda595c'
+          print('PORTABLE_ENV',json.dumps(dict(os=platform.platform(),machine=platform.machine(),python=sys.version,
+              sqlite=sqlite3.sqlite_version,openssl=ssl.OPENSSL_VERSION,modules=len(modules),
+              inventory_sha256=hashlib.sha256('\n'.join(sorted(names)).encode()).hexdigest())))
+          start=time.monotonic()
+          result=unittest.TextTestRunner(verbosity=2).run(suite)
+          print('PORTABLE_RESULT',json.dumps(dict(tests=result.testsRun,failures=len(result.failures),
+              errors=len(result.errors),skipped=len(result.skipped),seconds=time.monotonic()-start)))
+          assert result.wasSuccessful() and result.testsRun == len(names) and not result.skipped and not result.expectedFailures
+          PY
+  posix:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    env:
+      TARGET: ${{ github.sha }}
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Fetch exact consolidated candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git config core.autocrlf false
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$TARGET"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$TARGET"
+          git diff --exit-code HEAD
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git 2176907329a62391a3e10be2e1048cfda592f328
+          git diff --exit-code 2176907329a62391a3e10be2e1048cfda592f328 HEAD -- qryptpath/
+      - name: Set up Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Install existing cryptography laboratory dependency
+        shell: bash
+        run: |
+          python -m pip install --only-binary=:all: -r requirements-backup-lab.txt
+          python -m pip check
+          python -m pip freeze
+      - name: Qualify POSIX state persistence and TLS loopback
+        shell: bash
+        run: |
+          set -euo pipefail
+          openssl version
+          python - <<'PY'
+          import hashlib,importlib,json,os,pathlib,platform,sqlite3,ssl,sys,time,unittest
+          assert sys.platform in ('linux','darwin')
+          sys.path.insert(0,str(pathlib.Path('tests').resolve()))
+          modules={'test_authority_state_anchor':11,'test_remote_authority_anchor':12,
+                   'test_authority_diagnostics':9}
+          def ids(s):
+              for t in s:
+                  if isinstance(t,unittest.TestSuite): yield from ids(t)
+                  else: yield t.id()
+          suite=unittest.TestSuite()
+          names=[]
+          for module,count in modules.items():
+              group=unittest.defaultTestLoader.loadTestsFromModule(importlib.import_module(module))
+              current=list(ids(group))
+              assert len(current)==count and all(n.startswith(module+'.') for n in current),current
+              names.extend(current)
+              suite.addTests(group)
+          assert len(names)==len(set(names))==32
+          print('POSIX_ENV',json.dumps(dict(os=platform.platform(),python=sys.version,
+              sqlite=sqlite3.sqlite_version,openssl=ssl.OPENSSL_VERSION,
+              inventory_sha256=hashlib.sha256('\n'.join(sorted(names)).encode()).hexdigest())))
+          start=time.monotonic()
+          r=unittest.TextTestRunner(verbosity=2).run(suite)
+          print('POSIX_RESULT',json.dumps(dict(tests=r.testsRun,failures=len(r.failures),
+              errors=len(r.errors),skipped=len(r.skipped),seconds=time.monotonic()-start)))
+          assert r.wasSuccessful() and r.testsRun==32 and not r.skipped and not r.expectedFailures
+          PY
+  experimental:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact candidate
+        run: |
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git 6d82159813b36e1160bfcbe82bbfdfdf06187019
+          test "$(git rev-parse 6d82159813b36e1160bfcbe82bbfdfdf06187019:qryptpath)" = "$(git rev-parse HEAD:qryptpath)"
+          git diff --exit-code 6d82159813b36e1160bfcbe82bbfdfdf06187019 HEAD -- qryptpath/
+      - name: Build native library from exact checkout
+        run: |
+          docker pull registry.fedoraproject.org/fedora:44
+          docker image inspect registry.fedoraproject.org/fedora:44 --format '{{.Id}} {{json .RepoDigests}}'
+          build_context=$(mktemp -d)
+          cp experimental/pqc-authority/strict_profile.h experimental/pqc-authority/native_pinned_crl_transport.c experimental/pqc-authority/native_crl_transport.c experimental/pqc-authority/native_transport.c "$build_context/"
+          cp requirements-sqlcipher-lab.txt requirements-backup-lab.txt experimental/tpm-authority/native_protected_nv.c "$build_context/"
+          docker build --pull=false -t qryptpath-r95-lab -f - "$build_context" <<'DOCKER'
+          FROM registry.fedoraproject.org/fedora:44
+          RUN dnf -y install python3.12 openssl openssl-devel gcc diffutils swtpm tpm2-tools tpm2-tss tpm2-tss-devel pkgconf-pkg-config && dnf clean all
+          COPY requirements-sqlcipher-lab.txt requirements-backup-lab.txt /opt/qryptpath/
+          RUN umask 022 && python3.12 -m venv /opt/qp-venv && /opt/qp-venv/bin/pip install --only-binary=:all: --require-hashes --no-deps -r /opt/qryptpath/requirements-sqlcipher-lab.txt && /opt/qp-venv/bin/pip install --only-binary=:all: -r /opt/qryptpath/requirements-backup-lab.txt && /opt/qp-venv/bin/pip check
+          COPY strict_profile.h native_pinned_crl_transport.c native_crl_transport.c native_transport.c /opt/qryptpath/
+          RUN gcc -std=c11 -Wall -Wextra -Werror -O2 -fPIC -shared -Wl,-z,defs /opt/qryptpath/native_pinned_crl_transport.c -o /opt/qryptpath/libqp_pinned_crl_transport.so -lssl -lcrypto && chmod 0555 /opt/qryptpath/libqp_pinned_crl_transport.so && sha256sum /opt/qryptpath/*
+          RUN gcc -std=c11 -Wall -Wextra -Werror -O2 -fPIC -shared -Wl,-z,defs /opt/qryptpath/native_transport.c -o /opt/qryptpath/libqp_transport.so -lssl -lcrypto && gcc -std=c11 -Wall -Wextra -Werror -O2 -fPIC -shared -Wl,-z,defs /opt/qryptpath/native_crl_transport.c -o /opt/qryptpath/libqp_crl_transport.so -lssl -lcrypto && chmod 0555 /opt/qryptpath/*.so
+          COPY native_protected_nv.c /opt/qryptpath/
+          RUN gcc -std=c11 -Wall -Wextra -Werror -O2 -Wl,-z,relro,-z,now /opt/qryptpath/native_protected_nv.c -o /opt/qryptpath/qp-native-nv $(pkg-config --cflags --libs tss2-esys tss2-mu tss2-tctildr openssl) && chmod 0555 /opt/qryptpath/qp-native-nv && sha256sum /opt/qryptpath/*
+          DOCKER
+          rm -rf "$build_context"
+          docker image inspect qryptpath-r95-lab --format '{{.Id}}'
+      - name: Execute 37 separate-UID encrypted integration cases
+        run: |
+          docker run --rm --network none --cap-drop ALL --cap-add CHOWN --cap-add SETUID --cap-add SETGID --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add KILL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m -v "$PWD:/src:ro" -w /src -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/src:/src/tests:/src/experimental/pqc-authority:/src/experimental/tpm-authority qryptpath-r95-lab sh -ec 'test ! -e /dev/tpm0; test ! -e /dev/tpmrm0; rpm -q swtpm tpm2-tools tpm2-tss; rpm -q python3.12 openssl openssl-libs gcc; /opt/qp-venv/bin/python -V; /opt/qp-venv/bin/pip freeze; sha256sum /opt/qryptpath/*; cmp /opt/qryptpath/strict_profile.h /src/experimental/pqc-authority/strict_profile.h; cmp /opt/qryptpath/native_pinned_crl_transport.c /src/experimental/pqc-authority/native_pinned_crl_transport.c; /opt/qp-venv/bin/python -c "from sqlcipher3 import dbapi2; v=dbapi2.connect(\":memory:\").execute(\"PRAGMA cipher_version\").fetchone()[0]; print(v); assert v.startswith(\"4.20.0\")"; /opt/qp-venv/bin/python tests/pqc_encrypted_roundtrip_lab.py -v; /opt/qp-venv/bin/python tests/tpm_crl_encrypted_roundtrip_lab.py; /opt/qp-venv/bin/python tests/native_tpm_crl_encrypted_roundtrip_lab.py; /opt/qp-venv/bin/python tests/recoverable_crl_encrypted_roundtrip_lab.py'
+      - name: Execute 170 exact PQ and simulated TPM cases without capabilities
+        run: |
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m -v "$PWD:/src:ro" -w /src -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/src:/src/tests:/src/experimental/pqc-authority:/src/experimental/tpm-authority qryptpath-r95-lab sh -ec 'test ! -e /dev/tpm0; test ! -e /dev/tpmrm0; cmp /opt/qryptpath/native_transport.c /src/experimental/pqc-authority/native_transport.c; cmp /opt/qryptpath/native_crl_transport.c /src/experimental/pqc-authority/native_crl_transport.c; /opt/qp-venv/bin/python tests/pqc_authority_transport_lab.py; /opt/qp-venv/bin/python tests/pqc_crl_authority_lab.py; /opt/qp-venv/bin/python tests/pqc_crl_rollback_lab.py; /opt/qp-venv/bin/python tests/tpm_sim_authority_lab.py; /opt/qp-venv/bin/python tests/tpm_crl_authority_lab.py; cmp /opt/qryptpath/native_protected_nv.c /src/experimental/tpm-authority/native_protected_nv.c; /opt/qp-venv/bin/python tests/tpm_readonly_admission_lab.py; /opt/qp-venv/bin/python tests/tpm_ek_evidence_lab.py; /opt/qp-venv/bin/python tests/tpm_credential_activation_lab.py; /opt/qp-venv/bin/python tests/tpm_quote_evidence_lab.py; /opt/qp-venv/bin/python tests/tpm_protected_nv_lab.py; /opt/qp-venv/bin/python tests/tpm_native_nv_lab.py; /opt/qp-venv/bin/python tests/tpm_recoverable_nv_lab.py; /opt/qp-venv/bin/python tests/tpm_recoverable_witness_lab.py; /opt/qp-venv/bin/python tests/tpm_recoverable_crl_lab.py; /opt/qp-venv/bin/python tests/pqc_recoverable_crl_lab.py'
+  windows_tpm:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - name: Fetch exact candidate
+        run: |
+          git init .
+          git config core.autocrlf false
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'fetch refused' }
+          git checkout --detach FETCH_HEAD
+          if ($LASTEXITCODE -ne 0 -or (git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'candidate mismatch' }
+      - name: Native Windows PowerShell synthetic reports only
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSVersionTable.PSVersion.ToString()
+          & ./tests/tpm_windows_readonly_lab.ps1
+          $r = (& ./experimental/tpm-authority/tpm_windows_readonly.ps1) | ConvertFrom-Json
+          if ($r.status -cne 'not_queried' -or $r.query_attempted -ne $false -or
+              $r.hardware_verified -ne $false -or $r.provisioning_authorized -ne $false -or
+              $r.runtime_authorized -ne $false) { throw 'unexpected entry point report' }
+          Write-Output 'R95_DEFAULT_NO_QUERY_OK'
