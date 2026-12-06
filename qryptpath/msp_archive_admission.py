@@ -6,20 +6,48 @@ No database is deleted, renamed or activated. Not an external freshness witness.
 import hashlib
 import hmac
 import os
+import stat
 from .msp_audit_archive import Archive,ordinary,parent_check,key_pair
 from .msp_archive_chain import extend_chain,verify_chain
 
 MAX_ARCHIVE_BYTES=128*1024*1024
 
-def fingerprint(path):
-    p=ordinary(path)
-    parent_check(p)
+def _handle_identity(f):
+    st=os.fstat(f.fileno())
+    if not stat.S_ISREG(st.st_mode) or st.st_nlink!=1 or getattr(st,'st_file_attributes',0)&0x400:
+        raise ValueError('ordinary single-link archive handle required')
+    if os.name=='nt':
+        # Path stat and CRT fstat can expose different file ID representations.
+        # Obtain the same native 128-bit identity from each open handle.
+        import ctypes
+        import msvcrt
+        from ctypes import wintypes
+        class FileIdInfo(ctypes.Structure):
+            _fields_=[('volume',ctypes.c_uint64),('identifier',ctypes.c_ubyte*16)]
+        info=FileIdInfo()
+        api=ctypes.WinDLL('kernel32.dll',use_last_error=True,winmode=0x800)
+        get=api.GetFileInformationByHandleEx
+        get.argtypes=[wintypes.HANDLE,ctypes.c_int,ctypes.c_void_p,wintypes.DWORD]
+        get.restype=wintypes.BOOL
+        if not get(msvcrt.get_osfhandle(f.fileno()),18,ctypes.byref(info),ctypes.sizeof(info)):
+            raise ValueError('native archive identity unavailable')
+        identity=(info.volume,bytes(info.identifier))
+    else:
+        identity=(st.st_dev,st.st_ino)
+    return identity,st.st_size,st.st_mtime_ns,st.st_ctime_ns
+
+def _no_sidecars(p):
     for suffix in ('-journal','-wal','-shm'):
         if os.path.lexists(str(p)+suffix):
             raise ValueError('archive sidecar refused')
+
+def fingerprint(path):
+    p=ordinary(path)
+    parent_check(p)
+    _no_sidecars(p)
     with p.open('rb') as f:
-        start=os.fstat(f.fileno())
-        if not 0<start.st_size<=MAX_ARCHIVE_BYTES:
+        start=_handle_identity(f)
+        if not 0<start[1]<=MAX_ARCHIVE_BYTES:
             raise ValueError('archive size refused')
         digest=hashlib.sha256()
         size=0
@@ -28,12 +56,13 @@ def fingerprint(path):
             if size>MAX_ARCHIVE_BYTES:
                 raise ValueError('archive size refused')
             digest.update(block)
-        end=os.fstat(f.fileno())
-    current=ordinary(p).stat()
-    def identity(s):
-        return s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns,s.st_ctime_ns
-    if size!=start.st_size or identity(start)!=identity(end) or identity(end)!=identity(current):
-        raise ValueError('archive changed during fingerprint')
+        end=_handle_identity(f)
+        # Reopen the path while the original handle is still alive.
+        # Compare homogeneous identities, not path-stat against handle-stat.
+        with ordinary(p).open('rb') as current:
+            if size!=start[1] or start!=end or end!=_handle_identity(current):
+                raise ValueError('archive changed during fingerprint')
+        _no_sidecars(p)
     return digest.hexdigest()
 
 def verified_archive(path,source_key,archive_key,*,expected_count,expected_head):
