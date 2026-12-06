@@ -49,12 +49,14 @@ try {
     if ($r -ne 'rolled-back' -or (Get-QryptPathLabStatus -Plan $plan) -ne 'NotRegistered') { throw 'Before-mutation compensation failed' }
     Assert-Private
     Write-Output 'REGISTRATION_BEFORE_FAILURE_OK'
+    $observed=@{stopped=$false}
     $r=Invoke-QryptPathRegistrationTransaction -Plan $plan -Credential $credential -PostRegistrationCheck {
         if ((Get-QryptPathLabStatus -Plan $plan) -ne 'Stopped') { throw 'Native service missing' }
+        $observed.stopped=$true
         Write-Host 'REGISTRATION_NATIVE_STOPPED_OBSERVED'
         throw 'Injected after-registration failure'
     } -AuthorizeSynthetic
-    if ($r -ne 'rolled-back' -or (Get-QryptPathLabStatus -Plan $plan) -ne 'NotRegistered') { throw 'After-mutation compensation failed' }
+    if (-not $observed.stopped -or $r -ne 'rolled-back' -or (Get-QryptPathLabStatus -Plan $plan) -ne 'NotRegistered') { throw 'After-mutation compensation failed' }
     Assert-Private
     Write-Output 'REGISTRATION_AFTER_FAILURE_OK'
     $r=Invoke-QryptPathRegistrationTransaction -Plan $plan -Credential $credential -PostRegistrationCheck { $true } -AuthorizeSynthetic
