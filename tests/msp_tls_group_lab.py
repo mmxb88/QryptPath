@@ -11,11 +11,15 @@ class GroupTests(unittest.TestCase):
             def group(self):return self.value
             def server_sigalg(self):return 'rsa_pss_rsae_sha256'
         t=TLS()
-        for name,category in [('X25519MLKEM768','hybrid-pqc-group-observed'),('X25519','classical-group-observed'),('FutureGroup','unknown')]:
+        for name,category in [('X25519MLKEM768','hybrid-pqc-group-observed'),('X25519','classical-group-observed'),('x25519','classical-group-observed'),('x25519mlkem768','hybrid-pqc-group-observed'),('X25519MLKEM768-future','unknown'),('FutureGroup','unknown')]:
             t.value=name
             r=negotiated_metadata(t,'TLSv1.3')
             self.assertEqual(r['key_exchange_classification'],category)
             self.assertEqual(r['server_handshake_signature'],'rsa_pss_rsae_sha256')
+        t.value='x25519mlkem768'
+        self.assertEqual(negotiated_metadata(t,'TLSv1.3')['negotiated_key_exchange'],'X25519MLKEM768')
+        t.value='x25519'
+        self.assertEqual(negotiated_metadata(t,'TLSv1.3')['negotiated_key_exchange'],'X25519')
         t.value='X25519MLKEM768'
         self.assertEqual(negotiated_metadata(t,'TLSv1.2')['key_exchange_classification'],'unknown')
     def test_missing_invalid_and_refused(self):
@@ -49,7 +53,10 @@ def live(cert,key):
             thread=threading.Thread(target=serve,daemon=True);thread.start()
             try:r=observe('127.0.0.1',listener.getsockname()[1],authorized=True,cafile=cert)
             finally:thread.join(8)
-            assert not thread.is_alive() and result==[(group,b'')],result
+            assert not thread.is_alive() and len(result)==1 and isinstance(result[0],tuple),result
+            actual,payload=result[0]
+            assert isinstance(actual,str) and actual.lower()==group.lower() and payload==b'',result
+            print('TLS_SERVER_GROUP_RAW '+actual,flush=True)
             assert r['protocol']=='TLSv1.3' and r['negotiated_key_exchange']==group,r
             assert r['key_exchange_classification']==classification and r['server_handshake_signature']!='not-observed'
             assert r['pqc_status']=='unknown' and r['certificate_signature_algorithm']=='not-observed' and r['migration_authorized'] is False
