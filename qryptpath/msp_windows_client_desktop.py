@@ -7,6 +7,8 @@ import tkinter as tk
 from tkinter import ttk
 from .msp_windows_pipe import pipe_path,sid
 from .msp_windows_overlapped import request
+from .msp_dashboard import dashboard
+from .msp_pilot import LABELS
 
 class Refused(ValueError):pass
 
@@ -57,7 +59,7 @@ class Desktop:
         self.root=root;self.client=client;self.pending=False;self.closed=False;self.closing=False
         self.results=queue.Queue()
         root.title('QryptPath MSP — client expérimental')
-        root.geometry('760x570')
+        root.geometry('1020x720')
         frame=ttk.Frame(root,padding=16);frame.pack(fill='both',expand=True)
         ttk.Label(frame,text='QryptPath | Centre de migration postquantique',font=('TkDefaultFont',14,'bold')).pack(anchor='w')
         ttk.Label(frame,text='Laboratoire uniquement — données fictives. Aucun accès direct aux clés ou bases.').pack(anchor='w',pady=(4,12))
@@ -72,7 +74,20 @@ class Desktop:
         self.disconnect=ttk.Button(controls,text='Déconnexion',command=self.logout);self.disconnect.pack(side='left',padx=6)
         self.tenant=ttk.Combobox(controls,state='disabled');self.tenant.pack(side='left',fill='x',expand=True)
         self.read_button=ttk.Button(controls,text='Inventaire',command=self.read);self.read_button.pack(side='left',padx=6)
-        self.report=tk.Text(frame,wrap='word',state='disabled');self.report.pack(fill='both',expand=True)
+        self.tabs=ttk.Notebook(frame);self.tabs.pack(fill='both',expand=True)
+        overview=ttk.Frame(self.tabs,padding=8);raw=ttk.Frame(self.tabs,padding=8)
+        self.tabs.add(overview,text='Tableau de bord');self.tabs.add(raw,text='Rapport brut')
+        self.metrics=ttk.Label(overview,text='',wraplength=940);self.metrics.pack(anchor='w',pady=4)
+        self.limits=ttk.Label(overview,text='Inventaire déclaré, non vérifié. Horizon hypothétique. Calendrier minimal sans contrainte de ressources.',wraplength=940);self.limits.pack(anchor='w',pady=4)
+        columns=('asset','algorithm','classification','criticality','finish')
+        self.tree=ttk.Treeview(overview,columns=columns,show='headings',height=10)
+        for k,h,w in zip(columns,('Actif','Algorithme','Classification','Criticité','Fin (mois)'),(140,140,270,70,90)):
+            self.tree.heading(k,text=h);self.tree.column(k,width=w,stretch=True)
+        self.tree.pack(fill='both',expand=True)
+        self.detail=ttk.Label(overview,text='',wraplength=940);self.detail.pack(anchor='w',pady=6)
+        self.rows={}
+        self.tree.bind('<<TreeviewSelect>>',self.select_asset)
+        self.report=tk.Text(raw,wrap='word',state='disabled');self.report.pack(fill='both',expand=True)
         self.status=ttk.Label(frame,text='Déconnecté');self.status.pack(anchor='w',pady=8)
         root.protocol('WM_DELETE_WINDOW',self.close)
         self.sync();root.after(50,self.poll)
@@ -82,7 +97,21 @@ class Desktop:
         self.disconnect.configure(state='normal' if active and not self.pending else 'disabled')
         self.read_button.configure(state='normal' if active and not self.pending else 'disabled')
         self.tenant.configure(state='readonly' if active and not self.pending else 'disabled')
+    def select_asset(self,event=None):
+        selected=self.tree.selection()
+        row=self.rows.get(selected[0]) if selected else None
+        self.detail.configure(text='' if row is None else row['action']+' | Dépendances : '+(', '.join(row['dependencies']) or 'aucune')+' | Marge scénario : '+str(row['margin']))
+    def present(self,value,tenant):
+        model=dashboard(value,tenant)
+        self.metrics.configure(text=f"{model['tenant']} — {model['size']} actifs | Horizon {model['horizon'][0]}–{model['horizon'][1]} mois | Chemin critique minimal : {model['critical_path']} mois\n"+' · '.join(f"{LABELS[k][0]} : {n}" for k,n in model['counts'].items()))
+        for row in model['rows']:
+            item=self.tree.insert('','end',values=(row['id'],row['algorithm'],row['label'],row['criticality'],row['finish']))
+            self.rows[item]=row
+        self.display(json.dumps(value,ensure_ascii=False,indent=2))
     def display(self,text):
+        if not text:
+            self.metrics.configure(text='');self.detail.configure(text='');self.rows.clear()
+            for item in self.tree.get_children():self.tree.delete(item)
         self.report.configure(state='normal');self.report.delete('1.0','end');self.report.insert('1.0',text);self.report.configure(state='disabled')
     def start(self,kind,fn):
         if self.pending or self.closed:return
@@ -110,7 +139,9 @@ class Desktop:
             if ok and kind=='login':
                 self.tenant.configure(values=value)
                 if value:self.tenant.set(value[0])
-            if ok and kind=='read':self.display(json.dumps(value,ensure_ascii=False,indent=2))
+            if ok and kind=='read':
+                try:self.present(value,self.tenant.get())
+                except Exception:self.display('');ok=False
             self.status.configure(text=('Déconnecté' if kind=='logout' else 'Opération terminée') if ok else 'Opération refusée ou interrompue')
             self.sync()
         if self.closing and not self.pending:
