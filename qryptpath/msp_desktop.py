@@ -1,8 +1,11 @@
 """Offline desktop UI for the MSP pilot. Tk is optional; no local web server."""
 import json
+import sys
+import subprocess
 from pathlib import Path
 from .msp_pilot import assess, render_html, MAX_BYTES, LABELS
 from .msp_cert_inventory import assess_store, render_store
+from .msp_local_discovery import collect_windows
 
 
 class Session:
@@ -92,7 +95,8 @@ def build(root):
             self.html_button.pack(side='left',padx=8)
             self.json_button=ttk.Button(actions,text='Exporter JSON',command=lambda:self.save('json'),state='disabled')
             self.json_button.pack(side='left')
-            ttk.Button(actions,text='Certificats Windows',command=self.certificates).pack(side='left',padx=8)
+            self.collect_button=ttk.Button(actions,text='Collecter Windows',command=self.collect,state='normal' if sys.platform=='win32' else 'disabled')
+            self.collect_button.pack(side='left',padx=8)
             self.summary=ttk.Label(page,text='Aucun résultat',font=('TkDefaultFont',12,'bold'),wraplength=650)
             self.summary.grid(row=6,column=0,columnspan=3,sticky='w',pady=8)
             table=ttk.Frame(page)
@@ -113,10 +117,6 @@ def build(root):
             ttk.Label(page,text='© 2026 Maher Daoud-Brikci · MIT · Profil pilote').grid(row=9,column=0,columnspan=3,sticky='w')
             for var in (self.path,self.tenant,self.lo,self.hi):
                 var.trace_add('write',self.invalidate)
-
-        def certificates(self):
-            from .msp_cert_desktop import open_window
-            return open_window(root)
 
         def invalidate(self,*args):
             self.session.clear()
@@ -166,6 +166,42 @@ def build(root):
                 self.status.set('Inventaire certificats refusé : '+type(exc).__name__)
                 messagebox.showerror('Import refusé','Vérifiez le rapport du collecteur Windows.',parent=root)
                 return
+            self.show_certificate_report(r)
+
+        def collect(self):
+            dialog=tk.Toplevel(root)
+            dialog.title('Collecte locale en lecture seule')
+            dialog.transient(root)
+            ttk.Label(dialog,text='Sélectionnez uniquement un magasin autorisé.',padding=12).pack()
+            location=tk.StringVar(value='CurrentUser')
+            store=tk.StringVar(value='Root')
+            ttk.Combobox(dialog,textvariable=location,values=('CurrentUser','LocalMachine'),state='readonly').pack(padx=12,pady=6)
+            ttk.Combobox(dialog,textvariable=store,values=('My','CA','Root'),state='readonly').pack(padx=12,pady=6)
+            def confirm():
+                scope=(location.get(),store.get())
+                if not messagebox.askyesno('Autorisation','Confirmez-vous la lecture des métadonnées de ce magasin local autorisé ?',parent=dialog):
+                    return
+                dialog.destroy()
+                self.collect_scope(*scope)
+            ttk.Button(dialog,text='Collecter',command=confirm).pack(pady=8)
+            ttk.Button(dialog,text='Annuler',command=dialog.destroy).pack(pady=(0,12))
+            dialog.grab_set()
+
+        def collect_scope(self,location,store):
+            self.invalidate()
+            self.path.set('')
+            self.status.set('Collecte locale en cours (20 secondes maximum pour le processus)…')
+            root.update_idletasks()
+            try:
+                r=collect_windows(location,store)
+            except (ValueError,TypeError,OSError,KeyError,RecursionError,subprocess.SubprocessError) as exc:
+                self.status.set('Collecte refusée : '+type(exc).__name__)
+                messagebox.showerror('Collecte refusée','Vérifiez les autorisations, le magasin et la politique PowerShell. Aucun contournement automatique.',parent=root)
+                return
+            self.session.report=r
+            self.show_certificate_report(r)
+
+        def show_certificate_report(self,r):
             for col,label in [('id','Champ'),('algorithm','Algorithme'),('classification','Classification'),('criticality','Nombre'),('finish','OID')]:
                 self.tree.heading(col,text=label)
             for row in r['rows']:
