@@ -6,7 +6,7 @@ $base = Join-Path $env:SystemDrive $name
 $created = $false
 function Wait-State([string]$Expected) {
     $s = Get-Service -Name $name
-    $s.WaitForStatus([System.ServiceProcess.ServiceControllerStatus]::$Expected,[TimeSpan]::FromSeconds(25))
+    $s.WaitForStatus(([System.ServiceProcess.ServiceControllerStatus]$Expected),[TimeSpan]::FromSeconds(25))
     $s.Refresh()
     if ($s.Status.ToString() -ne $Expected) { throw 'SCM status mismatch' }
 }
@@ -40,6 +40,11 @@ try {
         if ($s.Status -ne 'Stopped') { Stop-Service -Name $name; Wait-State Stopped }
         & sc.exe delete $name
         if ($LASTEXITCODE -ne 0) { throw 'Disposable service removal refused' }
+        $limit = [DateTime]::UtcNow.AddSeconds(10)
+        while (Get-CimInstance Win32_Service -Filter "Name='$name'") {
+            if ([DateTime]::UtcNow -ge $limit) { throw 'Service removal not confirmed' }
+            Start-Sleep -Milliseconds 200
+        }
     }
     if (Test-Path -LiteralPath $base) { Remove-Item -LiteralPath $base -Recurse -Force }
 }
