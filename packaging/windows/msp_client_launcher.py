@@ -97,14 +97,19 @@ def lab_admin_test(pipe,owner,credential_path,restart=False):
     def rpc(op,**args):return request(pipe,owner,op,**args)
     try:
         d.user.insert(0,'admin');d.password.insert(0,password);d.connect.invoke();wait()
-        assert model.tenants==({'alpha':4,'beta':1,'gamma':1} if restart else {'alpha':4,'beta':1})
+        assert model.tenants==({'alpha':5,'beta':1,'gamma':1} if restart else {'alpha':4,'beta':1})
         d.account_load.invoke();wait()
         if restart:
             assert d.account_rows['gamma-reader']['active'] is False
             d.tenant.set('gamma');d.read_button.invoke();wait()
             report=json.loads(d.report.get('1.0','end'))
             assert report['inventory_size']==1 and report['analysis']['tenant']=='gamma'
+            d.tenant.set('alpha');d.read_button.invoke();wait()
+            reviewed=json.loads(d.report.get('1.0','end'))
+            assert reviewed['inventory_size']==2 and reviewed['analysis']['tenant']=='alpha'
+            assert next(x for x in reviewed['analysis']['assets'] if x['id']=='new-app')['evidence']=='cert-'+'a'*64+'-key'
             d.disconnect.invoke();wait()
+            print('SCM_DISCOVERY_RESTART_OK revision=5 synthetic_asset_persisted=true',flush=True)
             print('SCM_RPC_ADMIN-RESTART_OK persisted_tenant=true persisted_revocation=true',flush=True)
         else:
             assert set(d.account_rows)=={'admin','analyst'}
@@ -147,9 +152,78 @@ def lab_admin_test(pipe,owner,credential_path,restart=False):
     finally:
         if not d.closed:root.destroy()
 
+def lab_discovery_test(pipe,owner,credential_path):
+    if not getattr(sys,'frozen',False):raise ValueError('frozen binary required')
+    from qryptpath.msp_discovery_session import DiscoverySession
+    root=tk.Tk();root.withdraw()
+    calls=[]
+    def transport(name,owner,op,**args):
+        calls.append(op)
+        return request(name,owner,op,**args)
+    model=Client(pipe,owner,transport);d=Desktop(root,model)
+    def wait():
+        until=time.monotonic()+40
+        while d.pending and time.monotonic()<until:root.update();time.sleep(.01)
+        assert not d.pending,'GUI operation timed out'
+    try:
+        d.user.insert(0,'analyst');d.password.insert(0,analyst(credential_path))
+        d.connect.invoke();wait()
+        assert model.tenants=={'alpha':4}
+        d.discovery_location.set('LocalMachine');d.discovery_store.set('Root')
+        with patch('qryptpath.msp_windows_client_desktop.messagebox.askyesno',return_value=False):
+            d.discovery_button.invoke()
+        assert d.discovery.raw is None
+        with patch('qryptpath.msp_windows_client_desktop.messagebox.askyesno',return_value=True):
+            d.discovery_button.invoke();wait()
+            count=len(d.discovery_tree.get_children())
+            assert count>0 and d.discovery.raw is not None
+            d.discovery_button.invoke();wait()
+        assert len(d.discovery_tree.get_children())==count
+        assert 'Ajoutés : 0 ; retirés : 0 ; conservés : '+str(count) in d.discovery_summary.cget('text')
+        assert calls==['login','clients']
+        d.clear_discovery()
+        print('SCM_CERT_REAL_OK count='+str(count)+' stable=true no_rpc=true fingerprints_not_logged=true',flush=True)
+        # The persisted review uses a strictly synthetic observation, never the real store.
+        fixture=dict(schema='qryptpath-windows-certificates-2',location='CurrentUser',store='My',total=1,
+            rows=[dict(sha256='a'*64,public_key_oid='1.2.840.113549.1.1.1',signature_oid='1.2.840.113549.1.1.11')])
+        d.discovery=DiscoverySession(lambda *a,**kw:json.dumps(fixture).encode())
+        d.discovery_location.set('CurrentUser');d.discovery_store.set('My')
+        with patch('qryptpath.msp_windows_client_desktop.messagebox.askyesno',return_value=True):
+            d.discovery_button.invoke();wait()
+        d.discovery_tree.selection_set(d.discovery_tree.get_children()[0]);root.update()
+        with tempfile.TemporaryDirectory() as folder:
+            base=Path(folder)/'base.json'
+            base.write_bytes(json.dumps(dict(tenant='alpha',assets=[dict(id='ca',role='signature',algorithm='ML-DSA-65',duration_months=1,confidentiality_months=None,criticality=5,depends_on=[],evidence='synthetic-import')])).encode())
+            with patch('tkinter.simpledialog.askstring',side_effect=['new-app','signature','ca']),patch('tkinter.simpledialog.askinteger',side_effect=[3,4]),patch('qryptpath.msp_windows_client_desktop.filedialog.askopenfilename',return_value=str(base)),patch('qryptpath.msp_windows_client_desktop.messagebox.askyesno',return_value=True):
+                d.discovery_draft.invoke();wait()
+            assert d.prepared is not None and d.prepared.expected_revision==4 and d.prepared.assets==2
+            assert json.loads(d.prepared.raw)['assets'][0]==json.loads(base.read_bytes())['assets'][0]
+            assert calls==['login','clients','read']
+            with patch('qryptpath.msp_windows_client_desktop.messagebox.askyesno',return_value=False):
+                d.save_button.invoke()
+            assert calls==['login','clients','read']
+            with patch('qryptpath.msp_windows_client_desktop.messagebox.askyesno',return_value=True):
+                d.save_button.invoke();wait()
+            assert model.tenants=={'alpha':5}
+            d.read_button.invoke();wait()
+            report=json.loads(d.report.get('1.0','end'))
+            assert report['inventory_size']==2 and report['analysis']['tenant']=='alpha'
+            assert {x['id']:x['algorithm'] for x in report['analysis']['assets']}=={'ca':'ML-DSA-65','new-app':'RSA'}
+            assert next(x for x in report['analysis']['assets'] if x['id']=='new-app')['evidence']=='cert-'+'a'*64+'-key'
+        d.disconnect.invoke();wait()
+        assert calls==['login','clients','read','save','read','logout']
+        assert d.discovery.raw is None and not d.discovery_tree.get_children()
+        d.close();assert d.closed
+        print('SCM_RPC_DISCOVERY_OK frozen=true native_tk=true real_store_read_only=true synthetic_draft=true base_preserved=true revision=5 no_real_fingerprints_saved=true',flush=True)
+        return 0
+    finally:
+        if not d.closed:root.destroy()
+
 if __name__=='__main__':
     if len(sys.argv)==5 and sys.argv[1]=='--lab-live-test':
         raise SystemExit(lab_live_test(sys.argv[2],sys.argv[3],sys.argv[4]))
     if len(sys.argv)==5 and sys.argv[1] in ('--lab-admin-test','--lab-admin-restart'):
         raise SystemExit(lab_admin_test(sys.argv[2],sys.argv[3],sys.argv[4],sys.argv[1]=='--lab-admin-restart'))
+    if len(sys.argv)==5 and sys.argv[1]=='--lab-discovery-test':
+        raise SystemExit(lab_discovery_test(sys.argv[2],sys.argv[3],sys.argv[4]))
     main()
