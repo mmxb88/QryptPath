@@ -1,8 +1,6 @@
 name: MSP V8 retained archive interoperability
 on:
-  push:
-    branches: [msp-pilot-v0.1-candidate]
-    paths: ['.github/workflows/msp-v8-interop.yml']
+  workflow_dispatch:
 permissions:
   contents: read
   actions: read
