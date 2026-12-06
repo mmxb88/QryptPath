@@ -1,13 +1,14 @@
 """Graphical account management, actual encrypted registry and audited simulated transport."""
 import time,unittest,tkinter as tk
 from unittest.mock import patch
-from msp_account_directory_lab import AccountDirectoryTests,PW
+import msp_account_directory_lab as fixture
+PW=fixture.PW
 from qryptpath.msp_windows_client_desktop import Client,Desktop,Refused
 from qryptpath.msp_client_accounts import account_directory
 
 class AccountGuiTests(unittest.TestCase):
     def setUp(self):
-        self.fixture=AccountDirectoryTests('test_exact_metadata')
+        self.fixture=fixture.AccountDirectoryTests('test_exact_metadata')
         self.fixture.setUp();self.addCleanup(self.fixture.doCleanups)
         self.calls=[]
         def transport(name,owner,op,**args):
