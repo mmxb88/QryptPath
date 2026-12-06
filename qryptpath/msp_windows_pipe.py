@@ -12,6 +12,7 @@ FIRST_INSTANCE=0x00080000
 REJECT_REMOTE=8
 PIPE_NOWAIT=1
 INVALID=ctypes.c_void_p(-1).value
+PROBE_ACK=b'QryptPath-ACK-v1'
 
 def sid(value):
     if type(value) is not str or not SID.fullmatch(value):raise ValueError('explicit local/domain account SID required')
@@ -52,6 +53,7 @@ class Native:
         self.open=bind(k,'CreateFileW',[W.LPCWSTR,D,D,P,D,D,H],H)
         self.read=bind(k,'ReadFile',[H,P,D,ctypes.POINTER(D),P],B)
         self.write=bind(k,'WriteFile',[H,P,D,ctypes.POINTER(D),P],B)
+        self.peek=bind(k,'PeekNamedPipe',[H,P,D,ctypes.POINTER(D),ctypes.POINTER(D),ctypes.POINTER(D)],B)
         self.current=bind(k,'GetCurrentProcess',[],H)
         self.token=bind(a,'OpenProcessToken',[H,D,ctypes.POINTER(H)],B)
         self.token_info=bind(a,'GetTokenInformation',[H,D,P,D,ctypes.POINTER(D)],B)
@@ -166,6 +168,14 @@ class Endpoint:
         if len(result)!=16:raise TimeoutError('probe incomplete')
         return bytes(result)
 
+    def acknowledge_probe(self):
+        # Small bounded synthetic reply. Client holds its handle until ACK.
+        n=W.DWORD();b=ctypes.create_string_buffer(PROBE_ACK)
+        if not self.api.write(self.handle,b,len(PROBE_ACK),ctypes.byref(n),None):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if n.value!=len(PROBE_ACK):raise OSError('incomplete acknowledgement')
+        if self.receive_probe(10)!=PROBE_ACK:raise ValueError('missing receipt')
+
 def synthetic_client(name,payload,*,expected_owner):
     if type(payload) is not bytes or len(payload)!=16:raise ValueError('synthetic probe requires 16 bytes')
     api=Native()
@@ -183,4 +193,16 @@ def synthetic_client(name,payload,*,expected_owner):
         n=W.DWORD();b=ctypes.create_string_buffer(payload)
         if not api.write(h,b,len(payload),ctypes.byref(n),None):raise ctypes.WinError(ctypes.get_last_error())
         if n.value!=len(payload):raise OSError('probe write incomplete')
+        deadline=time.monotonic()+15
+        available=W.DWORD()
+        while time.monotonic()<deadline:
+            if not api.peek(h,None,0,None,ctypes.byref(available),None):raise ctypes.WinError(ctypes.get_last_error())
+            if available.value>=len(PROBE_ACK):break
+            time.sleep(.01)
+        else:raise TimeoutError('probe acknowledgement timeout')
+        b=ctypes.create_string_buffer(len(PROBE_ACK));n=W.DWORD()
+        if not api.read(h,b,len(PROBE_ACK),ctypes.byref(n),None):raise ctypes.WinError(ctypes.get_last_error())
+        if n.value!=len(PROBE_ACK) or b.raw!=PROBE_ACK:raise ValueError('invalid probe acknowledgement')
+        if not api.write(h,b,len(PROBE_ACK),ctypes.byref(n),None):raise ctypes.WinError(ctypes.get_last_error())
+        if n.value!=len(PROBE_ACK):raise OSError('incomplete receipt')
     finally:api.close(h)
