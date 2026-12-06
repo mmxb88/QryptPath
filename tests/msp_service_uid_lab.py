@@ -17,6 +17,7 @@ sys.path.insert(0,str(ROOT))
 from qryptpath.msp_access import AccessRegistry,AccessBroker
 from qryptpath.msp_encrypted_workspace import EncryptedWorkspace,generate_key,load_key
 from qryptpath.msp_local_service import LocalService,request
+from qryptpath.msp_service_audit import AuditJournal
 
 ADMIN='synthetic-admin-password'
 PW='synthetic-reader-password'
@@ -40,6 +41,8 @@ def provision(base):
     data,w,wk,r,rk,sock=paths(base)
     require(os.geteuid()==pwd.getpwnam(SVC).pw_uid!=0,'service UID required')
     generate_key(wk);generate_key(rk)
+    generate_key(data/'audit.key')
+    AuditJournal.create(data/'audit.db',load_key(data/'audit.key'))
     workspace=EncryptedWorkspace.create(w,load_key(wk))
     workspace.save('demo-only',RAW,'json',[60,180],0)
     other=json.loads(RAW);other['tenant']='other-client'
@@ -56,7 +59,8 @@ def daemon(base):
     data,w,wk,r,rk,sock=paths(base)
     require(os.geteuid()==pwd.getpwnam(SVC).pw_uid!=0,'service UID required')
     broker=AccessBroker(EncryptedWorkspace(w,load_key(wk)),AccessRegistry(r,load_key(rk)))
-    with LocalService(sock,broker) as service:
+    journal=AuditJournal(data/'audit.db',load_key(data/'audit.key'))
+    with LocalService(sock,broker,audit=journal) as service:
         (data/'daemon.pid').write_text(str(os.getpid()),encoding='ascii')
         try:service.serve_forever()
         finally:broker.close()
@@ -72,7 +76,7 @@ def refused_file(path):
 def client(base):
     data,w,wk,r,rk,sock=paths(base)
     require(os.geteuid()==pwd.getpwnam(CLIENT).pw_uid!=0,'client UID required')
-    require(all(refused_file(p) for p in (w,wk,r,rk)),'private data accessible')
+    require(all(refused_file(p) for p in (w,wk,r,rk,data/'audit.db',data/'audit.key')),'private data accessible')
     try:list(data.iterdir())
     except PermissionError:pass
     else:raise AssertionError('private directory listable')
@@ -99,7 +103,19 @@ def client(base):
     require(rpc('save',token=a,tenant='demo-only',**args)['result']==2,'authorized write failed')
     require(rpc('logout',token=a)['ok'],'logout failed')
     require(rpc('clients',token=a)['error']=='permission-refused','logged out token accepted')
-    print('CROSS_UID_CLIENT_OK private_files=4 socket_mutation_refused=true scoped_read=true scoped_write=true escalation_refused=true',flush=True)
+    print('CROSS_UID_CLIENT_OK private_files=6 socket_mutation_refused=true scoped_read=true scoped_write=true escalation_refused=true',flush=True)
+
+
+def verify_audit(base):
+    data,*_=paths(base)
+    require(os.geteuid()==pwd.getpwnam(SVC).pw_uid!=0,'service UID required')
+    j=AuditJournal(data/'audit.db',load_key(data/'audit.key'))
+    v=j.verify()
+    require(v['valid'] and v['unresolved_intents']==0 and v['events']==20,'audit coverage mismatch')
+    events=j.events()
+    require(sum(e['state']=='permission-refused' for e in events)==5,'denial audit mismatch')
+    require(PW not in str(events) and ANALYST not in str(events) and ADMIN not in str(events),'credential disclosure')
+    print('CROSS_UID_AUDIT_OK events='+str(v['events'])+' denied=5 unresolved=0',flush=True)
 
 
 def outsider(base):
@@ -142,6 +158,7 @@ def orchestrate():
             require(sock.stat().st_gid==cli.pw_gid and sock.stat().st_mode&0o777==0o660,'socket permissions mismatch')
             subprocess.run(command(CLIENT,'client',base),check=True,timeout=40)
             subprocess.run(command(OUTSIDER,'outsider',base),check=True,timeout=10)
+            subprocess.run(command(SVC,'verify_audit',base),check=True,timeout=10)
             print(f'CROSS_UID_ACCEPTED service_uid={svc.pw_uid} client_uid={cli.pw_uid} outsider_uid={other.pw_uid}',flush=True)
         finally:
             if p.poll() is None:
@@ -153,6 +170,6 @@ def orchestrate():
 if __name__=='__main__':
     if len(sys.argv)==1:orchestrate()
     elif len(sys.argv)==3:
-        actions={'provision':provision,'daemon':daemon,'client':client,'outsider':outsider}
+        actions={'provision':provision,'daemon':daemon,'client':client,'outsider':outsider,'verify_audit':verify_audit}
         actions[sys.argv[1]](Path(sys.argv[2]))
     else:raise SystemExit(2)
