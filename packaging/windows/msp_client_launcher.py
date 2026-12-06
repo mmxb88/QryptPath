@@ -220,6 +220,15 @@ def lab_discovery_test(pipe,owner,credential_path):
         if not d.closed:root.destroy()
 
 if __name__=='__main__':
+    if len(sys.argv)==4 and sys.argv[1]=='--lab-tls-test':
+        if not getattr(sys,'frozen',False):raise ValueError('frozen executable required')
+        import ssl
+        from msp_tls_group_lab import live
+        print('FROZEN_TLS_RUNTIME '+sys.version+' '+ssl.OPENSSL_VERSION,flush=True)
+        assert ssl.OPENSSL_VERSION_INFO[:2]>=(3,5)
+        live(sys.argv[2],sys.argv[3])
+        print('FROZEN_TLS_ACCEPTED classical=true hybrid=true application_payload_bytes=0 assurance=unknown',flush=True)
+        raise SystemExit(0)
     if len(sys.argv)==5 and sys.argv[1]=='--lab-live-test':
         raise SystemExit(lab_live_test(sys.argv[2],sys.argv[3],sys.argv[4]))
     if len(sys.argv)==5 and sys.argv[1] in ('--lab-admin-test','--lab-admin-restart'):
