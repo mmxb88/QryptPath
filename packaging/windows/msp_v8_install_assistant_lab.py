@@ -5,6 +5,7 @@ import tkinter as tk
 import unittest
 from unittest.mock import patch
 from v8_install_assistant import Assistant
+from v8_environment_probe import MIN_FREE
 
 
 class AssistantTests(unittest.TestCase):
@@ -110,6 +111,25 @@ class AssistantTests(unittest.TestCase):
             self.a.run_stage()
         self.assertIsNone(self.a.stage_result)
         self.assertIsNone(self.a.result)
+
+
+    def test_environment_real(self):
+        self.a.run_environment()
+        self.assertIn('Installation bloquée', self.a.environment_status['text'])
+
+    def test_low_space_blocks_staging(self):
+        self.select(); self.a.run()
+        self.a.environment = lambda path: dict(schema='qryptpath-environment-probe-1', scratch_free_bytes=MIN_FREE-1, scratch_min_bytes=MIN_FREE, scratch_space_sufficient=False, windows_x64_candidate=True, installation_authorized=False)
+        with patch('v8_install_assistant.messagebox.askyesno', return_value=True), patch.object(self.a, 'stage') as stage:
+            self.a.run_stage()
+            stage.assert_not_called()
+        self.assertIsNone(self.a.result)
+        self.assertIn('insuffisant', self.a.environment_status['text'])
+
+    def test_invalid_environment_refused(self):
+        self.a.environment = lambda path: {'installation_authorized': True}
+        self.assertFalse(self.a.run_environment())
+        self.assertIn('refusé', self.a.environment_status['text'])
 
 
 if __name__ == '__main__':
