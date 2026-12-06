@@ -37,8 +37,8 @@ try {
     Get-Content $stderr
     if ($p.ExitCode -ne 0) { throw "Standard-account tests failed: $($p.ExitCode)" }
     $evidence = Get-Content $stderr -Raw
-    if ($evidence -notmatch 'Ran 6 tests' -or $evidence -notmatch '(?m)^OK\s*$' -or $evidence -match 'skipped') { throw 'Test count or result mismatch' }
-    Write-Output 'OVERLAPPED_STANDARD_ACCOUNT_TESTS_OK 6'
+    if ($evidence -notmatch 'Ran 10 tests' -or $evidence -notmatch '(?m)^OK\s*$' -or $evidence -match 'skipped') { throw 'Test count or result mismatch' }
+    Write-Output 'OVERLAPPED_STANDARD_ACCOUNT_TESTS_OK 10'
 } finally {
     if ($created) { Remove-LocalUser -Name $name }
     if (Test-Path -LiteralPath $base) { Remove-Item -LiteralPath $base -Recurse -Force }
