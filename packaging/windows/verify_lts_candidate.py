@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 import re
+import stat
 import zipfile
 from pathlib import Path, PurePosixPath
 
@@ -33,9 +34,10 @@ def read_zip(z,root=''):
         name=m.filename.replace('\\','/')
         require(name.startswith(root),'unexpected archive root')
         p=name[len(root):]
+        require(not stat.S_ISLNK(m.external_attr >> 16),'symlink in archive')
         if m.is_dir():continue
         parts=p.split('/')
-        require(p and all(x not in ('','.','..') and ':' not in x and not x.endswith((' ','.')) for x in parts),'unsafe path')
+        require(p and all(x not in ('','.','..') and ':' not in x and '\x00' not in x and not x.endswith((' ','.')) for x in parts),'unsafe path')
         require(p.casefold() not in seen,'duplicate path')
         seen.add(p.casefold())
         size+=m.file_size
