@@ -10,7 +10,7 @@ from .msp_encrypted_workspace import EncryptedWorkspace,driver
 SCHEMA=201
 MAX_EVENTS=100000
 ZERO=b'\0'*32
-OPS=frozenset(('login','logout','clients','history','read','compare','save','add_user','revoke_user','invalid'))
+OPS=frozenset(('login','logout','clients','history','read','compare','save','list_users','add_user','revoke_user','invalid'))
 STATES=frozenset(('intent','success','permission-refused','invalid-request','connection-refused','operation-refused'))
 
 class AuditJournal:
