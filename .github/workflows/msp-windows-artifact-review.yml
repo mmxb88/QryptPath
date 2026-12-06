@@ -1,0 +1,52 @@
+name: MSP Windows exact artifact redistribution review
+on:
+  push:
+    branches: [msp-pilot-v0.1-candidate]
+    paths: ['.github/workflows/msp-windows-artifact-review.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ARTIFACT_ID: '15968661012'
+      EXPECTED_ARTIFACT: '08c83c49ca102c3f374526e2ab1c8be534b25d6105376cf2761e41a50ba2e16e'
+      EXPECTED_PAYLOAD: '7612a80e6296d11365537b518c0a61424f6dcbd44309b44fa1c5695a184d0b99'
+    steps:
+      - name: Retrieve exact retained artifact, not a new build
+        run: |
+          set -euo pipefail
+          gh api "repos/mmxb88/QryptPath/actions/artifacts/$ARTIFACT_ID/zip" > artifact.zip
+          printf '%s  artifact.zip\n' "$EXPECTED_ARTIFACT" | sha256sum -c
+      - name: Verify all inventory entries and expose actual native runtime files
+        run: |
+          python3 - <<'PY'
+          import hashlib,io,json,os,zipfile
+          def sha(data):return hashlib.sha256(data).hexdigest()
+          with zipfile.ZipFile('artifact.zip') as outer:
+              assert len(outer.namelist())==len(set(outer.namelist()))
+              report=json.loads(outer.read('RUNTIME-INVENTORY.json'))
+              payload=outer.read('QryptPath-MSP-pilot-dpapi-win-x64.zip')
+              assert sha(payload)==os.environ['EXPECTED_PAYLOAD']
+              assert len(report['files'])==1018
+              assert report['sqlcipher']=='4.20.0 community'
+              assert report['sqlcipher_provider_version'].startswith('OpenSSL 3.6.0 ')
+              assert report['python_openssl'].startswith('OpenSSL 3.0.16 ')
+              with zipfile.ZipFile(io.BytesIO(payload)) as z:
+                  names=[x.filename.replace('\\','/') for x in z.infolist() if not x.is_dir()]
+                  assert len(names)==len(set(names))
+                  actual={n.removeprefix('QryptPath/'):n for n in names}
+                  expected={f['path']:f for f in report['files']}
+                  assert len(expected)==1018 and set(actual)==set(expected), (set(actual)-set(expected),set(expected)-set(actual))
+                  for p,f in expected.items():
+                      raw=z.read(actual[p])
+                      assert len(raw)==f['bytes'] and sha(raw)==f['sha256'],p
+                  print('VERIFIED_RUNTIME_FILES',len(expected))
+                  print('NATIVE_FILES',json.dumps([p for p in sorted(actual) if p.lower().endswith(('.dll','.pyd','.exe'))]))
+                  print('LICENSE_FILES',json.dumps([p for p in sorted(actual) if any(x in p.lower() for x in ('license','notice','copying'))]))
+                  print('BUILD_DISTRIBUTIONS',json.dumps(report['build_distributions'],sort_keys=True))
+                  print('REVIEW_GATE',json.dumps(dict(exact_archive_verified=True,file_hashes_verified=True,license_review_complete=False,commercial_release_authorized=False)))
+          PY
