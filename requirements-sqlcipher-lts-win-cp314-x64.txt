@@ -1,0 +1,3 @@
+# Experimental admission only; do not install alongside sqlcipher3.
+# PyPI attestation identifies rotki/pysqlcipher3 commit 6dac609a9ee44354078b3b751ae7692541ff8db9.
+rotki-pysqlcipher3==2026.12.1 --hash=sha256:159798fd6bd19267934c40d25e78ca2934c74ae19bbb1856a8455003e8b37345
