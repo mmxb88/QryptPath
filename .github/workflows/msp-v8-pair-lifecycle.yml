@@ -1,0 +1,141 @@
+name: MSP manifest-gated installed pair lifecycle
+on:
+  push:
+    branches: [msp-pilot-v0.1-candidate]
+    paths: ['.github/workflows/msp-v8-pair-lifecycle.yml']
+permissions:
+  contents: read
+jobs:
+  pair:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    env:
+      CLIENT_TARGET: fbbec5dc73883f11d403f8cad9cd5f7dddacbd56
+      SERVER_TARGET: ceb4df085d28572859039fb3003364a175bd8a97
+      ADMISSION_TARGET: 025879920dce6afd18fd2362cf347b017ee4edc1
+      PYTHONUTF8: '1'
+    steps:
+      - name: Fetch exact independent source trees
+        shell: bash
+        run: |
+          set -euo pipefail
+          for role in client server; do
+            mkdir "$role"
+            git -C "$role" init
+            if [ "$role" = client ]; then target="$CLIENT_TARGET"; else target="$SERVER_TARGET"; fi
+            git -C "$role" fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$target"
+            git -C "$role" checkout --detach FETCH_HEAD
+            test "$(git -C "$role" rev-parse HEAD)" = "$target"
+          done
+          mkdir admission
+          git -C admission init
+          git -C admission fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$ADMISSION_TARGET"
+          git -C admission checkout --detach FETCH_HEAD
+          test "$(git -C admission rev-parse HEAD)" = "$ADMISSION_TARGET"
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.15.2'
+          architecture: x64
+      - name: Validate revision fixture and TLS draft before building
+        shell: bash
+        working-directory: client
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib,json,sys
+          sys.path.insert(0,'tests')
+          from msp_frozen_tls_persistence_lab import base_revision_five
+          from qryptpath.msp_tls_draft import append_tls_draft
+          from qryptpath.msp_pilot import assess
+          base=base_revision_five()
+          rows=json.loads(base)['assets']
+          assert len(rows)==2 and rows[1]['id']=='new-app' and rows[1]['evidence']=='cert-'+'a'*64+'-key'
+          obs=dict(schema='qryptpath-msp-tls-observation-1',host='127.0.0.1',port=443,protocol='TLSv1.3',certificate_sha256='b'*64,handshake_completed=True,certificate_hostname_verified=True,pqc_status='unknown',migration_authorized=False,negotiated_key_exchange='X25519MLKEM768',key_exchange_classification='hybrid-pqc-group-observed')
+          p=append_tls_draft(obs,base,'json','alpha',5,(60,180),hashlib.sha256(base).hexdigest(),asset_id='tls-loopback',duration=3,criticality=4,confidentiality=120,dependencies=['ca'],confirmed=True)
+          assert p.assets==3 and p.expected_revision==5 and json.loads(p.raw)['assets'][:-1]==rows
+          r=assess(p.raw,'json',(60,180))
+          row=next(x for x in r['analysis']['assets'] if x['id']=='tls-loopback')
+          assert row['classification']=='unknown-review-required' and r['migration_authorized'] is False
+          print('TLS_FIXTURE_PREFLIGHT_OK base_assets=2 draft_assets=3 revision=5')
+          PY
+      - name: Build and prove fresh V8 client
+        shell: bash
+        working-directory: client
+        run: |
+          set -euo pipefail
+          python -c "import sys,ssl; assert sys.version_info[:3]==(3,15,2); assert ssl.OPENSSL_VERSION_INFO[:2]>=(3,5); print(sys.version,ssl.OPENSSL_VERSION)"
+          python -m pip install --only-binary=:all: pyinstaller==6.22.3 pyinstaller-hooks-contrib==2026.10 altgraph==0.17.5 packaging==26.4 pefile==2024.8.26 pywin32-ctypes==0.2.3 setuptools==84.2.1
+          python -m pip check
+          python -m PyInstaller --noconfirm --clean --onedir --console --noupx --name QryptPath-MSP-Client --paths . --paths tests --exclude-module sqlcipher3 --add-data "collectors/msp_windows_certificates_v2.ps1:collectors" packaging/windows/msp_client_launcher.py
+          test -f dist/QryptPath-MSP-Client/QryptPath-MSP-Client.exe
+          cp LICENSE dist/QryptPath-MSP-Client/
+          python -c "from pathlib import Path; assert not any('sqlcipher' in p.name.lower() for p in Path('dist/QryptPath-MSP-Client').rglob('*') if p.is_file())"
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          cert="$(cygpath -w "$tmp/cert.pem")"
+          key="$(cygpath -w "$tmp/key.pem")"
+          MSYS2_ARG_CONV_EXCL='*' openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=127.0.0.1' -addext 'subjectAltName=IP:127.0.0.1' -keyout "$key" -out "$cert"
+          dist/QryptPath-MSP-Client/QryptPath-MSP-Client.exe --lab-tls-test "$cert" "$key"
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.14.10'
+          architecture: x64
+      - name: Build fresh V7 server and isolate SQLCipher
+        shell: bash
+        working-directory: server
+        run: |
+          set -euo pipefail
+          python -c "import sys; assert sys.version_info[:3]==(3,14,10); print(sys.version)"
+          python -m pip install --only-binary=:all: --require-hashes --no-deps -r requirements-sqlcipher-lts-win-cp314-x64.txt
+          python -m pip install --only-binary=:all: pyinstaller==6.22.3 pyinstaller-hooks-contrib==2026.10 altgraph==0.17.5 packaging==26.4 pefile==2024.8.26 pywin32-ctypes==0.2.3 setuptools==84.2.1
+          python -m pip check
+          python -m PyInstaller --noconfirm --clean --onedir --console --noupx --name QryptPath-MSP-Server --paths . --collect-all sqlcipher3 --copy-metadata rotki-pysqlcipher3 --add-data "examples/synthetic.json:." packaging/windows/msp_server_launcher.py
+          test -f dist/QryptPath-MSP-Server/QryptPath-MSP-Server.exe
+          cp LICENSE dist/QryptPath-MSP-Server/
+          cp -r packaging/windows/notices-lts dist/QryptPath-MSP-Server/runtime-notices
+          cp -r ../client/dist/QryptPath-MSP-Client dist/
+          cp ../admission/tests/windows_scm_pair_lifecycle_lab.ps1 tests/
+          cp ../admission/packaging/windows/v8_pair_admission.py packaging/windows/
+          cp ../admission/packaging/windows/test_v8_pair_admission.py packaging/windows/
+          mkdir tls-lab
+          MSYS2_ARG_CONV_EXCL='*' openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=127.0.0.1' -addext 'subjectAltName=IP:127.0.0.1' -keyout tls-lab/key.pem -out tls-lab/cert.pem
+      - name: Record exact newly built pair before integration
+        shell: bash
+        working-directory: server
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib,json,os
+          from pathlib import Path
+          for role in ('Client','Server'):
+              root=Path('dist')/('QryptPath-MSP-'+role)
+              files=sorted(p for p in root.rglob('*') if p.is_file())
+              print(json.dumps({'scope':'new rebuild, not retained original archive','source':os.environ[role.upper()+'_TARGET'],'role':role,'files':[{'path':p.relative_to(root).as_posix(),'size':p.stat().st_size,'sha256':hashlib.sha256(p.read_bytes()).hexdigest()} for p in files]},sort_keys=True),flush=True)
+          PY
+      - name: Test native admission and seal rebuilt pair
+        shell: bash
+        working-directory: server
+        run: |
+          set -euo pipefail
+          python packaging/windows/test_v8_pair_admission.py
+          python - <<'PY'
+          import hashlib,json,os,sys
+          from pathlib import Path
+          sys.path.insert(0,'packaging/windows')
+          import v8_pair_admission as admission
+          assert admission.ROLES['Client'][0]==os.environ['CLIENT_TARGET']
+          assert admission.ROLES['Server'][0]==os.environ['SERVER_TARGET']
+          raw=json.dumps(admission.manifest(Path('dist')),sort_keys=True,separators=(',',':')).encode()
+          Path('pair-manifest.json').write_bytes(raw)
+          digest=hashlib.sha256(raw).hexdigest()
+          with open(os.environ['GITHUB_ENV'],'a',encoding='utf-8') as f:
+              f.write('PAIR_MANIFEST_SHA256='+digest+'\n')
+          print('PAIR_MANIFEST_SHA256='+digest)
+          PY
+      - name: Execute full installed pair lifecycle and prior SCM criteria
+        shell: pwsh
+        working-directory: server
+        run: |
+          python -c "import sys; assert sys.version_info[:3]==(3,14,10)"
+          if ($LASTEXITCODE -ne 0) { throw 'Server helper interpreter refused' }
+          ./tests/windows_scm_pair_lifecycle_lab.ps1
