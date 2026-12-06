@@ -267,5 +267,6 @@ class AccessBroker:
 
     def save(self,token,tenant,raw,fmt,horizon,expected_revision):
         with self._lock:
-            self._authorize(token,'write',identifier(tenant))
+            # Creating a tenant is an administrative operation even for a preassigned analyst.
+            self._authorize(token,'admin' if expected_revision==0 else 'write',identifier(tenant))
             return self._workspace.save(tenant,raw,fmt,horizon,expected_revision)
