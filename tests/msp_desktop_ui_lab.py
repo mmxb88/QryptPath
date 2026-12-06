@@ -92,4 +92,47 @@ class DesktopTests(unittest.TestCase):
         self.assertTrue(self.app.html_button.instate(['disabled']))
         self.assertIsNone(self.app.session.report)
 
+    def test_tls_export_and_authorization(self):
+        import time
+        r={'schema':'qryptpath-msp-tls-observation-1','host':'example.test','port':443,
+           'observed_at':'2026-12-05T00:00:00+00:00','protocol':'TLSv1.3','cipher_suite':'TLS_AES_256_GCM_SHA384',
+           'certificate_sha256':'a'*64,'trust_profile':'runtime-default-trust','pqc_status':'unknown'}
+        with patch('qryptpath.msp_desktop.observe',return_value=r) as obs:
+            self.app.start_tls('example.test',443)
+            obs.assert_not_called()
+            self.app.start_tls('example.test',443,authorized=True)
+            deadline=time.monotonic()+3
+            while self.app.tls_busy and time.monotonic()<deadline:
+                self.root.update()
+                time.sleep(.02)
+            self.assertFalse(self.app.tls_busy)
+            obs.assert_called_once_with('example.test',443,authorized=True,cafile=None)
+        self.assertIn('inconnu',self.app.summary.cget('text'))
+        p=self.out/'tls.html'
+        self.app.session.export(p,'html','en')
+        self.assertIn('TLS cryptographic observation',p.read_text(encoding='utf-8'))
+        self.assertIn('Unknown',p.read_text(encoding='utf-8'))
+
+    def test_tls_stale_result_not_reused(self):
+        import time
+        import threading
+        ready=threading.Event()
+        def worker(*a,**kw):
+            ready.wait(2)
+            return {'schema':'qryptpath-msp-tls-observation-1'}
+        with patch('qryptpath.msp_desktop.observe',side_effect=worker):
+            try:
+                self.app.start_tls('example.test',443,authorized=True)
+                self.select('synthetic.json')
+                self.app.analyze_button.invoke()
+                ready.set()
+                deadline=time.monotonic()+3
+                while self.app.tls_busy and time.monotonic()<deadline:
+                    self.root.update()
+                    time.sleep(.02)
+                self.assertFalse(self.app.tls_busy)
+                self.assertEqual(len(self.app.tree.get_children()),5)
+                self.assertEqual(self.app.session.report['inventory_size'],5)
+            finally: ready.set()
+
 if __name__=='__main__': unittest.main()
