@@ -45,5 +45,5 @@ jobs:
           set -euo pipefail
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
-          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=127.0.0.1' -addext 'subjectAltName=IP:127.0.0.1' -keyout "$tmp/key.pem" -out "$tmp/cert.pem" >/dev/null 2>&1
+          MSYS2_ARG_CONV_EXCL='*' openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=127.0.0.1' -addext 'subjectAltName=IP:127.0.0.1' -keyout "$tmp/key.pem" -out "$tmp/cert.pem" 
           python -c "import sys; sys.path.insert(0,'tests'); from msp_tls_discovery_lab import loopback_acceptance; loopback_acceptance(sys.argv[1],sys.argv[2])" "$(cygpath -w "$tmp/cert.pem")" "$(cygpath -w "$tmp/key.pem")"
