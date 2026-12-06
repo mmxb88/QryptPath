@@ -13,7 +13,7 @@ from .msp_client_export import export_inventory
 from .msp_client_import import prepare_file,prepare,arguments,PreparedImport
 from .msp_client_accounts import account_directory,new_account
 from .msp_discovery_session import DiscoverySession
-from .msp_tls_discovery import observe as observe_tls, validate_endpoint
+from .msp_tls_discovery import observe as observe_tls, validate_endpoint, migration_action
 from .msp_discovery_draft import append_draft,read_base
 
 class Refused(ValueError):pass
@@ -273,6 +273,7 @@ class Desktop:
     def present_tls(self,r):
         self.tls_result=r
         lines=[f"{r['host']}:{r['port']}",f"Protocole : {r['protocol']}",f"Suite : {r['cipher_suite']}",f"SHA-256 du certificat : {r['certificate_sha256']}",f"UTC : {r['observed_at']}",'Confiance : profil local et nom du serveur vérifiés.',f"Groupe négocié : {r.get('negotiated_key_exchange','not-observed')}",f"Classification du groupe : {r.get('key_exchange_classification','unknown')}",f"Signature de la poignée de main : {r.get('server_handshake_signature','not-observed')}",'Signature du certificat : non observée.','Statut postquantique : inconnu.','Aucune conclusion de conformité, de révocation ou de couverture complète.']
+        lines.extend(['','Prochaine action : '+migration_action(r)])
         self.tls_text.configure(state='normal');self.tls_text.insert('1.0','\n'.join(lines));self.tls_text.configure(state='disabled')
     def clear_discovery(self):
         self.clear_tls()
