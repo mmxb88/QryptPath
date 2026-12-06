@@ -26,7 +26,7 @@ inner prepare/extension, after extension/inner completion/SQLite
 commit, recovery interruption, wrong key or predecessor, modified
 or stale journal, unrelated SQLite state, mismatched journals,
 SQLite ahead of NV, missing and symlink journal. Eighty-four prior
-simulator executions are retained. Results are pending qualification.
+simulator executions are retained. See the qualification result below.
 
 Limits: trusted exclusive writer, private directory, OS, simulator,
 independently managed keys and predecessor evidence. No concurrent
@@ -36,3 +36,14 @@ transactions, TLS operations or genesis. Full simulator rollback,
 malicious host, physical power loss, key theft and privileged
 administration remain unqualified. A journal publication interrupted
 with multiple hard links can deny recovery. No production admission.
+
+## Qualification result
+
+Exact tested candidate 4d3ef9531c58c7cb75e3aa7a11b7ca4aac60471a.
+[Campaign](https://github.com/mmxb88/QryptPath/actions/runs/47587086026),
+job 145884542072: success. 84 retained and 16 new simulator test
+executions passed, no failures or skips. New suite: 1.470 seconds.
+Actual SQLite transactions and native simulated NV operations;
+injected interruptions and simulator restart, not physical power loss.
+Recovery tests forbid NV extension and verify unchanged NV digests.
+No server admission or real CRL file reconciliation in this profile.
