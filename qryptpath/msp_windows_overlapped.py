@@ -8,8 +8,9 @@ import math
 import struct
 import time
 from ctypes import wintypes as W
-from .msp_windows_pipe import Native,Endpoint,bind,REJECT_REMOTE,INVALID,CLIENT_ACCESS,pipe_path
+from .msp_windows_pipe import Native,Endpoint,bind,REJECT_REMOTE,INVALID,CLIENT_ACCESS,pipe_path,sid
 from .msp_windows_rpc_transport import LIMIT,check_frame
+from .msp_windows_rpc import encode_frame,decode_frame
 
 OVERLAPPED_FLAG=0x40000000
 PENDING=997
@@ -113,8 +114,8 @@ class OverlappedEndpoint(Endpoint):
 
     def exchange_once(self,dispatcher,*,timeout=15,stop=None):
         if not 0<timeout<=15:raise ValueError('timeout')
-        self.accept(timeout,stop)
         try:
+            self.accept(timeout,stop)
             raw=self.io.receive(self.handle,time.monotonic()+timeout,stop)
             if stop is not None and stop.is_set():raise Stopped('stop requested')
             response=dispatcher.exchange(raw)
@@ -132,3 +133,31 @@ def open_lab_client(api,name):
     h=api.open(pipe_path(name),CLIENT_ACCESS,0,None,3,0x00110000|OVERLAPPED_FLAG,None)
     if h in (None,INVALID):raise ctypes.WinError(ctypes.get_last_error())
     return h
+
+
+def request(name,expected_owner,operation,**args):
+    """Lab-only client; native I/O cancellation and owner/DACL readback."""
+    raw=encode_frame({'operation':operation,'args':args})
+    check_frame(raw)
+    api=Native()
+    client=sid(api.current_sid());owner=sid(expected_owner)
+    if client==owner:raise ValueError('distinct identities required')
+    deadline=time.monotonic()+15
+    while time.monotonic()<deadline:
+        try:h=open_lab_client(api,name);break
+        except OSError as exc:
+            if exc.winerror!=231:raise
+            time.sleep(.02)
+    else:raise TimeoutError('pipe busy')
+    try:
+        actual,protected,entries=api.inspect(h);masks=dict(entries)
+        if actual!=owner or not protected or len(masks)!=2 or masks.get(owner) not in (0x10000000,0x1f01ff) or masks.get(client)!=CLIENT_ACCESS:
+            raise PermissionError('server identity or DACL mismatch')
+        io=IO(api)
+        io.call(h,'write',time.monotonic()+15,data=raw)
+        response=decode_frame(io.receive(h,time.monotonic()+15))
+        if type(response) is not dict or not ((set(response)=={'ok','result'} and response['ok'] is True) or (set(response)=={'ok','error'} and response['ok'] is False)):
+            raise ValueError('invalid response')
+        io.call(h,'write',time.monotonic()+15,data=b'\x06')
+        return response
+    finally:api.close(h)
