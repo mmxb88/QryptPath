@@ -2,6 +2,7 @@
 import csv
 import json
 import sqlite3
+import time
 from pathlib import Path
 from .msp_workspace import Workspace
 from .msp_encrypted_workspace import EncryptedWorkspace, load_key, generate_key, driver
@@ -15,8 +16,18 @@ ERRORS=(ValueError,TypeError,OSError,RecursionError,csv.Error,sqlite3.Error)
 class Controller:
     def __init__(self):
         self.workspace=None
-    def open(self,path,create=False,*,key_file=None):
+        self.read_only=False
+        self.generation=0
+
+    def lock(self):
         self.workspace=None
+        self.read_only=False
+        self.generation+=1
+
+    def open(self,path,create=False,*,key_file=None,read_only=False):
+        self.lock()
+        if type(read_only) is not bool or (create and read_only):
+            raise ValueError('invalid session mode')
         if key_file is not None:
             key=load_key(key_file)
             candidate=EncryptedWorkspace.create(path,key) if create else EncryptedWorkspace(path,key)
@@ -24,10 +35,16 @@ class Controller:
             candidate=Workspace.create(path) if create else Workspace(path)
         clients=candidate.clients()
         self.workspace=candidate
+        self.read_only=read_only
         return clients
 
+    def require_write(self):
+        w=self.require()
+        if self.read_only: raise ValueError('consultation mode')
+        return w
+
     def copy(self,destination,key_file):
-        return copy_workspace(self.require(),destination,load_key(key_file))
+        return copy_workspace(self.require_write(),destination,load_key(key_file))
 
     @property
     def encrypted(self):
@@ -36,12 +53,13 @@ class Controller:
         if self.workspace is None: raise ValueError('open workspace first')
         return self.workspace
     def save(self,path,tenant,horizon,expected):
+        w=self.require_write()
         identifier(tenant)
         p=Path(path)
         fmt=p.suffix.lower().lstrip('.')
         if fmt not in ('csv','json'): raise ValueError('CSV or JSON required')
         with p.open('rb') as f: raw=f.read(MAX_BYTES+1)
-        return self.require().save(tenant,raw,fmt,horizon,expected)
+        return w.save(tenant,raw,fmt,horizon,expected)
 
 
 def open_window(parent):
@@ -52,6 +70,9 @@ def open_window(parent):
     class View:
         def __init__(self):
             self.controller=Controller()
+            self.last_activity=time.monotonic()
+            self.idle_seconds=300
+            self.timer=None
             self.window=tk.Toplevel(parent)
             self.window.title('QryptPath | MSP Control Center')
             self.window.geometry('1060x680')
@@ -67,6 +88,9 @@ def open_window(parent):
             ttk.Button(toolbar,text='Ouvrir chiffré',command=lambda:self.choose_encrypted(False)).pack(side='left')
             ttk.Button(toolbar,text='Nouvelle clé',command=self.new_key).pack(side='left',padx=6)
             ttk.Button(toolbar,text='Intégrité',command=self.integrity).pack(side='left')
+            ttk.Button(toolbar,text='Verrouiller',command=self.lock).pack(side='left',padx=6)
+            self.consultation=tk.BooleanVar(value=False)
+            ttk.Checkbutton(toolbar,text='Consultation à l’ouverture',variable=self.consultation).pack(side='left')
             protection=ttk.Frame(page)
             protection.pack(fill='x',pady=(6,0))
             ttk.Button(protection,text='Sauvegarder vers une nouvelle base',command=lambda:self.copy_dialog(False)).pack(side='left')
@@ -107,6 +131,30 @@ def open_window(parent):
             self.output.pack(fill='both',expand=True)
             ttk.Label(page,text='© 2026 Maher Daoud-Brikci · MIT · Aucun résultat ne constitue une preuve de remédiation.').pack(anchor='w',pady=8)
 
+            self.window.bind('<KeyPress>',self.touch,add='+')
+            self.window.bind('<ButtonPress>',self.touch,add='+')
+            self.window.protocol('WM_DELETE_WINDOW',self.close)
+            self.timer=self.window.after(1000,self.tick)
+
+        def touch(self,event=None):
+            self.last_activity=time.monotonic()
+
+        def tick(self):
+            if self.controller.workspace is not None and time.monotonic()-self.last_activity>=self.idle_seconds:
+                self.lock()
+            self.timer=self.window.after(1000,self.tick)
+
+        def lock(self):
+            self.controller.lock()
+            self.clear()
+            self.status.set('Session verrouillée. Rouvrir explicitement la base et sa clé le cas échéant.')
+
+        def close(self):
+            self.controller.lock()
+            if self.timer is not None:
+                self.window.after_cancel(self.timer)
+            self.window.destroy()
+
         def show(self,value):
             self.output.configure(state='normal')
             self.output.delete('1.0','end')
@@ -125,9 +173,10 @@ def open_window(parent):
             if not path:return
             self.clear()
             try:
-                self.controller.open(path,create)
+                self.controller.open(path,create,read_only=(not create and self.consultation.get()))
+                self.touch()
                 self.refresh()
-                self.status.set('Espace ouvert · stockage local en clair.')
+                self.status.set('Espace ouvert · stockage local en clair.'+(' · Consultation' if self.controller.read_only else ''))
             except ERRORS as exc:self.error(exc)
 
         def new_key(self):
@@ -149,16 +198,18 @@ def open_window(parent):
             key=filedialog.askopenfilename(parent=self.window,filetypes=[('Clé binaire','*.key'),('Tous','*')])
             if not key:return
             self.clear()
-            self.controller.workspace=None
+            self.controller.lock()
             try:
-                self.controller.open(path,create,key_file=key)
+                self.controller.open(path,create,key_file=key,read_only=(not create and self.consultation.get()))
+                self.touch()
                 self.refresh()
-                self.status.set('Espace SQLCipher ouvert · exports et sources restent en clair.')
+                self.status.set('Espace SQLCipher ouvert · exports et sources restent en clair.'+(' · Consultation' if self.controller.read_only else ''))
             except ERRORS as exc:self.error(exc)
 
         def copy_dialog(self,restore):
             try:
-                self.controller.require()
+                self.controller.require_write()
+                generation=self.controller.generation
                 if not self.controller.encrypted:raise ValueError('encrypted source required')
             except ERRORS as exc:self.error(exc);return
             operation='Restauration' if restore else 'Sauvegarde'
@@ -171,6 +222,7 @@ def open_window(parent):
             self.status.set(operation+' en cours…')
             self.window.update_idletasks()
             try:
+                if generation!=self.controller.generation:raise ValueError('session changed')
                 result=self.controller.copy(path,key)
                 self.show(json.dumps(result,indent=2,ensure_ascii=False))
                 self.status.set(f"{operation} vérifiée : {result['snapshots']} révisions. Source inchangée.")
@@ -211,7 +263,8 @@ def open_window(parent):
 
         def save_inventory(self):
             try:
-                self.controller.require()
+                self.controller.require_write()
+                generation=self.controller.generation
                 tenant=identifier(self.tenant.get())
                 expected=int(self.expected.get())
                 horizon=[int(self.lo.get()),int(self.hi.get())]
@@ -221,6 +274,7 @@ def open_window(parent):
             profile='dans la base chiffrée' if self.controller.encrypted else 'en clair'
             if not messagebox.askyesno('Enregistrer',f'Enregistrer cet inventaire {profile} pour {tenant}, après la révision {expected} ?',parent=self.window):return
             try:
+                if generation!=self.controller.generation:raise ValueError('session changed')
                 revision=self.controller.save(path,tenant,horizon,expected)
                 self.refresh(tenant)
                 self.status.set(f'Révision {revision} enregistrée.')
@@ -241,6 +295,8 @@ def open_window(parent):
 
         def export(self):
             try:
+                self.controller.require_write()
+                generation=self.controller.generation
                 tenant=self.selected_tenant()
                 items=self.history.selection()
                 if not items:raise ValueError('select revision')
@@ -249,6 +305,8 @@ def open_window(parent):
                 body=render_html(report,'fr')
                 path=filedialog.asksaveasfilename(parent=self.window,defaultextension='.html',filetypes=[('HTML','*.html')])
                 if not path:return
+                if generation!=self.controller.generation:raise ValueError('session changed')
+                self.controller.require_write()
                 with Path(path).open('x',encoding='utf-8',newline='\n') as f:f.write(body+'\n')
                 self.status.set('Rapport enregistré localement.')
             except ERRORS as exc:self.error(exc)
