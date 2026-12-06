@@ -26,7 +26,7 @@ class Lab(unittest.TestCase):
         self.addCleanup(f.doCleanups)
         f.setUp()
         self.f=f
-        self.scope=_scope('portfolio',f.identity,f.client)
+        self.scope=_scope('portfolio',f.anchor.identity,f.anchor.client)
         with f.anchor._transaction() as db:
             digest=_digest(self.scope,f.anchor._read(db))
         self.genesis=Checkpoint(self.scope,0,digest)
