@@ -10,7 +10,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 6
     env:
-      TARGET: 1924c57505860b297aa91723e19390a73c3b5b7e
+      TARGET: 34dca844c59096147b7333f5a891916a95e5bc2f
     steps:
       - name: Fetch exact compensation source
         shell: bash
