@@ -12,8 +12,10 @@ NAME='QryptPath-MSP-'+'a'*32
 class PipePolicyTests(unittest.TestCase):
     def test_narrow_mask(self):
         self.assertEqual(CLIENT_ACCESS&4,0)
+        self.assertEqual(CLIENT_ACCESS&0x000c0000,0)
+        self.assertEqual(CLIENT_ACCESS&0x80,0x80)
         self.assertEqual(CLIENT_ACCESS&0x40000000,0)
-        self.assertEqual(descriptor(OWNER,CLIENT),f'O:{OWNER}D:P(A;;GA;;;{OWNER})(A;;0x00120003;;;{CLIENT})')
+        self.assertEqual(descriptor(OWNER,CLIENT),f'O:{OWNER}D:P(A;;GA;;;{OWNER})(A;;0x00120083;;;{CLIENT})')
     def test_reject_broad_or_injected_identity(self):
         for s in ('S-1-1-0','S-1-5-32-545',OWNER,'S-1-5-21-1-2-3-0500',CLIENT+')(A;;GA;;;WD','S-1-5-21-1-2-3-4294967296'):
             with self.assertRaises(ValueError):descriptor(OWNER,s)
