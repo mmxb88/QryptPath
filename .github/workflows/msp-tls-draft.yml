@@ -10,7 +10,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 6
     env:
-      TARGET: a40a5a4f5f0fb0676e22bcf6b9064065080cda76
+      TARGET: 0d2fdbe5623488a1bedf1353e5415ec290bd0186
       PYTHONUTF8: '1'
     steps:
       - name: Fetch exact source
@@ -35,7 +35,7 @@ jobs:
           python - <<'PY'
           import sys,unittest
           sys.path.insert(0,'tests')
-          s=unittest.defaultTestLoader.loadTestsFromNames(['msp_tls_draft_lab','msp_tls_advice_lab','msp_tls_gui_lab','msp_tls_discovery_lab.TLSEndpointTests','msp_discovery_draft_lab.DraftTests','msp_discovery_draft_lab.DraftGuiTests.test_discovery_draft_and_confirmed_save','msp_discovery_gui_lab','msp_certificate_review_lab','msp_tenant_onboarding_lab.TenantOnboardingTests.test_new_tenant_and_permissions','msp_tenant_onboarding_lab.TenantOnboardingTests.test_cancel_has_no_mutation','msp_tenant_onboarding_lab.TenantOnboardingTests.test_nonadmin_preassigned_scope_cannot_create','msp_tenant_onboarding_lab.TenantOnboardingTests.test_duplicate_and_wrong_scope_refused','msp_tenant_onboarding_lab.TenantOnboardingTests.test_lost_creation_reply_no_retry','msp_account_gui_lab','msp_windows_client_desktop_lab','msp_dashboard_lab','msp_revision_tracking_lab','msp_client_export_lab','msp_client_import_lab'])
+          s=unittest.defaultTestLoader.loadTestsFromNames(['msp_tls_draft_gui_lab.TLSDraftGuiTests.test_tls_preview_then_save','msp_tls_draft_gui_lab.TLSDraftGuiTests.test_tenant_change_clears_tls_and_draft','msp_tls_draft_gui_lab.TLSDraftGuiTests.test_wrong_base_refused','msp_tls_draft_lab','msp_tls_advice_lab','msp_tls_gui_lab','msp_tls_discovery_lab.TLSEndpointTests','msp_discovery_draft_lab.DraftTests','msp_discovery_draft_lab.DraftGuiTests.test_discovery_draft_and_confirmed_save','msp_discovery_gui_lab','msp_certificate_review_lab','msp_tenant_onboarding_lab.TenantOnboardingTests.test_new_tenant_and_permissions','msp_tenant_onboarding_lab.TenantOnboardingTests.test_cancel_has_no_mutation','msp_tenant_onboarding_lab.TenantOnboardingTests.test_nonadmin_preassigned_scope_cannot_create','msp_tenant_onboarding_lab.TenantOnboardingTests.test_duplicate_and_wrong_scope_refused','msp_tenant_onboarding_lab.TenantOnboardingTests.test_lost_creation_reply_no_retry','msp_account_gui_lab','msp_windows_client_desktop_lab','msp_dashboard_lab','msp_revision_tracking_lab','msp_client_export_lab','msp_client_import_lab'])
           r=unittest.TextTestRunner(verbosity=2).run(s)
-          assert r.wasSuccessful() and r.testsRun==78 and not r.skipped
+          assert r.wasSuccessful() and r.testsRun==81 and not r.skipped
           PY
