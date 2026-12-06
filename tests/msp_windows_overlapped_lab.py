@@ -1,12 +1,13 @@
 """Native overlapped I/O tests under a disposable standard account; synthetic only."""
 import secrets
+from concurrent.futures import ThreadPoolExecutor
 import struct
 import sys
 import threading
 import time
 import unittest
 from qryptpath.msp_windows_pipe import Native
-from qryptpath.msp_windows_overlapped import IO,OverlappedEndpoint,Stopped,open_lab_client
+from qryptpath.msp_windows_overlapped import IO,OverlappedEndpoint,Stopped,open_lab_client,LIMIT,CHUNK,check_frame
 from qryptpath.msp_windows_rpc import encode_frame,decode_frame
 
 @unittest.skipUnless(sys.platform=='win32','Windows required')
@@ -63,9 +64,40 @@ class OverlappedTests(unittest.TestCase):
 
     def test_oversize_rejected(self):
         h,io=self.open()
-        io.call(h,'write',time.monotonic()+2,data=struct.pack('!I',16385))
+        io.call(h,'write',time.monotonic()+2,data=struct.pack('!I',LIMIT+1))
         with self.assertRaisesRegex(ValueError,'frame limit'):
             self.server.io.receive(self.server.handle,time.monotonic()+2)
+
+    def test_maximum_frame_both_directions(self):
+        h,io=self.open()
+        raw=struct.pack('!I',LIMIT)+b'x'*LIMIT
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            sending=pool.submit(io.send,h,raw,time.monotonic()+5)
+            self.assertEqual(self.server.io.receive(self.server.handle,time.monotonic()+5),raw)
+            sending.result(timeout=6)
+            sending=pool.submit(self.server.io.send,self.server.handle,raw,time.monotonic()+5)
+            self.assertEqual(io.receive(h,time.monotonic()+5),raw)
+            sending.result(timeout=6)
+        print('OVERLAPPED_MAX_FRAME_BIDIRECTIONAL bytes=1048576',flush=True)
+
+    def test_blocked_write_deadline(self):
+        h,io=self.open()
+        raw=struct.pack('!I',LIMIT)+b'x'*LIMIT
+        start=time.monotonic()
+        # No consumer drains the server handle. Do not reuse a partial stream.
+        with self.assertRaises(TimeoutError):io.send(h,raw,start+.3)
+        self.assertLess(time.monotonic()-start,4)
+        print('OVERLAPPED_BLOCKED_WRITE_CANCELLED',flush=True)
+
+    def test_frame_validation(self):
+        check_frame(struct.pack('!I',LIMIT)+b'x'*LIMIT)
+        for raw in (b'',struct.pack('!I',0),struct.pack('!I',2)+b'x',struct.pack('!I',LIMIT+1)+b'x'*(LIMIT+1)):
+            with self.assertRaises(ValueError):check_frame(raw)
+
+    def test_incomplete_large_frame_deadline(self):
+        h,io=self.open()
+        io.call(h,'write',time.monotonic()+2,data=struct.pack('!I',LIMIT)+b'x'*100)
+        with self.assertRaises(TimeoutError):self.server.io.receive(self.server.handle,time.monotonic()+.15)
 
     def test_peer_closed(self):
         h=open_lab_client(self.api,self.name)
