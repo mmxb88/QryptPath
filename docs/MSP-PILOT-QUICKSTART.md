@@ -54,3 +54,15 @@ No discovery, credential storage, tenant server, production security boundary, c
 Reports are plaintext local files; the operator must protect and delete them appropriately. An I/O failure can leave an incomplete newly created report; delete only after verifying the path and rerun with a new output path.
 
 Pilot acceptance: install/run from a clean environment, import a synthetic CSV or JSON inventory, generate bilingual offline HTML and JSON, reject invalid inputs and preserve existing files. Record reproducible test results and collect feedback from a consenting MSP evaluator before wider deployment.
+
+## Windows certificate discovery (read-only)
+
+On an authorized Windows computer, in PowerShell from the source directory:
+
+```powershell
+if (Test-Path -LiteralPath .\cert-inventory.json) { throw 'Choose a new output path' }
+.\collectors\msp_windows_inventory.ps1 -Location CurrentUser -Store Root | Out-File -LiteralPath .\cert-inventory.json -Encoding utf8 -NoClobber
+python -m qryptpath.msp_cert_inventory cert-inventory.json --output cert-report.html
+```
+
+Select only an explicitly authorized existing store: CurrentUser or LocalMachine, My/CA/Root. Do not elevate privileges just to collect; respect existing permissions and execution policy. The collector opens read-only and exports aggregate OID pairs and counts only, without subjects, thumbprints, certificate bytes, private keys or endpoint scanning. The Python report distinguishes public-key and certificate-signature fields and never infers TLS usage, chain validation or migration readiness. Aggregates cannot establish individual asset ownership, duration, confidentiality or criticality; enter these separately in the migration inventory. No automatic merging, network discovery or GUI collection in this increment. Protect aggregate metadata and reports as local plaintext.
