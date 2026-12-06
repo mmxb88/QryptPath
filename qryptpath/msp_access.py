@@ -162,6 +162,9 @@ class AccessBroker:
         raw=password_bytes(password)
         identifier(username)
         with self._lock:
+            if not hmac.compare_digest(read_binding(self._workspace),self._registry.workspace_id()):
+                self._sessions.clear()
+                raise PermissionError('workspace registry mismatch')
             self._admit_login(username)
             account=self._registry.account(username)
             salt=account[4] if account else b'\0'*32
