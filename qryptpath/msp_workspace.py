@@ -10,6 +10,12 @@ from .msp_pilot import assess, CLASS_ORDER, MAX_BYTES
 
 SCHEMA=1
 MAX_REVISIONS=1000
+SNAPSHOT_SCHEMA='''CREATE TABLE snapshots(
+                tenant TEXT NOT NULL, revision INTEGER NOT NULL,
+                created TEXT NOT NULL, source_hash TEXT NOT NULL,
+                format TEXT NOT NULL, raw BLOB NOT NULL,
+                lo INTEGER NOT NULL, hi INTEGER NOT NULL,
+                PRIMARY KEY(tenant,revision))'''
 
 
 class Workspace:
@@ -30,12 +36,7 @@ class Workspace:
         fd=os.open(path,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
         os.close(fd)
         with closing(sqlite3.connect(path)) as db, db:
-            db.execute('''CREATE TABLE snapshots(
-                tenant TEXT NOT NULL, revision INTEGER NOT NULL,
-                created TEXT NOT NULL, source_hash TEXT NOT NULL,
-                format TEXT NOT NULL, raw BLOB NOT NULL,
-                lo INTEGER NOT NULL, hi INTEGER NOT NULL,
-                PRIMARY KEY(tenant,revision))''')
+            db.execute(SNAPSHOT_SCHEMA)
             db.execute('PRAGMA user_version=1')
         return cls(path)
 
