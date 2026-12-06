@@ -272,7 +272,7 @@ class Desktop:
         self.start('tls',lambda:observe_tls(host,port,authorized=True))
     def present_tls(self,r):
         self.tls_result=r
-        lines=[f"{r['host']}:{r['port']}",f"Protocole : {r['protocol']}",f"Suite : {r['cipher_suite']}",f"SHA-256 du certificat : {r['certificate_sha256']}",f"UTC : {r['observed_at']}",'Confiance : profil local et nom du serveur vérifiés.','Groupe négocié et signature du certificat : non observés.','Statut postquantique : inconnu.','Aucune conclusion de conformité, de révocation ou de couverture complète.']
+        lines=[f"{r['host']}:{r['port']}",f"Protocole : {r['protocol']}",f"Suite : {r['cipher_suite']}",f"SHA-256 du certificat : {r['certificate_sha256']}",f"UTC : {r['observed_at']}",'Confiance : profil local et nom du serveur vérifiés.',f"Groupe négocié : {r.get('negotiated_key_exchange','not-observed')}",f"Classification du groupe : {r.get('key_exchange_classification','unknown')}",f"Signature de la poignée de main : {r.get('server_handshake_signature','not-observed')}",'Signature du certificat : non observée.','Statut postquantique : inconnu.','Aucune conclusion de conformité, de révocation ou de couverture complète.']
         self.tls_text.configure(state='normal');self.tls_text.insert('1.0','\n'.join(lines));self.tls_text.configure(state='disabled')
     def clear_discovery(self):
         self.clear_tls()
