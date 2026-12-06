@@ -23,9 +23,9 @@ Create a fresh QryptPath-Lab-<16 lowercase hex> service name and QryptPath-MSP-<
 
 Run the complete client package under the designated standard client account, with --synthetic-only --pipe <pipe name> --owner-sid <service SID>. Enter the analyst credentials in the GUI. It should show only the synthetic alpha inventory. Logout before closing. The client is read-only and intentionally has no SQLCipher engine or direct key access.
 
-## New client functionality (candidate; see exact package manifest)
+## New client functionality (V3; see exact package manifest)
 
-The dashboard presents the inventory supplied by the server, not a verified discovery or compliance result. Revision tracking compares two retained inventories for the selected tenant only, using the same scenario horizon. Removed assets and changed algorithms are not proof of remediation. The inventory index is captured at login; reconnect to refresh it. The experimental native pipe admits frames up to 16 KiB, so representative larger inventories and long histories are not yet qualified.
+The V3 client/server pair passed the hosted native qualification in run 47614446764. The dashboard presents the inventory supplied by the server, not a verified discovery or compliance result. Revision tracking compares two retained inventories for the selected tenant only, using the same scenario horizon. Removed assets and changed algorithms are not proof of remediation. The inventory index is captured at login; reconnect to refresh it. The experimental native pipe admits frames up to 16 KiB, so representative larger inventories and long histories are not yet qualified.
 
 The Export HTML action requests a fresh authorized inventory read, requires explicit consent, and exclusively creates a new local HTML file. It never overwrites a file. The exported report is plaintext, not a SQLCipher backup. Choose an authorized private local directory; do not share outside the lab. French is the graphical default; the report renderer also supports English through its API. The file includes the inventory revision, source SHA-256 and scenario limitations. File access and retention after export are the operator's responsibility.
 
