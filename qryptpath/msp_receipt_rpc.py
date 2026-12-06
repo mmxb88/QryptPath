@@ -3,10 +3,19 @@ import binascii
 import secrets
 from .msp_access import AccessBroker,read_binding
 from .msp_save_receipts import ReceiptWorkspace
-from .msp_rpc_operations import dispatch,OPERATIONS
+from .msp_workspace import MAX_REVISIONS
+from .msp_pilot import assess
+from .core import identifier,integer
+from .msp_rpc_operations import OPERATIONS
 from .msp_windows_rpc import AuditedDispatcher,decode_frame,encode_frame,failure
 import hmac
 import base64
+
+class ReceiptDenied(PermissionError):
+    pass
+
+class ReceiptInvalid(ValueError):
+    pass
 
 class ReceiptBroker(AccessBroker):
     def __init__(self,workspace,registry,**kwargs):
@@ -20,9 +29,24 @@ class ReceiptBroker(AccessBroker):
         raise PermissionError('receipt context required')
 
     def save_receipted(self,token,tenant,raw,fmt,horizon,expected_revision,*,correlation,binding):
-        from .core import identifier
         with self._lock:
-            self._authorize(token,'admin' if expected_revision==0 else 'write',identifier(tenant))
+            try:
+                identifier(tenant)
+                integer(expected_revision,0,MAX_REVISIONS-1)
+            except (ValueError,TypeError) as exc:
+                raise ReceiptInvalid('invalid save context') from exc
+            try:
+                self._authorize(token,'admin' if expected_revision==0 else 'write',tenant)
+            except PermissionError as exc:
+                raise ReceiptDenied('authorization refused') from exc
+            try:
+                report=assess(raw,fmt,horizon,tenant if fmt=='csv' else None)
+                if report['analysis']['tenant']!=tenant:raise ValueError('tenant mismatch')
+            except (ValueError,TypeError,KeyError,OverflowError,RecursionError) as exc:
+                raise ReceiptInvalid('invalid inventory') from exc
+            # This broker serializes all application mutations; the database still checks the revision.
+            if max((r['revision'] for r in self._workspace.history(tenant)),default=0)!=expected_revision:
+                raise ReceiptInvalid('revision conflict')
             return self._workspace.save_with_receipt(tenant,raw,fmt,horizon,expected_revision,
                                                       correlation=correlation,binding=binding)
 
@@ -91,9 +115,12 @@ class ReceiptDispatcher(AuditedDispatcher):
                 try:
                     result=self.broker.save_receipted(a['token'],a['tenant'],data,a['fmt'],a['horizon'],a['expected_revision'],
                                                         correlation=corr,binding=binding)
-                except PermissionError:
+                except ReceiptDenied:
                     self.audit.append(corr,'save-receipt-v1','permission-refused',expected_head=head)
                     return failure('permission-refused')
+                except ReceiptInvalid:
+                    self.audit.append(corr,'save-receipt-v1','invalid-request',expected_head=head)
+                    return failure('invalid-request')
                 proof=self.broker.committed_receipt(corr,binding)
                 if proof is None or proof['revision']!=result:
                     raise ValueError('commit proof missing')
