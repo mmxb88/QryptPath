@@ -26,7 +26,10 @@ class Client:
         if type(token) is not str or len(token)!=43 or not token.isascii():raise Refused('invalid session')
         self.token=token
         try:return self.refresh()
-        except BaseException:self.logout();raise
+        except BaseException:
+            try:self.logout()
+            except Exception:pass
+            raise
     def refresh(self):
         if self.token is None:raise Refused('not connected')
         rows=self.call('clients',token=self.token)
@@ -51,7 +54,7 @@ class Client:
 
 class Desktop:
     def __init__(self,root,client):
-        self.root=root;self.client=client;self.pending=False;self.closed=False
+        self.root=root;self.client=client;self.pending=False;self.closed=False;self.closing=False
         self.results=queue.Queue()
         root.title('QryptPath MSP — client expérimental')
         root.geometry('760x570')
@@ -110,8 +113,12 @@ class Desktop:
             if ok and kind=='read':self.display(json.dumps(value,ensure_ascii=False,indent=2))
             self.status.configure(text=('Déconnecté' if kind=='logout' else 'Opération terminée') if ok else 'Opération refusée ou interrompue')
             self.sync()
+        if self.closing and not self.pending:
+            self.close()
+            if self.closed:return
         self.root.after(50,self.poll)
     def close(self):
+        self.closing=True
         # Never race logout with an in-flight call. Expiring server token is the fallback.
         if self.pending:
             self.status.configure(text='Opération en cours — fermeture après achèvement')
