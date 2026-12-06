@@ -83,6 +83,7 @@ def run(role,name,service,client,outsider,private,gate):
                 time.sleep(.05)
             endpoint.accept(15)
             assert endpoint.receive_probe(10)==PAYLOAD
+            endpoint.acknowledge_probe()
             print('CROSS_SID_SERVICE_OK private_read=true exact_payload=true',flush=True)
     elif role=='outsider':
         deny_file(private)
