@@ -1,0 +1,72 @@
+name: MSP V8 frozen Windows TLS client candidate
+on:
+  push:
+    branches: [msp-pilot-v0.1-candidate]
+    paths: ['.github/workflows/msp-v8-frozen-tls.yml']
+permissions:
+  contents: read
+jobs:
+  client:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    env:
+      TARGET: 3bb423ea5712e9b775a6308719d8d628cbbf8d29
+      PYTHONUTF8: '1'
+    steps:
+      - name: Fetch exact candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$TARGET"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$TARGET"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.15.2'
+          architecture: x64
+      - name: Verify TLS runtime and pinned packaging toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -c "import ssl,sys; print(sys.version,ssl.OPENSSL_VERSION); assert ssl.OPENSSL_VERSION_INFO[:2]>=(3,5); assert callable(getattr(ssl.SSLSocket,'group',None)); assert callable(getattr(ssl.SSLSocket,'server_sigalg',None))"
+          python -m pip install --only-binary=:all: pyinstaller==6.22.3 pyinstaller-hooks-contrib==2026.10 altgraph==0.17.5 packaging==26.4 pefile==2024.8.26 pywin32-ctypes==0.2.3 setuptools==84.2.1
+          python -m pip check
+      - name: Build portable V8 experimental client
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m PyInstaller --noconfirm --clean --onedir --console --noupx --name QryptPath-MSP-Client --paths . --paths tests --exclude-module sqlcipher3 --add-data "collectors/msp_windows_certificates_v2.ps1:collectors" packaging/windows/msp_client_launcher.py
+          test -f dist/QryptPath-MSP-Client/QryptPath-MSP-Client.exe
+          dist/QryptPath-MSP-Client/QryptPath-MSP-Client.exe --help
+      - name: Prove frozen classical and hybrid TLS negotiation
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          cert="$(cygpath -w "$tmp/cert.pem")"
+          key="$(cygpath -w "$tmp/key.pem")"
+          MSYS2_ARG_CONV_EXCL='*' openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=127.0.0.1' -addext 'subjectAltName=IP:127.0.0.1' -keyout "$key" -out "$cert"
+          dist/QryptPath-MSP-Client/QryptPath-MSP-Client.exe --lab-tls-test "$cert" "$key"
+      - name: Record exact package manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib,json,os
+          from pathlib import Path
+          root=Path('dist/QryptPath-MSP-Client')
+          files=sorted(p for p in root.rglob('*') if p.is_file())
+          assert files and not any('sqlcipher' in p.name.lower() for p in files)
+          result={'source_commit':os.environ['TARGET'],'scope':'experimental frozen TLS client; integrated SCM qualification pending','files':[{'path':p.relative_to(root).as_posix(),'sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'size':p.stat().st_size} for p in files]}
+          (root/'MANIFEST.json').write_text(json.dumps(result,indent=2),encoding='utf-8')
+          print('FROZEN_MANIFEST files='+str(len(files)))
+          PY
+      - name: Retain TLS-qualified experimental client
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: QryptPath-MSP-client-v8-win-x64-TLS-experimental
+          path: dist/QryptPath-MSP-Client/
+          if-no-files-found: error
+          retention-days: 7
