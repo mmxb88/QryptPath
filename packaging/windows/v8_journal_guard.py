@@ -49,12 +49,16 @@ def exclusive(root):
         os.close(fd)  # OS releases lock, including after process termination
 
 
-def session(root, identity, adapter, action, *, authorized=False, steps=journal.STEPS):
+def session(root, identity, adapter, action, *, authorized=False, steps=journal.STEPS, key_format='raw-lab'):
     if authorized is not True: raise PermissionError('synthetic authorization required')
     if action not in ('install', 'recover') or not isinstance(identity, str) or not journal.HEX.fullmatch(identity):
         raise ValueError('invalid session context')
     if steps not in (journal.STEPS, ('register',)):
         raise ValueError('unsupported transaction scope')
+    if key_format not in ('raw-lab', 'dpapi-user-v1'):
+        raise ValueError('unsupported key format')
+    if key_format == 'dpapi-user-v1' and os.name != 'nt':
+        raise OSError('Windows DPAPI required')
     root = Path(root).absolute()
     for parent in (root, *root.parents):
         s = parent.lstat()
@@ -63,16 +67,23 @@ def session(root, identity, adapter, action, *, authorized=False, steps=journal.
     with exclusive(root):
         keypath, logpath = root / 'journal.key', root / 'intent.json'
         context = [str(root), identity] if steps == journal.STEPS else [str(root), identity, list(steps)]
+        if key_format == 'dpapi-user-v1':
+            from v8_dpapi_key import seal, unseal, MAX_BLOB, PREFIX
+            context = [*context, key_format]
         bound = hashlib.sha256(journal.canonical(context)).hexdigest()
+        entropy = bytes.fromhex(bound)
         if action == 'install':
             if logpath.exists() or logpath.is_symlink(): raise ValueError('existing journal refused')
+            key = secrets.token_bytes(32)
+            stored = seal(key, entropy) if key_format == 'dpapi-user-v1' else key
             fd = opened(keypath, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
             with os.fdopen(fd, 'wb') as stream:
-                key = secrets.token_bytes(32)
-                stream.write(key); stream.flush(); os.fsync(stream.fileno())
+                stream.write(stored); stream.flush(); os.fsync(stream.fileno())
         else:
             check(logpath.lstat())
             fd = opened(keypath, os.O_RDONLY)
-            with os.fdopen(fd, 'rb') as stream: key = stream.read(33)
+            with os.fdopen(fd, 'rb') as stream:
+                stored = stream.read(MAX_BLOB + len(PREFIX) + 1 if key_format == 'dpapi-user-v1' else 33)
+            key = unseal(stored, entropy) if key_format == 'dpapi-user-v1' else stored
         target = journal.Journal(logpath, key, bound, steps)
         return getattr(journal, action)(adapter, target, authorized=True)
