@@ -61,6 +61,20 @@ class AuditJournal:
             if state=='recovered-commit':
                 tail=db.execute('SELECT correlation,operation,state FROM audit WHERE seq=?',(seq,)).fetchone()
                 if tail!=(correlation,operation,'intent'):raise ValueError('recovery tail refused')
+            # At low occupancy, even if every existing event were an intent,
+            # two slots plus every outstanding terminal still fit. Above that
+            # bound, authenticate the chain and reserve actual pending capacity.
+            if 2*seq+2>MAX_EVENTS:
+                valid,count,pending,head=self._scan(db)
+                if not valid or count!=seq or head!=previous:
+                    raise ValueError('audit capacity verification refused')
+                if state=='intent':
+                    if correlation in pending:
+                        raise ValueError('duplicate pending intent')
+                    if seq+len(pending)+2>MAX_EVENTS:
+                        raise ValueError('audit terminal capacity reserved')
+                elif pending.get(correlation,(None,))[0]!=operation:
+                    raise ValueError('terminal reservation mismatch')
             seq+=1
             if seq>MAX_EVENTS:raise ValueError('audit capacity reached')
             stamp=datetime.now(timezone.utc).isoformat()
