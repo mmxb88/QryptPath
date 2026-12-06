@@ -108,6 +108,8 @@ class Native:
 class Endpoint:
     """One server instance, no TCP, no default DACL, no remote clients."""
     _max_instances=1
+    _open_flags=0
+    _pipe_mode=PIPE_NOWAIT|REJECT_REMOTE
     def __init__(self,name,client_sid):
         self.api=Native()
         self.path=pipe_path(name)
@@ -118,7 +120,7 @@ class Endpoint:
             raise ctypes.WinError(ctypes.get_last_error())
         try:
             attrs=SA(ctypes.sizeof(SA),p,False)
-            h=self.api.create(self.path,3|FIRST_INSTANCE,PIPE_NOWAIT|REJECT_REMOTE,self._max_instances,65536,65536,0,ctypes.byref(attrs))
+            h=self.api.create(self.path,3|FIRST_INSTANCE|self._open_flags,self._pipe_mode,self._max_instances,65536,65536,0,ctypes.byref(attrs))
             if h in (None,INVALID):raise ctypes.WinError(ctypes.get_last_error())
             self.handle=h
         finally:self.api.local_free(p)
