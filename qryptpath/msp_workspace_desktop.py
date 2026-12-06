@@ -134,6 +134,7 @@ def open_window(parent):
             self.window.bind('<KeyPress>',self.touch,add='+')
             self.window.bind('<ButtonPress>',self.touch,add='+')
             self.window.protocol('WM_DELETE_WINDOW',self.close)
+            self.window.bind('<Destroy>',self.on_destroy,add='+')
             self.timer=self.window.after(1000,self.tick)
 
         def touch(self,event=None):
@@ -149,10 +150,14 @@ def open_window(parent):
             self.clear()
             self.status.set('Session verrouillée. Rouvrir explicitement la base et sa clé le cas échéant.')
 
+        def on_destroy(self,event):
+            if event.widget is self.window:
+                self.controller.lock()
+                if self.timer is not None:
+                    self.window.after_cancel(self.timer)
+                    self.timer=None
+
         def close(self):
-            self.controller.lock()
-            if self.timer is not None:
-                self.window.after_cancel(self.timer)
             self.window.destroy()
 
         def show(self,value):
