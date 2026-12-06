@@ -1,0 +1,85 @@
+name: MSP Windows portable executable candidate
+on:
+  push:
+    branches: [msp-pilot-v0.1-candidate]
+    paths: ['.github/workflows/msp-windows-package.yml']
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      TARGET: d6ec48ec50f7e2b6de66eef0102e9fcddd646e4a
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Fetch exact candidate source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git config core.autocrlf false
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$TARGET"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$TARGET"
+      - name: Set up Windows x64 Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+          architecture: 'x64'
+      - name: Build portable app
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m pip install --only-binary=:all: "pyinstaller==6.22.3"
+          if ($LASTEXITCODE -ne 0) { throw 'Build dependency install failed' }
+          python -m PyInstaller --noconfirm --clean --onedir --windowed --noupx --name QryptPath --paths . --add-data "collectors/msp_windows_inventory.ps1:collectors" --add-data "examples/msp-pilot.csv:examples" packaging/windows/launcher.py
+          if ($LASTEXITCODE -ne 0) { throw 'Executable build failed' }
+          $dist = 'dist/QryptPath'
+          Copy-Item LICENSE "$dist/LICENSE-QryptPath.txt"
+          Copy-Item packaging/windows/README.md "$dist/README.txt"
+          Copy-Item examples/msp-pilot.csv "$dist/msp-pilot.csv"
+          $env:TARGET | Set-Content "$dist/SOURCE-COMMIT.txt" -Encoding ascii
+          python -VV | Set-Content "$dist/PYTHON-BUILD.txt" -Encoding utf8
+          python -m pip freeze --all | Set-Content "$dist/BUILD-DEPENDENCIES.txt" -Encoding utf8
+          $base = python -c "import sys; print(sys.base_prefix)"
+          New-Item -ItemType Directory "$dist/runtime-notices" | Out-Null
+          if (Test-Path "$base/LICENSE.txt") { Copy-Item "$base/LICENSE.txt" "$dist/runtime-notices/Python-LICENSE.txt" }
+          Get-ChildItem "$base/tcl" -Recurse -Filter license.terms -ErrorAction SilentlyContinue | ForEach-Object {
+            Copy-Item $_.FullName "$dist/runtime-notices/$($_.Directory.Name)-license.terms"
+          }
+          Compress-Archive -Path $dist -DestinationPath QryptPath-MSP-pilot-win-x64.zip
+      - name: Extract and test the actual executable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $test = Join-Path $env:RUNNER_TEMP 'qryptpath-extracted-test'
+          Expand-Archive QryptPath-MSP-pilot-win-x64.zip -DestinationPath $test
+          $app = Join-Path $test 'QryptPath'
+          $evidence = Join-Path $test 'smoke.json'
+          $env:PYTHONPATH = ''
+          $oldPath = $env:PATH
+          try {
+            $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+            $process = Start-Process -FilePath "$app/QryptPath.exe" -WorkingDirectory $app -ArgumentList "--self-test",('"' + $evidence + '"') -PassThru
+            if (-not $process.WaitForExit(60000)) { $process.Kill(); throw 'Executable smoke timed out' }
+            if ($process.ExitCode -ne 0) { throw "Executable failed: $($process.ExitCode)" }
+          } finally { $env:PATH = $oldPath }
+          $result = Get-Content -Raw $evidence | ConvertFrom-Json
+          if (-not ($result.frozen -and $result.collector_bundled -and $result.html_export -and $result.assets -eq 5 -and $result.vulnerable -eq 2)) { throw 'Smoke evidence mismatch' }
+          Copy-Item $evidence EXE-SMOKE.json
+          Get-Content EXE-SMOKE.json
+          $hash = (Get-FileHash QryptPath-MSP-pilot-win-x64.zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  QryptPath-MSP-pilot-win-x64.zip" | Set-Content SHA256SUMS.txt -Encoding ascii
+          Write-Output "WINDOWS_PACKAGE $hash $((Get-Item QryptPath-MSP-pilot-win-x64.zip).Length)"
+      - name: Retain tested package and evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: QryptPath-MSP-pilot-win-x64-candidate
+          path: |
+            QryptPath-MSP-pilot-win-x64.zip
+            SHA256SUMS.txt
+            EXE-SMOKE.json
+          if-no-files-found: error
+          retention-days: 14
