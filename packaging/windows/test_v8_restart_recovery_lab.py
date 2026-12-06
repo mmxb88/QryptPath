@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 import v8_restart_recovery_lab as r
 
 
@@ -50,6 +51,35 @@ class Tests(unittest.TestCase):
         root, digest = self.prepared()
         os.link(root/'private'/'audit.db', root/'private'/'extra')
         self.assertNotEqual(r.run_child(root, 'recover', digest).returncode, 0)
+
+
+    def test_interrupt_wrong_digest(self):
+        root, digest = self.prepared()
+        result = r.run_child(root, 'interrupt', '0'*64 + ':1')
+        self.assertNotEqual(result.returncode, 73)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertTrue((root/'client').is_dir())
+        self.assertEqual(list((root/'quarantine').iterdir()), [])
+
+    def test_interrupt_nonempty_quarantine(self):
+        root, digest = self.prepared()
+        r._move(root/'client', root/'quarantine'/'client')
+        result = r.run_child(root, 'interrupt', digest + ':2')
+        self.assertNotEqual(result.returncode, 73)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertTrue((root/'server').is_dir())
+        self.assertTrue((root/'quarantine'/'client').is_dir())
+
+    def test_walk_error_not_suppressed(self):
+        root, digest = self.prepared()
+        def denied(path, *, followlinks, onerror):
+            onerror(PermissionError('synthetic traversal failure'))
+            return iter(())
+        with patch.object(r.os, 'walk', side_effect=denied):
+            with self.assertRaises(PermissionError):
+                r.recover(root, digest)
+        self.assertTrue((root/'client').is_dir())
+        self.assertTrue((root/'server').is_dir())
 
 
 if __name__ == '__main__':
