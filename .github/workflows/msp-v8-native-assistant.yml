@@ -1,0 +1,42 @@
+name: MSP V8 native assistant smoke
+on:
+  push:
+    branches: [msp-pilot-v0.1-candidate]
+    paths: ['.github/workflows/msp-v8-native-assistant.yml']
+permissions:
+  contents: read
+jobs:
+  assistant:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    env:
+      TARGET: aff7b93281b0689c9cf4f7302bcb5c9c245f927e
+      PYTHONUTF8: '1'
+    steps:
+      - name: Fetch exact candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$TARGET"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$TARGET"
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.15.2'
+          architecture: x64
+      - name: Verify native Windows and NTFS
+        shell: pwsh
+        run: |
+          python -c "import sys,struct,platform; assert sys.platform == 'win32' and struct.calcsize('P') == 8 and platform.machine().lower() in ('amd64','x86_64'); print(sys.version)"
+          if ($LASTEXITCODE -ne 0) { throw 'Native interpreter refused' }
+          $scratch = python -c "import tempfile; print(tempfile.gettempdir())"
+          if ($LASTEXITCODE -ne 0) { throw 'Scratch discovery failed' }
+          $volume = Get-Volume -FilePath $scratch
+          if ($volume.FileSystem -ne 'NTFS') { throw 'NTFS scratch required' }
+          Write-Output 'NATIVE_SCRATCH_FILESYSTEM=NTFS'
+      - name: Run native graphical and temporary permissions smoke
+        shell: bash
+        run: |
+          set -euo pipefail
+          python packaging/windows/test_v8_native_assistant.py
