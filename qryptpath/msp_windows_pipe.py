@@ -165,13 +165,20 @@ class Endpoint:
         if len(result)!=16:raise TimeoutError('probe incomplete')
         return bytes(result)
 
-def synthetic_client(name,payload):
+def synthetic_client(name,payload,*,expected_owner):
     if type(payload) is not bytes or len(payload)!=16:raise ValueError('synthetic probe requires 16 bytes')
     api=Native()
+    expected_owner=sid(expected_owner)
+    client_sid=sid(api.current_sid())
+    if expected_owner==client_sid:raise ValueError('distinct server identity required')
     # SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION; no server impersonation.
     h=api.open(pipe_path(name),CLIENT_ACCESS,0,None,3,0x00110000,None)
     if h in (None,INVALID):raise ctypes.WinError(ctypes.get_last_error())
     try:
+        owner,protected,entries=api.inspect(h)
+        masks=dict(entries)
+        if owner!=expected_owner or not protected or len(masks)!=2 or masks.get(owner) not in (0x10000000,0x1f01ff) or masks.get(client_sid)!=CLIENT_ACCESS:
+            raise PermissionError('unexpected server owner or access policy')
         n=W.DWORD();b=ctypes.create_string_buffer(payload)
         if not api.write(h,b,len(payload),ctypes.byref(n),None):raise ctypes.WinError(ctypes.get_last_error())
         if n.value!=len(payload):raise OSError('probe write incomplete')
