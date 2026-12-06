@@ -75,4 +75,33 @@ function Unregister-QryptPathLab {
     }
     # Never delete data, keys, user accounts or rights.
 }
-Export-ModuleMember -Function Get-QryptPathLabPlan,Register-QryptPathLab,Unregister-QryptPathLab
+function Get-QryptPathLabStatus {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)]$Plan)
+    $Plan=Get-QryptPathLabPlan -Root $Plan.Root -Name $Plan.Name -Pipe $Plan.Pipe -OwnerSid $Plan.OwnerSid -ClientSid $Plan.ClientSid
+    $svc=Get-CimInstance Win32_Service -Filter "Name='$($Plan.Name)'"
+    if ($null -eq $svc) { return 'NotRegistered' }
+    Assert-QryptPathLabIdentity $Plan $svc
+    $s=Get-Service -Name $Plan.Name -ErrorAction Stop
+    try { return $s.Status.ToString() } finally { $s.Dispose() }
+}
+function Set-QryptPathLabRunning {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)]$Plan,[Parameter(Mandatory)][ValidateSet('Start','Stop')][string]$Action,[switch]$AuthorizeSynthetic)
+    if (-not $AuthorizeSynthetic) { throw 'Explicit synthetic authorization required' }
+    $Plan=Get-QryptPathLabPlan -Root $Plan.Root -Name $Plan.Name -Pipe $Plan.Pipe -OwnerSid $Plan.OwnerSid -ClientSid $Plan.ClientSid
+    $before=Get-QryptPathLabStatus -Plan $Plan
+    if (($Action -eq 'Start' -and $before -ne 'Stopped') -or ($Action -eq 'Stop' -and $before -ne 'Running')) { throw 'Unexpected service state' }
+    if ($Action -eq 'Start') { Start-Service -Name $Plan.Name -ErrorAction Stop;$expected='Running' }
+    else { Stop-Service -Name $Plan.Name -ErrorAction Stop;$expected='Stopped' }
+    $s=Get-Service -Name $Plan.Name -ErrorAction Stop
+    try { $s.WaitForStatus(([System.ServiceProcess.ServiceControllerStatus]$expected),[TimeSpan]::FromSeconds(30)) }
+    finally { $s.Dispose() }
+    if ((Get-QryptPathLabStatus -Plan $Plan) -ne $expected) { throw 'Service state readback refused' }
+    if ($expected -eq 'Stopped') {
+        $svc=Get-CimInstance Win32_Service -Filter "Name='$($Plan.Name)'"
+        if ($svc.ExitCode -ne 0 -or $svc.ServiceSpecificExitCode -ne 0) { throw 'Service reported failure' }
+    }
+    return $expected
+}
+Export-ModuleMember -Function Get-QryptPathLabPlan,Register-QryptPathLab,Unregister-QryptPathLab,Get-QryptPathLabStatus,Set-QryptPathLabRunning
