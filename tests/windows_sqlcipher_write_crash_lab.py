@@ -18,9 +18,10 @@ from qryptpath.msp_windows_rpc import AuditedDispatcher
 CORRELATION='a'*32
 FIXTURE=Path(__file__).resolve().parents[1]/'examples'/'synthetic.json'
 
-def raw():
+def raw(revision=2):
     obj=json.loads(FIXTURE.read_bytes())
     obj['tenant']='alpha'
+    obj['assets'][0]['duration_months']=8 if revision==1 else 9
     return json.dumps(obj).encode()
 
 def workspace(root):
@@ -61,7 +62,7 @@ class Tests(unittest.TestCase):
         for n in ('workspace','audit'):
             generate_key(self.root/(n+'.key'))
         w=EncryptedWorkspace.create(self.root/'workspace.db',load_key(self.root/'workspace.key'))
-        self.assertEqual(w.save('alpha',raw(),'json',[60,180],0),1)
+        self.assertEqual(w.save('alpha',raw(1),'json',[60,180],0),1)
         AuditJournal.create(self.root/'audit.db',load_key(self.root/'audit.key'))
         self.keys={n:hashlib.sha256((self.root/(n+'.key')).read_bytes()).digest() for n in ('workspace','audit')}
     def crash(self,mode):
@@ -76,7 +77,8 @@ class Tests(unittest.TestCase):
             self.assertEqual(db.execute('PRAGMA cipher_integrity_check').fetchall(),[])
         self.assertEqual([r['revision'] for r in w.history('alpha')],list(range(revision,0,-1)))
         self.assertEqual(w.read('alpha',revision)['revision'],revision)
-        self.assertEqual(w.history('alpha')[0]['source_sha256'],hashlib.sha256(raw()).hexdigest())
+        self.assertEqual(w.history('alpha')[0]['source_sha256'],hashlib.sha256(raw(revision)).hexdigest())
+        self.assertEqual(w.history('alpha')[-1]['source_sha256'],hashlib.sha256(raw(1)).hexdigest())
         v=j.verify()
         self.assertTrue(v['valid'])
         self.assertEqual(v['unresolved_intents'],unresolved)
