@@ -1,0 +1,56 @@
+name: R10.8 Alpha 18 experimental publication
+on:
+  push:
+    branches: [r10.7-alpha18-release-candidate]
+    paths: ['.github/workflows/r10-8-alpha18-publish.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: qryptpath-alpha18-publication
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      TARGET: d008a35b669de9344b8dd69b8040d25d0b7c5e2c
+      TAG: v0.1.0-alpha.18
+      ARCHIVE_SHA256: d3e7c2e39beacf01c070b2e53ddc3f8e0dfa0a768effb102e2c7a74a12e58e3e
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Verify exact successful preflight and reproduce archive
+        run: |
+          set -euo pipefail
+          gh api repos/mmxb88/QryptPath/actions/runs/47596272717 --jq '[.head_sha,.conclusion]|join(" ")' | grep -Fx '8113b5ab1282a1346d9bce24b6df6f669a58f5da success'
+          test -z "$(git ls-remote --tags https://github.com/mmxb88/QryptPath.git "refs/tags/$TAG")"
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$TARGET"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$TARGET"
+          git archive --format=tar.gz --prefix=qryptpath-0.1.0-alpha.18/ "$TARGET" > qryptpath-0.1.0-alpha.18.tar.gz
+          printf '%s  %s\n' "$ARCHIVE_SHA256" qryptpath-0.1.0-alpha.18.tar.gz > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          test "$(wc -c < qryptpath-0.1.0-alpha.18.tar.gz)" -eq 396474
+      - name: Publish and independently download-check experimental prerelease
+        run: |
+          set -euo pipefail
+          cat > /tmp/alpha18-notes.md <<'NOTES'
+          QryptPath — founded by Maher Daoud-Brikci. Copyright 2026 Maher Daoud-Brikci. MIT.
+
+          Experimental defensive cybersecurity research; synthetic laboratory data only. No production activation or certification.
+
+          Source commit: d008a35b669de9344b8dd69b8040d25d0b7c5e2c.
+          Qualified executable/test source: b245f80945a6de94169a22acabb125f4734b534c.
+          [Consolidated qualification](https://github.com/mmxb88/QryptPath/actions/runs/47595726144): 1684 successful executions / 1698 scheduled, 14 expected skips, zero failures/errors, eight successful jobs. Counts include repeated platform/profile executions, not distinct cases. [Release preflight](https://github.com/mmxb88/QryptPath/actions/runs/47596272717): 21/21 targeted tests, 478 files verified, reproducible archive.
+
+          Alpha 18 adds independent checkpoint comparison, ML-DSA-65 signed challenges, a persistent SQLite authority, coordinated native simulated TPM NV recovery and a same-UID single-scope SQLCipher portfolio integration. The new adapter does not establish independent process isolation. Recovery is explicit and does not automatically reconcile interrupted application CAS or SQLCipher mutations. The complete simulator and authority rollback limitation remains. No physical TPM, actual power-loss qualification, malicious-host resistance, trusted manufacturer provenance or independent audit. Trusted exclusive writers and separately protected keys required. Portable Windows/macOS tests do not qualify native PQ, SQLCipher or TPM profiles.
+
+          The attached source archive is the preflight-verified archive. Verify against SHA256SUMS.txt. The default branch remains the historical research baseline. No DOI or package-registry publication claimed.
+          NOTES
+          gh release create "$TAG" qryptpath-0.1.0-alpha.18.tar.gz SHA256SUMS.txt --repo mmxb88/QryptPath --target "$TARGET" --prerelease --title "QryptPath 0.1.0 Alpha 18 — Experimental Post-Quantum Security Research" --notes-file /tmp/alpha18-notes.md
+          gh release view "$TAG" --repo mmxb88/QryptPath --json tagName,isPrerelease,targetCommitish,url,assets
+          test "$(git ls-remote https://github.com/mmxb88/QryptPath.git "refs/tags/$TAG" | cut -f1)" = "$TARGET"
+          verify=$(mktemp -d)
+          gh release download "$TAG" --repo mmxb88/QryptPath --dir "$verify" --pattern qryptpath-0.1.0-alpha.18.tar.gz --pattern SHA256SUMS.txt
+          (cd "$verify" && sha256sum -c SHA256SUMS.txt && cmp SHA256SUMS.txt "$GITHUB_WORKSPACE/SHA256SUMS.txt")
