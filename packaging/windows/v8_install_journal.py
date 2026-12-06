@@ -19,7 +19,10 @@ def canonical(value):
 
 
 class Journal:
-    def __init__(self, path, key, identity):
+    def __init__(self, path, key, identity, steps=STEPS):
+        if steps not in (STEPS, ('register',)):
+            raise ValueError('unsupported transaction scope')
+        self.steps = steps
         if type(key) is not bytes or len(key) != 32 or type(identity) is not str or not HEX.fullmatch(identity):
             raise ValueError('invalid journal trust context')
         self.path, self.key, self.identity = Path(path), key, identity
@@ -47,9 +50,9 @@ class Journal:
             raise ValueError('journal authentication refused')
         if (set(r) != {'schema', 'identity', 'baseline', 'attempted', 'status'} or r['schema'] != 1
                 or r['identity'] != self.identity or not HEX.fullmatch(r['baseline'])
-                or type(r['attempted']) is not int or not 0 <= r['attempted'] <= len(STEPS)
+                or type(r['attempted']) is not int or not 0 <= r['attempted'] <= len(self.steps)
                 or r['status'] not in ('pending', 'committed', 'rolled-back')
-                or (r['status'] == 'committed' and r['attempted'] != len(STEPS))):
+                or (r['status'] == 'committed' and r['attempted'] != len(self.steps))):
             raise ValueError('journal context refused')
         return r
 
@@ -60,19 +63,19 @@ def recover(adapter, journal, *, authorized=False):
     if r['status'] == 'committed': return 'committed-no-rollback'
     if adapter.private_digest() != r['baseline']: return 'blocked-private-changed'
     try:
-        states = [adapter.state(s) for s in STEPS]
+        states = [adapter.state(s) for s in journal.steps]
         if any(s not in ('absent', 'owned') for s in states) or any(s != 'absent' for s in states[r['attempted']:]):
             return 'blocked-rollback'
         if r['status'] == 'rolled-back':
             return 'rolled-back' if all(s == 'absent' for s in states) else 'blocked-rollback'
-        for step in reversed(STEPS[:r['attempted']]):
+        for step in reversed(journal.steps[:r['attempted']]):
             if adapter.private_digest() != r['baseline']: return 'blocked-private-changed'
             state = adapter.state(step)
             if state == 'owned': adapter.undo(step)
             elif state != 'absent': return 'blocked-rollback'
             if adapter.state(step) != 'absent': return 'blocked-rollback'
         if adapter.private_digest() != r['baseline']: return 'blocked-private-changed'
-        if any(adapter.state(s) != 'absent' for s in STEPS): return 'blocked-rollback'
+        if any(adapter.state(s) != 'absent' for s in journal.steps): return 'blocked-rollback'
         journal.write(dict(r, status='rolled-back'))
         return 'rolled-back'
     except Exception:
@@ -83,17 +86,17 @@ def install(adapter, journal, *, authorized=False):
     if authorized is not True: raise PermissionError('synthetic authorization required')
     if journal.path.exists() or journal.path.is_symlink(): raise ValueError('existing journal refused')
     baseline = adapter.private_digest()
-    if not HEX.fullmatch(baseline) or any(adapter.state(s) != 'absent' for s in STEPS):
+    if not HEX.fullmatch(baseline) or any(adapter.state(s) != 'absent' for s in journal.steps):
         raise ValueError('initial state refused')
     r = dict(schema=1, identity=journal.identity, baseline=baseline, attempted=0, status='pending')
     journal.write(r)
     try:
-        for i, step in enumerate(STEPS, 1):
+        for i, step in enumerate(journal.steps, 1):
             r = dict(r, attempted=i)
             journal.write(r)  # durable file write precedes side effect
             adapter.apply(step)
             if adapter.state(step) != 'owned': raise ValueError('readback refused')
-        if any(adapter.state(s) != 'owned' for s in STEPS): raise ValueError('final readback refused')
+        if any(adapter.state(s) != 'owned' for s in journal.steps): raise ValueError('final readback refused')
         journal.write(dict(r, status='committed'))
         return 'committed'
     except Exception:
