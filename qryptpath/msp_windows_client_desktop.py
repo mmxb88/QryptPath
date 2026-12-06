@@ -13,6 +13,7 @@ from .msp_client_export import export_inventory
 from .msp_client_import import prepare_file,prepare,arguments,PreparedImport
 from .msp_client_accounts import account_directory,new_account
 from .msp_discovery_session import DiscoverySession
+from .msp_discovery_draft import append_draft,read_base
 
 class Refused(ValueError):pass
 
@@ -61,6 +62,12 @@ class Client:
     def prepare_import(self,tenant,path,horizon):
         if self.token is None or tenant not in self.tenants:raise Refused('selection refused')
         return prepare_file(path,tenant,self.tenants[tenant],horizon)
+    def prepare_discovered(self,tenant,observation,fingerprint,path,**review):
+        if self.token is None or tenant not in self.tenants:raise Refused('selection refused')
+        report=self.read(tenant)
+        base,fmt=read_base(path)
+        return append_draft(observation,fingerprint,base,fmt,tenant,self.tenants[tenant],
+                            report['analysis']['horizon_months'],report['source_sha256'],**review)
     def prepare_tenant(self,tenant,path,horizon):
         if self.token is None or tenant in self.tenants:raise Refused('new tenant required')
         # Local preview only; administrative permission is enforced by the service.
@@ -185,6 +192,9 @@ class Desktop:
         for k,h,w in (('fingerprint','SHA-256 du certificat',440),('key','Clé publique',150),('signature','Signature',150)):
             self.discovery_tree.heading(k,text=h);self.discovery_tree.column(k,width=w)
         self.discovery_tree.pack(fill='both',expand=True)
+        self.discovery_tree.configure(selectmode='browse')
+        self.discovery_tree.bind('<<TreeviewSelect>>',lambda e:self.sync())
+        self.discovery_draft=ttk.Button(discovery,text='Préparer un actif à partir de la sélection',command=self.draft_discovery);self.discovery_draft.pack(anchor='w',pady=6)
         self.discovery_location.bind('<<ComboboxSelected>>',self.discovery_scope_changed)
         self.discovery_store.bind('<<ComboboxSelected>>',self.discovery_scope_changed)
         self.tenant.bind('<<ComboboxSelected>>',self.tenant_changed)
@@ -215,6 +225,7 @@ class Desktop:
         self.tenant.configure(state='readonly' if active and not self.pending else 'disabled')
         available=active and not self.pending
         self.discovery_button.configure(state='normal' if available else 'disabled')
+        self.discovery_draft.configure(state='normal' if available and self.discovery.raw is not None and self.discovery_tree.selection() and self.tenant.get() in self.client.tenants else 'disabled')
         for w in (self.discovery_location,self.discovery_store):w.configure(state='readonly' if available else 'disabled')
         admin=available and bool(self.account_rows)
         self.account_load.configure(state='normal' if available else 'disabled')
@@ -248,6 +259,36 @@ class Desktop:
         self.discovery_tree.delete(*self.discovery_tree.get_children())
         self.discovery_summary.configure(text='')
         self.start('discovery',lambda:self.discovery.collect(location,store,authorized=True))
+    def draft_discovery(self):
+        if self.pending or self.closed or self.discovery.raw is None:return
+        selected=self.discovery_tree.selection()
+        tenant=self.tenant.get()
+        if not selected or tenant not in self.client.tenants:return
+        fingerprint=self.discovery_tree.item(selected[0],'values')[0]
+        from tkinter import simpledialog
+        ask=lambda title,prompt:simpledialog.askstring(title,prompt,parent=self.root)
+        if not messagebox.askyesno('Revue manuelle','Confirmez que ce certificat est pertinent pour cette entreprise de laboratoire. La clé publique ne prouve pas son usage ; aucun envoi de l’empreinte avant confirmation de la révision.',parent=self.root):return
+        asset=ask('Identifiant','Identifiant unique de l’actif applicatif :')
+        if asset is None:return
+        role=ask('Usage déclaré','Usage vérifié manuellement : signature, key-establishment ou unknown')
+        if role is None:return
+        duration=simpledialog.askinteger('Durée','Durée de migration estimée (mois, 1–1200)',minvalue=1,maxvalue=1200,parent=self.root)
+        if duration is None:return
+        criticality=simpledialog.askinteger('Criticité','Criticité déclarée (1–5)',minvalue=1,maxvalue=5,parent=self.root)
+        if criticality is None:return
+        confidentiality=None
+        if role=='key-establishment':
+            value=ask('Confidentialité','Durée de confidentialité en mois ; vide si inconnue')
+            if value is None:return
+            try:confidentiality=int(value) if value else None
+            except ValueError:self.status.configure(text='Durée invalide.');return
+        deps=ask('Dépendances','Identifiants existants séparés par | ; vide si aucune dépendance déclarée.')
+        if deps is None:return
+        path=filedialog.askopenfilename(parent=self.root,title='Fichier source exact de la révision actuelle',filetypes=[('Inventaires','*.csv *.json')])
+        if not path:return
+        self.clear_import()
+        raw=self.discovery.raw
+        self.start('discovery-draft',lambda:self.client.prepare_discovered(tenant,raw,fingerprint,path,asset_id=asset,role=role,duration=duration,criticality=criticality,confidentiality=confidentiality,dependencies=deps.split('|') if deps else [],confirmed=True))
     def present_discovery(self,value):
         q,delta=value
         self.discovery_tree.delete(*self.discovery_tree.get_children())
@@ -325,7 +366,7 @@ class Desktop:
         if self.pending or self.closed or self.prepared is None:return
         p=self.prepared
         if p.tenant!=self.tenant.get():self.clear_import();self.sync();return
-        if not messagebox.askyesno('Nouvelle révision','Confirmez les données synthétiques et la création d’une nouvelle révision. Aucun nouvel essai automatique en cas d’échec.',parent=self.root):return
+        if not messagebox.askyesno('Nouvelle révision','Confirmez les données synthétiques et la création d’une nouvelle révision, y compris toute référence de certificat présente. Aucun nouvel essai automatique en cas d’échec.',parent=self.root):return
         self.clear_import();self.start('save',lambda:self.client.commit_import(p))
     def tenant_changed(self,event=None):
         if self.pending:return
@@ -430,6 +471,10 @@ class Desktop:
                 self.clear_accounts()
                 if self.client.token is None:
                     self.clear_import();self.clear_progress();self.display('');self.tenant.set('');self.tenant.configure(values=())
+            if ok and kind=='discovery-draft':
+                self.prepared=value
+                self.import_preview.configure(text=f'{value.tenant} — {value.assets} actifs | Révision {value.expected_revision} → {value.expected_revision+1}\nSHA-256 : {value.sha256}\nAjout déclaré manuellement ; empreinte incluse. Aucun enregistrement effectué.')
+                self.tabs.select(3)
             if ok and kind=='preview':
                 self.prepared=value
                 self.import_preview.configure(text=f"{value.tenant} — {value.assets} actifs | Révision {value.expected_revision} → {value.expected_revision+1} | Horizon {value.horizon[0]}–{value.horizon[1]} mois\nSHA-256 : {value.sha256}\nAucune donnée envoyée au serveur.")
