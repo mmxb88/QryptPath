@@ -42,9 +42,11 @@ def check_policy(api,name):
     if h in (None,INVALID):raise ctypes.WinError(ctypes.get_last_error())
     token=H();imp=H();sd=P()
     try:
-        owner=P();dacl=P()
-        status=api.get_security(h,6,5,ctypes.byref(owner),None,ctypes.byref(dacl),None,ctypes.byref(sd))
+        owner=P();group=P();dacl=P()
+        # AccessCheck requires both owner and primary group in the descriptor.
+        status=api.get_security(h,6,7,ctypes.byref(owner),ctypes.byref(group),ctypes.byref(dacl),None,ctypes.byref(sd))
         if status:raise ctypes.WinError(status)
+        if not owner.value or not group.value or not dacl.value:raise OSError('incomplete security descriptor')
         if not api.token(api.current(),10,ctypes.byref(token)):raise ctypes.WinError(ctypes.get_last_error())
         if not duplicate(token,2,ctypes.byref(imp)):raise ctypes.WinError(ctypes.get_last_error())
         mapping=Mapping(0x120089,0x120116,0x1200a0,0x1f01ff)
