@@ -36,3 +36,7 @@ From the extracted directory, invoke `QryptPath.exe --collect-report CurrentUser
 ## Encrypted Control Center candidate
 
 This build adds the local MSP Control Center and optional SQLCipher 4 encrypted workspace using the separately hash-pinned Windows CPython 3.12 x64 wheel. It also includes the authorized single-endpoint TLS observation UI. The encrypted smoke test creates a synthetic workspace, saves a revision, checks the actual native engine, reopens it, verifies integrity, and refuses a wrong key. The key must be separately protected and backed up. Windows key-file ACLs are not verified by the application; use an operator-private protected directory on an encrypted volume. Source inventories and report exports remain plaintext. No production, multi-user isolation, TPM or Windows 10 qualification is asserted. The published wheel hash pins bytes, not publisher provenance or an independent security audit.
+
+## DPAPI, backup and session controls candidate
+
+The updated executable supports current-user Windows DPAPI envelopes, encrypted inventory backup and restore to new databases, and local session locking. A raw key may be wrapped without deleting the original, which remains a sensitive recovery file. DPAPI-only generated keys have no independent recovery copy. Source and export reports remain plaintext. This portable single-operator edition is distinct from the Linux authorization service and its audit journal. No TPM or Windows 10 specific qualification, digital signature or production certification is asserted.
