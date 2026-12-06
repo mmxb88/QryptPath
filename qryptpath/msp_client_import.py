@@ -22,7 +22,7 @@ class PreparedImport:
     assets:int
 
 def prepare(raw,fmt,tenant,revision,horizon):
-    identifier(tenant);integer(revision,1,999)
+    identifier(tenant);integer(revision,0,999)
     if type(raw) is not bytes or not 1<=len(raw)<=MAX_IMPORT_BYTES or fmt not in ('csv','json'):
         raise ValueError('invalid inventory input')
     if type(horizon) not in (tuple,list) or len(horizon)!=2:raise ValueError('invalid horizon')
