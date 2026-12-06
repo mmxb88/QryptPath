@@ -1,0 +1,53 @@
+name: MSP Windows LTS exact release preflight
+on:
+  push:
+    branches: [msp-pilot-v0.1-candidate]
+    paths: ['.github/workflows/msp-windows-lts-preflight.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      TARGET: 3664996a4437bfe2b5839d63e936a81382b412a9
+      GH_TOKEN: ${{ github.token }}
+      ARTIFACT_SHA: 309b97a4d464d1db8a9a6476766f29b6421c57e46cc5dfde05b57b7df46875c6
+    steps:
+      - name: Fetch exact verifier
+        run: |
+          set -euo pipefail
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$TARGET"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$TARGET"
+      - name: Verify retained artifact
+        run: |
+          set -euo pipefail
+          gh api repos/mmxb88/QryptPath/actions/artifacts/15969361669/zip > artifact.zip
+          python3 packaging/windows/verify_lts_candidate.py artifact.zip "$ARTIFACT_SHA" LTS-PREFLIGHT.json
+      - name: Reject corrupted archive and list native payload
+        run: |
+          python3 - <<'PY'
+          import sys,zipfile,io,json,pathlib
+          sys.path.insert(0,'packaging/windows')
+          from verify_lts_candidate import verify,sha
+          raw=pathlib.Path('artifact.zip').read_bytes()
+          p=pathlib.Path('corrupt.zip')
+          p.write_bytes(raw[:-1]+bytes([raw[-1]^1]))
+          try:verify(p,sha(raw))
+          except ValueError:print('CORRUPT_ARTIFACT_REFUSED')
+          else:raise AssertionError('corrupt archive accepted')
+          with zipfile.ZipFile(io.BytesIO(raw)) as z:
+              d=json.loads(z.read('RUNTIME-INVENTORY.json'))
+              print('LTS_NATIVE_FILES',json.dumps([r['path'] for r in d['files'] if r['path'].lower().endswith(('.dll','.pyd','.exe','.zip'))]))
+              print('LTS_DISTRIBUTIONS',json.dumps(d['build_distributions'],sort_keys=True))
+          PY
+      - name: Retain review evidence only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: QryptPath-MSP-lts-preflight
+          path: LTS-PREFLIGHT.json
+          if-no-files-found: error
+          retention-days: 14
