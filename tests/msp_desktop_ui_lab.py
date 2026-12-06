@@ -76,4 +76,20 @@ class DesktopTests(unittest.TestCase):
         self.app.analyze_button.invoke()
         self.assertEqual(len(self.app.tree.get_children()),5)
 
+    def test_direct_collection_and_failure(self):
+        import json
+        from msp_cert_inventory_lab import fixture
+        from qryptpath.msp_cert_inventory import assess_store
+        r=assess_store(json.dumps(fixture()).encode())
+        with patch('qryptpath.msp_desktop.collect_windows',return_value=r) as collector:
+            self.app.collect_scope('CurrentUser','Root')
+            collector.assert_called_once_with('CurrentUser','Root')
+        self.assertEqual(len(self.app.tree.get_children()),4)
+        self.assertIn('3 certificats',self.app.summary.cget('text'))
+        with patch('qryptpath.msp_desktop.collect_windows',side_effect=OSError), patch('tkinter.messagebox.showerror'):
+            self.app.collect_scope('CurrentUser','Root')
+        self.assertFalse(self.app.tree.get_children())
+        self.assertTrue(self.app.html_button.instate(['disabled']))
+        self.assertIsNone(self.app.session.report)
+
 if __name__=='__main__': unittest.main()
