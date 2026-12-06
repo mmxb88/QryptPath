@@ -15,6 +15,7 @@ from .msp_client_accounts import account_directory,new_account
 from .msp_discovery_session import DiscoverySession
 from .msp_tls_discovery import observe as observe_tls, validate_endpoint, migration_action
 from .msp_discovery_draft import append_draft,read_base
+from .msp_tls_draft import append_tls_draft
 
 class Refused(ValueError):pass
 
@@ -69,6 +70,12 @@ class Client:
         base,fmt=read_base(path)
         return append_draft(observation,fingerprint,base,fmt,tenant,self.tenants[tenant],
                             report['analysis']['horizon_months'],report['source_sha256'],**review)
+    def prepare_tls(self,tenant,observation,path,**review):
+        if self.token is None or tenant not in self.tenants:raise Refused('selection refused')
+        report=self.read(tenant)
+        base,fmt=read_base(path)
+        return append_tls_draft(observation,base,fmt,tenant,self.tenants[tenant],
+                                report['analysis']['horizon_months'],report['source_sha256'],**review)
     def prepare_tenant(self,tenant,path,horizon):
         if self.token is None or tenant in self.tenants:raise Refused('new tenant required')
         # Local preview only; administrative permission is enforced by the service.
@@ -197,7 +204,7 @@ class Desktop:
         self.discovery_tree.bind('<<TreeviewSelect>>',lambda e:self.sync())
         self.discovery_draft=ttk.Button(discovery,text='Préparer un actif à partir de la sélection',command=self.draft_discovery);self.discovery_draft.pack(anchor='w',pady=6)
         tls=ttk.Frame(self.tabs,padding=8);self.tabs.add(tls,text='Observation TLS')
-        self.tls_result=None
+        self.tls_result=None;self.tls_tenant=None
         ttk.Label(tls,text='Un service autorisé à la fois. Pas de balayage réseau, pas de requête applicative, aucune conclusion PQC.',wraplength=940).pack(anchor='w',pady=6)
         tls_controls=ttk.Frame(tls);tls_controls.pack(fill='x')
         ttk.Label(tls_controls,text='DNS / IP').pack(side='left')
@@ -205,6 +212,7 @@ class Desktop:
         ttk.Label(tls_controls,text='Port').pack(side='left')
         self.tls_port=ttk.Entry(tls_controls,width=7);self.tls_port.insert(0,'443');self.tls_port.pack(side='left',padx=6)
         self.tls_button=ttk.Button(tls_controls,text='Observer TLS',command=self.collect_tls);self.tls_button.pack(side='left')
+        self.tls_draft=ttk.Button(tls,text='Préparer un actif TLS',command=self.draft_tls);self.tls_draft.pack(anchor='w',pady=6)
         self.tls_text=tk.Text(tls,wrap='word',state='disabled');self.tls_text.pack(fill='both',expand=True,pady=8)
         self.discovery_location.bind('<<ComboboxSelected>>',self.discovery_scope_changed)
         self.discovery_store.bind('<<ComboboxSelected>>',self.discovery_scope_changed)
@@ -237,6 +245,7 @@ class Desktop:
         available=active and not self.pending
         self.discovery_button.configure(state='normal' if available else 'disabled')
         for w in (self.tls_host,self.tls_port,self.tls_button):w.configure(state='normal' if available else 'disabled')
+        self.tls_draft.configure(state='normal' if available and self.tls_result is not None and self.tls_tenant==self.tenant.get() and self.tls_tenant in self.client.tenants else 'disabled')
         self.discovery_draft.configure(state='normal' if available and self.discovery.raw is not None and self.discovery_tree.selection() and self.tenant.get() in self.client.tenants else 'disabled')
         for w in (self.discovery_location,self.discovery_store):w.configure(state='readonly' if available else 'disabled')
         admin=available and bool(self.account_rows)
@@ -259,7 +268,8 @@ class Desktop:
         self.compare_button.configure(state='normal' if ready else 'disabled')
         for widget in (self.before,self.after):widget.configure(state='readonly' if ready else 'disabled')
     def clear_tls(self):
-        self.tls_result=None
+        self.tls_result=None;self.tls_tenant=None
+        self.tls_draft.configure(state='disabled')
         self.tls_text.configure(state='normal');self.tls_text.delete('1.0','end');self.tls_text.configure(state='disabled')
     def collect_tls(self):
         if self.pending or self.closed or self.client.token is None:return
@@ -269,12 +279,37 @@ class Desktop:
         except (ValueError,TypeError):
             self.status.configure(text='Un nom DNS ou une adresse IP et un port valides sont requis.');return
         if not messagebox.askyesno('Observation TLS autorisée',f'Confirmez-vous la permission de contacter {host}:{port}, y compris ses adresses résolues ? Une observation TLS avec vérification du certificat, sans requête applicative.',parent=self.root):return
+        self.tls_tenant=self.tenant.get()
         self.start('tls',lambda:observe_tls(host,port,authorized=True))
     def present_tls(self,r):
         self.tls_result=r
         lines=[f"{r['host']}:{r['port']}",f"Protocole : {r['protocol']}",f"Suite : {r['cipher_suite']}",f"SHA-256 du certificat : {r['certificate_sha256']}",f"UTC : {r['observed_at']}",'Confiance : profil local et nom du serveur vérifiés.',f"Groupe négocié : {r.get('negotiated_key_exchange','not-observed')}",f"Classification du groupe : {r.get('key_exchange_classification','unknown')}",f"Signature de la poignée de main : {r.get('server_handshake_signature','not-observed')}",'Signature du certificat : non observée.','Statut postquantique : inconnu.','Aucune conclusion de conformité, de révocation ou de couverture complète.']
         lines.extend(['','Prochaine action : '+migration_action(r)])
         self.tls_text.configure(state='normal');self.tls_text.insert('1.0','\n'.join(lines));self.tls_text.configure(state='disabled')
+    def draft_tls(self):
+        tenant=self.tenant.get()
+        if self.pending or self.closed or self.client.token is None or self.tls_result is None or self.tls_tenant!=tenant or tenant not in self.client.tenants:return
+        self.clear_import();self.sync()
+        from tkinter import simpledialog
+        ask=lambda title,prompt:simpledialog.askstring(title,prompt,parent=self.root)
+        observation=dict(self.tls_result)
+        if not messagebox.askyesno('Revue TLS manuelle',f"Confirmez que {observation['host']}:{observation['port']} appartient au périmètre autorisé de {tenant}. Seuls un actif déclaré et une référence SHA-256 seront préparés, sans enregistrement.",parent=self.root):return
+        asset=ask('Identifiant','Identifiant unique de l’actif TLS :')
+        if asset is None:return
+        duration=simpledialog.askinteger('Durée','Durée de migration estimée (mois, 1–1200)',minvalue=1,maxvalue=1200,parent=self.root)
+        if duration is None:return
+        criticality=simpledialog.askinteger('Criticité','Criticité déclarée (1–5)',minvalue=1,maxvalue=5,parent=self.root)
+        if criticality is None:return
+        value=ask('Confidentialité','Durée de confidentialité en mois ; vide si inconnue')
+        if value is None:return
+        try:confidentiality=int(value) if value else None
+        except ValueError:self.status.configure(text='Durée invalide.');return
+        deps=ask('Dépendances','Identifiants existants séparés par | ; vide si aucune dépendance déclarée.')
+        if deps is None:return
+        path=filedialog.askopenfilename(parent=self.root,title='Fichier source exact de la révision actuelle',filetypes=[('Inventaires','*.csv *.json')])
+        if not path:return
+        if self.tls_tenant!=tenant or self.tenant.get()!=tenant or self.client.token is None:return
+        self.start('tls-draft',lambda:self.client.prepare_tls(tenant,observation,path,asset_id=asset,duration=duration,criticality=criticality,confidentiality=confidentiality,dependencies=deps.split('|') if deps else [],confirmed=True))
     def clear_discovery(self):
         self.clear_tls()
         for w in (self.tls_host,self.tls_port):
@@ -399,7 +434,7 @@ class Desktop:
         if self.pending or self.closed or self.prepared is None:return
         p=self.prepared
         if p.tenant!=self.tenant.get():self.clear_import();self.sync();return
-        if not messagebox.askyesno('Nouvelle révision','Confirmez les données synthétiques et la création d’une nouvelle révision, y compris toute référence de certificat présente. Aucun nouvel essai automatique en cas d’échec.',parent=self.root):return
+        if not messagebox.askyesno('Nouvelle révision','Confirmez les données synthétiques et la création d’une nouvelle révision, y compris toute référence de certificat ou TLS présente. Aucun nouvel essai automatique en cas d’échec.',parent=self.root):return
         self.clear_import();self.start('save',lambda:self.client.commit_import(p))
     def tenant_changed(self,event=None):
         if self.pending:return
@@ -507,6 +542,10 @@ class Desktop:
                 self.clear_accounts()
                 if self.client.token is None:
                     self.clear_import();self.clear_progress();self.display('');self.tenant.set('');self.tenant.configure(values=())
+            if ok and kind=='tls-draft' and not self.closing and value.tenant==self.tenant.get():
+                self.prepared=value
+                self.import_preview.configure(text=f'{value.tenant} — {value.assets} actifs | Révision {value.expected_revision} → {value.expected_revision+1}\nSHA-256 : {value.sha256}\nActif TLS déclaré, référence SHA-256 incluse. Aucun enregistrement effectué.')
+                self.tabs.select(3)
             if ok and kind=='discovery-draft':
                 self.prepared=value
                 self.import_preview.configure(text=f'{value.tenant} — {value.assets} actifs | Révision {value.expected_revision} → {value.expected_revision+1}\nSHA-256 : {value.sha256}\nAjout déclaré manuellement ; empreinte incluse. Aucun enregistrement effectué.')
