@@ -42,11 +42,23 @@ class TLSGuiTests(unittest.TestCase):
         observe.assert_called_once_with('example.test',443,authorized=True)
         self.assertIn('Statut postquantique : inconnu',self.d.tls_text.get('1.0','end'))
         self.assertIn('a'*64,self.d.tls_text.get('1.0','end'))
+        self.assertIn('Compléter les preuves',self.d.tls_text.get('1.0','end'))
         self.assertEqual(self.calls,['login','clients'])
         self.d.disconnect.invoke();self.wait()
         self.assertIsNone(self.d.tls_result)
         self.assertFalse(self.d.tls_text.get('1.0','end').strip())
         self.assertEqual(self.d.tls_host.get(),'')
+    def test_hybrid_guidance_local_only(self):
+        self.endpoint('example.test')
+        r=dict(schema='qryptpath-msp-tls-observation-1',host='example.test',port=443,protocol='TLSv1.3',cipher_suite='TLS_AES_256_GCM_SHA384',certificate_sha256='a'*64,observed_at='2026-12-06T00:00:00+00:00',handshake_completed=True,certificate_hostname_verified=True,negotiated_key_exchange='X25519MLKEM768',key_exchange_classification='hybrid-pqc-group-observed',pqc_status='unknown',migration_authorized=False)
+        with patch('qryptpath.msp_windows_client_desktop.observe_tls',return_value=r),patch('qryptpath.msp_windows_client_desktop.messagebox.askyesno',return_value=True):
+            self.d.tls_button.invoke();self.wait()
+        displayed=self.d.tls_text.get('1.0','end')
+        self.assertIn('Échange hybride observé',displayed)
+        self.assertIn('Statut postquantique : inconnu',displayed)
+        self.assertEqual(self.calls,['login','clients'])
+        self.d.disconnect.invoke();self.wait()
+        self.assertFalse(self.d.tls_text.get('1.0','end').strip())
     def test_failed_observation_clears_prior(self):
         self.endpoint('example.test')
         self.d.tls_result={'old':True}
