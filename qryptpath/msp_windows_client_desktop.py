@@ -60,8 +60,12 @@ class Client:
     def prepare_import(self,tenant,path,horizon):
         if self.token is None or tenant not in self.tenants:raise Refused('selection refused')
         return prepare_file(path,tenant,self.tenants[tenant],horizon)
+    def prepare_tenant(self,tenant,path,horizon):
+        if self.token is None or tenant in self.tenants:raise Refused('new tenant required')
+        # Local preview only; administrative permission is enforced by the service.
+        return prepare_file(path,tenant,0,horizon)
     def commit_import(self,p):
-        if not isinstance(p,PreparedImport) or self.token is None or self.tenants.get(p.tenant)!=p.expected_revision:
+        if not isinstance(p,PreparedImport) or self.token is None or self.tenants.get(p.tenant,0)!=p.expected_revision:
             raise Refused('stale preview')
         if prepare(p.raw,p.fmt,p.tenant,p.expected_revision,p.horizon)!=p:raise Refused('invalid preview')
         try:
@@ -160,6 +164,10 @@ class Desktop:
             w=ttk.Combobox(entry,width=19,state='disabled') if k in ('role','tenant') else ttk.Entry(entry,width=20,show='*' if k=='password' else '')
             w.grid(row=1,column=col,padx=3,sticky='ew');self.account_fields[k]=w
         self.account_fields['role'].configure(values=('viewer','analyst'))
+        create=ttk.Frame(accounts);create.pack(fill='x',pady=8)
+        ttk.Label(create,text='Nouvelle entreprise (identifiant)').pack(side='left')
+        self.new_tenant=ttk.Entry(create,width=24);self.new_tenant.pack(side='left',padx=6)
+        self.tenant_create=ttk.Button(create,text='Valider le premier inventaire',command=self.preview_tenant);self.tenant_create.pack(side='left')
         self.account_add=ttk.Button(accounts,text='Créer le compte',command=self.add_account);self.account_add.pack(side='left',pady=8)
         self.account_revoke=ttk.Button(accounts,text='Révoquer le compte sélectionné',command=self.revoke_account);self.account_revoke.pack(side='left',padx=8)
         self.tenant.bind('<<ComboboxSelected>>',self.tenant_changed)
@@ -192,6 +200,8 @@ class Desktop:
         admin=available and bool(self.account_rows)
         self.account_load.configure(state='normal' if available else 'disabled')
         self.account_add.configure(state='normal' if admin else 'disabled')
+        self.new_tenant.configure(state='normal' if admin else 'disabled')
+        self.tenant_create.configure(state='normal' if admin else 'disabled')
         selected=self.account_tree.selection()
         row=self.account_rows.get(selected[0]) if selected else None
         self.account_revoke.configure(state='normal' if admin and row and row['role']!='admin' and row['active'] else 'disabled')
@@ -208,9 +218,26 @@ class Desktop:
         for widget in (self.before,self.after):widget.configure(state='readonly' if ready else 'disabled')
     def clear_accounts(self):
         self.account_rows={}
+        self.new_tenant.configure(state='normal');self.new_tenant.delete(0,'end')
         self.account_tree.delete(*self.account_tree.get_children())
         for k,w in self.account_fields.items():
             w.configure(state='normal');w.delete(0,'end')
+    def preview_tenant(self):
+        if self.pending or self.closed or not self.account_rows:return
+        name=self.new_tenant.get()
+        from .core import identifier
+        try:
+            identifier(name)
+            if name in self.client.tenants:raise ValueError('existing tenant')
+        except ValueError:
+            self.status.configure(text='Identifiant nouveau et valide requis.');return
+        from tkinter import simpledialog
+        lo=simpledialog.askinteger('Horizon','Horizon minimal (mois)',parent=self.root,minvalue=1,maxvalue=1200)
+        if lo is None:return
+        hi=simpledialog.askinteger('Horizon','Horizon maximal (mois)',parent=self.root,minvalue=lo,maxvalue=1200)
+        if hi is None:return
+        path=filedialog.askopenfilename(parent=self.root,filetypes=[('Inventaires','*.csv *.json')])
+        if path:self.start('tenant-preview',lambda:self.client.prepare_tenant(name,path,(lo,hi)))
     def load_accounts(self):
         if self.pending or self.closed:return
         self.clear_accounts();self.start('accounts',self.client.list_users)
@@ -329,6 +356,8 @@ class Desktop:
         if self.pending or self.closed:return
         self.clear_accounts();self.clear_progress();self.clear_import();self.display('');self.tenant.set('');self.tenant.configure(values=())
         self.start('logout',self.client.logout)
+    def schedule_poll(self):
+        if not self.closed:self.timer=self.root.after(50,self.poll)
     def poll(self):
         self.timer=None
         if self.closed:return
@@ -339,6 +368,15 @@ class Desktop:
             if ok and kind=='login':
                 self.tenant.configure(values=value)
                 if value:self.tenant.set(value[0])
+            if ok and kind=='tenant-preview':
+                p=value
+                if messagebox.askyesno('Créer une entreprise',f'Créer {p.tenant}, révision 1, {p.assets} actifs synthétiques ?\nHorizon {p.horizon[0]}–{p.horizon[1]} mois\nSHA-256 : {p.sha256}',parent=self.root):
+                    self.clear_accounts();self.start('tenant-create',lambda:self.client.commit_import(p));return self.schedule_poll()
+            if kind=='tenant-create':
+                self.clear_accounts();self.clear_progress();self.clear_import();self.display('')
+                self.tenant.configure(values=tuple(self.client.tenants));self.tenant.set('')
+                if ok:
+                    self.status.configure(text='Entreprise créée. Recharger les utilisateurs pour attribuer les accès.')
             if ok and kind=='accounts':
                 self.account_rows=value
                 for name,row in value.items():
@@ -367,6 +405,8 @@ class Desktop:
             self.status.configure(text=('Déconnecté' if kind=='logout' else 'Opération terminée') if ok else 'Opération refusée ou interrompue')
             if kind=='save':
                 self.status.configure(text=f'Nouvelle révision {value} enregistrée.' if ok else 'Enregistrement non confirmé. Reconnectez-vous et vérifiez l’historique avant tout nouvel essai.')
+            if kind=='tenant-create':
+                self.status.configure(text='Entreprise créée, révision 1. Recharger les utilisateurs.' if ok else 'Création non confirmée. Reconnectez-vous et vérifiez les entreprises avant tout nouvel essai.')
             if kind=='account-mutation':
                 self.status.configure(text='Modification confirmée. Recharger les utilisateurs.' if ok else 'Modification non confirmée. Reconnectez-vous et vérifiez le registre avant tout nouvel essai.')
             if self.client.token is None:self.clear_accounts()
