@@ -10,8 +10,8 @@ from .msp_encrypted_workspace import EncryptedWorkspace,driver
 SCHEMA=201
 MAX_EVENTS=100000
 ZERO=b'\0'*32
-OPS=frozenset(('login','logout','clients','history','read','compare','save','list_users','add_user','revoke_user','invalid'))
-STATES=frozenset(('intent','success','permission-refused','invalid-request','connection-refused','operation-refused'))
+OPS=frozenset(('login','logout','clients','history','read','compare','save','list_users','add_user','revoke_user','invalid','save-receipt-v1'))
+STATES=frozenset(('intent','success','permission-refused','invalid-request','connection-refused','operation-refused','recovered-commit'))
 
 class AuditJournal:
     connection=EncryptedWorkspace.connection
@@ -48,14 +48,19 @@ class AuditJournal:
         raw=json.dumps([seq,stamp,correlation,operation,state,previous.hex()],ensure_ascii=True,separators=(',',':')).encode()
         return hmac.digest(self._mac_key,raw,'sha256')
 
-    def append(self,correlation,operation,state):
+    def append(self,correlation,operation,state,*,expected_head=None):
         if type(correlation) is not str or not re.fullmatch('[0-9a-f]{32}',correlation):raise ValueError('invalid correlation')
         if type(operation) is not str or operation not in OPS or type(state) is not str or state not in STATES:raise ValueError('invalid audit event')
+        if state=='recovered-commit' and (operation!='save-receipt-v1' or expected_head is None):raise ValueError('recovery context required')
         with self.connection() as db:
             db.execute('BEGIN IMMEDIATE')
             seq,previous=db.execute('SELECT seq,mac FROM head WHERE singleton=1').fetchone()
             last=db.execute('SELECT seq,mac FROM audit ORDER BY seq DESC LIMIT 1').fetchone()
             if (last or (0,ZERO))!=(seq,previous):raise ValueError('audit head mismatch')
+            if expected_head is not None and expected_head!=(seq,previous):raise ValueError('audit head changed')
+            if state=='recovered-commit':
+                tail=db.execute('SELECT correlation,operation,state FROM audit WHERE seq=?',(seq,)).fetchone()
+                if tail!=(correlation,operation,'intent'):raise ValueError('recovery tail refused')
             seq+=1
             if seq>MAX_EVENTS:raise ValueError('audit capacity reached')
             stamp=datetime.now(timezone.utc).isoformat()
@@ -80,7 +85,7 @@ class AuditJournal:
                 if state=='intent':
                     if correlation in pending:valid=False;break
                     pending[correlation]=operation
-                elif pending.pop(correlation,None)!=operation:
+                elif (state=='recovered-commit' and operation!='save-receipt-v1') or pending.pop(correlation,None)!=operation:
                     valid=False;break
                 previous=mac
             if db.execute('SELECT seq,mac FROM head WHERE singleton=1').fetchone()!=(count,previous):valid=False
