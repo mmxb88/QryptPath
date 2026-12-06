@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from qryptpath.msp_encrypted_workspace import EncryptedWorkspace, load_key
 from qryptpath.msp_access import AccessRegistry
 from qryptpath.msp_service_audit import AuditJournal
