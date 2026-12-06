@@ -1,4 +1,7 @@
 import time
+import json
+from pathlib import Path
+from qryptpath.msp_pilot import assess
 import tkinter as tk
 import unittest
 from qryptpath.msp_windows_client_desktop import Client,Desktop,Refused
@@ -6,6 +9,8 @@ from qryptpath.msp_windows_client_desktop import Client,Desktop,Refused
 NAME='QryptPath-MSP-'+'a'*32
 OWNER='S-1-5-21-1-2-3-1001'
 TOKEN='x'*43
+fixture=json.loads((Path(__file__).resolve().parents[1]/'examples/synthetic.json').read_bytes());fixture['tenant']='alpha'
+REPORT=assess(json.dumps(fixture).encode(),'json',[60,180])
 
 class Fixture:
     def __init__(self):
@@ -15,7 +20,7 @@ class Fixture:
         assert name==NAME and owner==OWNER
         if op==self.refuse:return {'ok':False,'error':'permission-refused'}
         result={'login':TOKEN,'clients':[{'tenant':'alpha','revision':2}],
-                'read':{'tenant':'alpha','revision':2,'report':{'inventory_size':5}},
+                'read':{'tenant':'alpha','revision':2,'report':REPORT},
                 'logout':None}[op]
         if op!='login':assert args['token']==TOKEN
         return {'ok':True,'result':result}
@@ -25,7 +30,7 @@ class ClientTests(unittest.TestCase):
         self.f=Fixture();self.c=Client(NAME,OWNER,self.f)
     def test_scope(self):
         self.assertEqual(self.c.login('analyst','fictional-password'),['alpha'])
-        self.assertEqual(self.c.read('alpha'),{'inventory_size':5})
+        self.assertEqual(self.c.read('alpha'),REPORT)
         with self.assertRaises(Refused):self.c.read('beta')
         self.assertEqual(self.f.calls,['login','clients','read'])
     def test_login_refused(self):
@@ -63,8 +68,13 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(self.d.tenant.get(),'alpha')
         self.d.read();self.wait()
         self.assertIn('inventory_size',self.d.report.get('1.0','end'))
+        self.assertEqual(len(self.d.tree.get_children()),5)
+        self.assertIn('5 actifs',self.d.metrics.cget('text'))
+        self.d.tree.selection_set(self.d.tree.get_children()[0]);self.d.select_asset()
+        self.assertIn('Dépendances',self.d.detail.cget('text'))
         self.d.logout();self.wait()
         self.assertFalse(self.d.report.get('1.0','end').strip())
+        self.assertFalse(self.d.tree.get_children());self.assertEqual(self.d.metrics.cget('text'),'')
         self.assertIsNone(self.c.token)
     def test_close_logout(self):
         self.login();self.d.close()
