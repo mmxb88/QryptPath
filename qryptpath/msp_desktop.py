@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 from .msp_pilot import assess, render_html, MAX_BYTES, LABELS
+from .msp_cert_inventory import assess_store, render_store
 
 
 class Session:
@@ -25,11 +26,18 @@ class Session:
         self.report = assess(raw, fmt, horizon, tenant or None)
         return self.report
 
+    def analyze_certificates(self, path):
+        self.clear()
+        with Path(path).open('rb') as stream:
+            raw = stream.read(2_000_001)
+        self.report = assess_store(raw)
+        return self.report
+
     def export(self, path, fmt, language):
         if self.report is None:
             raise ValueError('analyze inventory first')
         if fmt == 'html':
-            body = render_html(self.report, language)
+            body = render_store(self.report, language) if 'location' in self.report else render_html(self.report, language)
         elif fmt == 'json':
             body = json.dumps(self.report, ensure_ascii=False, indent=2, sort_keys=True)
         else:
@@ -79,6 +87,7 @@ def build(root):
             actions.grid(row=5,column=0,columnspan=3,sticky='w',pady=8)
             self.analyze_button=ttk.Button(actions,text='Analyser',command=self.analyze)
             self.analyze_button.pack(side='left')
+            ttk.Button(actions,text='Importer certificats',command=self.certificates).pack(side='left',padx=8)
             self.html_button=ttk.Button(actions,text='Exporter HTML',command=lambda:self.save('html'),state='disabled')
             self.html_button.pack(side='left',padx=8)
             self.json_button=ttk.Button(actions,text='Exporter JSON',command=lambda:self.save('json'),state='disabled')
@@ -143,6 +152,25 @@ def build(root):
             self.html_button.configure(state='normal')
             self.json_button.configure(state='normal')
             self.status.set('Analyse terminée. Les rapports locaux sont en clair : protéger leur accès.')
+
+        def certificates(self):
+            path=filedialog.askopenfilename(parent=root,filetypes=[('Inventaire certificats','*.json')])
+            if not path: return
+            self.invalidate()
+            self.path.set('')
+            try:
+                r=self.session.analyze_certificates(path)
+            except (ValueError,TypeError,OSError,RecursionError) as exc:
+                self.status.set('Inventaire certificats refusé : '+type(exc).__name__)
+                messagebox.showerror('Import refusé','Vérifiez le rapport du collecteur Windows.',parent=root)
+                return
+            for row in r['rows']:
+                for a in row['classification']:
+                    self.tree.insert('','end',values=(a['field'],a['algorithm'] or a['oid'],a['classification'],'—','—'))
+            self.summary.configure(text=f"{r['total']} certificats observés · {r['counts']['public-key']['classical']} clés classiques · {r['counts']['certificate-signature']['classical']} signatures classiques")
+            self.html_button.configure(state='normal')
+            self.json_button.configure(state='normal')
+            self.status.set('Métadonnées agrégées non vérifiées. Chaque ligne représente un champ algorithmique, pas un certificat distinct.')
 
         def save(self,fmt):
             if self.session.report is None: return
