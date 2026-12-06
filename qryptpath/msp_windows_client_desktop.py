@@ -11,6 +11,7 @@ from .msp_dashboard import dashboard,revision_history,progress
 from .msp_pilot import LABELS
 from .msp_client_export import export_inventory
 from .msp_client_import import prepare_file,prepare,arguments,PreparedImport
+from .msp_client_accounts import account_directory,new_account
 
 class Refused(ValueError):pass
 
@@ -73,6 +74,23 @@ class Client:
             raise
         self.tenants[p.tenant]=revision
         return revision
+    def list_users(self):
+        if self.token is None:raise Refused('not connected')
+        return account_directory(self.call('list_users',token=self.token))
+    def mutate_account(self,operation,**args):
+        if self.token is None:raise Refused('not connected')
+        try:
+            if self.call(operation,token=self.token,**args) is not None:raise Refused('unexpected mutation result')
+        except Exception:
+            # A lost response may conceal an account mutation. No retry.
+            try:self.logout()
+            except Exception:pass
+            raise
+    def add_user(self,username,password,role,tenant):
+        self.mutate_account('add_user',**new_account(username,password,role,tenant,self.tenants))
+    def revoke_user(self,username):
+        from .core import identifier
+        self.mutate_account('revoke_user',username=identifier(username))
     def history(self,tenant):
         if self.token is None or tenant not in self.tenants:raise Refused('selection refused')
         return revision_history(self.call('history',token=self.token,tenant=tenant))
@@ -126,6 +144,24 @@ class Desktop:
         self.preview_button=ttk.Button(imp,text='Choisir et valider un fichier',command=self.preview_import);self.preview_button.pack(anchor='w',pady=8)
         self.import_preview=ttk.Label(imp,text='',wraplength=900);self.import_preview.pack(anchor='w',pady=8)
         self.save_button=ttk.Button(imp,text='Confirmer la nouvelle révision',command=self.save_import);self.save_button.pack(anchor='w',pady=8)
+        accounts=ttk.Frame(self.tabs,padding=8);self.tabs.add(accounts,text='Administration')
+        self.account_rows={}
+        self.account_load=ttk.Button(accounts,text='Charger les utilisateurs (admin)',command=self.load_accounts);self.account_load.pack(anchor='w')
+        self.account_tree=ttk.Treeview(accounts,columns=('user','role','tenant','active'),show='headings',height=8,selectmode='browse')
+        for k,h in zip(('user','role','tenant','active'),('Utilisateur','Rôle','Entreprise','État')):
+            self.account_tree.heading(k,text=h);self.account_tree.column(k,width=170)
+        self.account_tree.pack(fill='both',expand=True,pady=8)
+        self.account_tree.bind('<<TreeviewSelect>>',lambda e:self.sync())
+        entry=ttk.Frame(accounts);entry.pack(fill='x')
+        self.account_fields={}
+        for k,label in (('username','Utilisateur'),('password','Mot de passe'),('role','Rôle'),('tenant','Entreprise')):
+            col=len(self.account_fields)
+            ttk.Label(entry,text=label).grid(row=0,column=col,sticky='w')
+            w=ttk.Combobox(entry,width=19,state='disabled') if k in ('role','tenant') else ttk.Entry(entry,width=20,show='*' if k=='password' else '')
+            w.grid(row=1,column=col,padx=3,sticky='ew');self.account_fields[k]=w
+        self.account_fields['role'].configure(values=('viewer','analyst'))
+        self.account_add=ttk.Button(accounts,text='Créer le compte',command=self.add_account);self.account_add.pack(side='left',pady=8)
+        self.account_revoke=ttk.Button(accounts,text='Révoquer le compte sélectionné',command=self.revoke_account);self.account_revoke.pack(side='left',padx=8)
         self.tenant.bind('<<ComboboxSelected>>',self.tenant_changed)
         self.metrics=ttk.Label(overview,text='',wraplength=940);self.metrics.pack(anchor='w',pady=4)
         self.limits=ttk.Label(overview,text='Inventaire déclaré, non vérifié. Horizon hypothétique. Calendrier minimal sans contrainte de ressources.',wraplength=940);self.limits.pack(anchor='w',pady=4)
@@ -153,6 +189,14 @@ class Desktop:
         self.read_button.configure(state='normal' if active and not self.pending else 'disabled')
         self.tenant.configure(state='readonly' if active and not self.pending else 'disabled')
         available=active and not self.pending
+        admin=available and bool(self.account_rows)
+        self.account_load.configure(state='normal' if available else 'disabled')
+        self.account_add.configure(state='normal' if admin else 'disabled')
+        selected=self.account_tree.selection()
+        row=self.account_rows.get(selected[0]) if selected else None
+        self.account_revoke.configure(state='normal' if admin and row and row['role']!='admin' and row['active'] else 'disabled')
+        self.account_fields['tenant'].configure(values=tuple(self.client.tenants) if admin else ())
+        for k,w in self.account_fields.items():w.configure(state=('readonly' if k in ('role','tenant') else 'normal') if admin else 'disabled')
         ready=available and self.history_tenant==self.tenant.get() and len(self.history_rows)>1
         self.history_button.configure(state='normal' if available else 'disabled')
         permitted=available and self.tenant.get() in self.client.tenants
@@ -162,6 +206,32 @@ class Desktop:
         self.export_button.configure(state='normal' if available and self.tenant.get() in self.client.tenants else 'disabled')
         self.compare_button.configure(state='normal' if ready else 'disabled')
         for widget in (self.before,self.after):widget.configure(state='readonly' if ready else 'disabled')
+    def clear_accounts(self):
+        self.account_rows={}
+        self.account_tree.delete(*self.account_tree.get_children())
+        for k,w in self.account_fields.items():
+            w.configure(state='normal');w.delete(0,'end')
+    def load_accounts(self):
+        if self.pending or self.closed:return
+        self.clear_accounts();self.start('accounts',self.client.list_users)
+    def add_account(self):
+        if self.pending or self.closed or not self.account_rows:return
+        args={k:w.get() for k,w in self.account_fields.items()}
+        self.account_fields['password'].delete(0,'end')
+        try:new_account(**args,tenants=self.client.tenants)
+        except ValueError:
+            self.status.configure(text='Compte, rôle, entreprise ou mot de passe invalide (24–128 caractères ASCII).');return
+        if args['username'] in self.account_rows:return
+        if not messagebox.askyesno('Créer un compte',f"Confirmer {args['username']} : {args['role']} / {args['tenant']} ?",parent=self.root):return
+        self.clear_accounts();self.start('account-mutation',lambda:self.client.add_user(**args))
+    def revoke_account(self):
+        if self.pending or self.closed:return
+        selected=self.account_tree.selection()
+        row=self.account_rows.get(selected[0]) if selected else None
+        if not row or row['role']=='admin' or not row['active']:return
+        name=row['username']
+        if not messagebox.askyesno('Révoquer le compte',f"Révoquer {name} et ses sessions ? Cette action est irréversible.",parent=self.root):return
+        self.clear_accounts();self.start('account-mutation',lambda:self.client.revoke_user(name))
     def progress_display(self,text):
         self.progress_text.configure(state='normal');self.progress_text.delete('1.0','end')
         self.progress_text.insert('1.0',text);self.progress_text.configure(state='disabled')
@@ -247,7 +317,7 @@ class Desktop:
         threading.Thread(target=work,daemon=True).start()
     def login(self):
         if self.pending or self.closed:return
-        self.clear_progress();self.clear_import()
+        self.clear_accounts();self.clear_progress();self.clear_import()
         user=self.user.get();password=self.password.get();self.password.delete(0,'end')
         self.display('')
         self.start('login',lambda:self.client.login(user,password))
@@ -257,7 +327,7 @@ class Desktop:
         self.start('read',lambda:self.client.read(tenant))
     def logout(self):
         if self.pending or self.closed:return
-        self.clear_progress();self.clear_import();self.display('');self.tenant.set('');self.tenant.configure(values=())
+        self.clear_accounts();self.clear_progress();self.clear_import();self.display('');self.tenant.set('');self.tenant.configure(values=())
         self.start('logout',self.client.logout)
     def poll(self):
         self.timer=None
@@ -269,6 +339,14 @@ class Desktop:
             if ok and kind=='login':
                 self.tenant.configure(values=value)
                 if value:self.tenant.set(value[0])
+            if ok and kind=='accounts':
+                self.account_rows=value
+                for name,row in value.items():
+                    self.account_tree.insert('','end',iid=name,values=(name,row['role'],row['tenant'] or 'Toutes','Actif' if row['active'] else 'Révoqué'))
+            if kind=='account-mutation':
+                self.clear_accounts()
+                if self.client.token is None:
+                    self.clear_import();self.clear_progress();self.display('');self.tenant.set('');self.tenant.configure(values=())
             if ok and kind=='preview':
                 self.prepared=value
                 self.import_preview.configure(text=f"{value.tenant} — {value.assets} actifs | Révision {value.expected_revision} → {value.expected_revision+1} | Horizon {value.horizon[0]}–{value.horizon[1]} mois\nSHA-256 : {value.sha256}\nAucune donnée envoyée au serveur.")
@@ -289,6 +367,9 @@ class Desktop:
             self.status.configure(text=('Déconnecté' if kind=='logout' else 'Opération terminée') if ok else 'Opération refusée ou interrompue')
             if kind=='save':
                 self.status.configure(text=f'Nouvelle révision {value} enregistrée.' if ok else 'Enregistrement non confirmé. Reconnectez-vous et vérifiez l’historique avant tout nouvel essai.')
+            if kind=='account-mutation':
+                self.status.configure(text='Modification confirmée. Recharger les utilisateurs.' if ok else 'Modification non confirmée. Reconnectez-vous et vérifiez le registre avant tout nouvel essai.')
+            if self.client.token is None:self.clear_accounts()
             self.sync()
         if self.closing and not self.pending:
             self.close()
@@ -303,7 +384,7 @@ class Desktop:
         if self.client.token is not None:
             self.logout()
             return
-        self.closed=True;self.clear_import();self.clear_progress();self.display('');self.password.delete(0,'end');self.root.destroy()
+        self.closed=True;self.clear_accounts();self.clear_import();self.clear_progress();self.display('');self.password.delete(0,'end');self.root.destroy()
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
