@@ -40,3 +40,7 @@ This build adds the local MSP Control Center and optional SQLCipher 4 encrypted 
 ## DPAPI, backup and session controls candidate
 
 The updated executable supports current-user Windows DPAPI envelopes, encrypted inventory backup and restore to new databases, and local session locking. A raw key may be wrapped without deleting the original, which remains a sensitive recovery file. DPAPI-only generated keys have no independent recovery copy. Source and export reports remain plaintext. This portable single-operator edition is distinct from the Linux authorization service and its audit journal. No TPM or Windows 10 specific qualification, digital signature or production certification is asserted.
+
+## Per-user installer candidate
+
+The Inno Setup installer installs the same Windows x64 payload to the current user's local application programs directory and adds Start Menu shortcuts and an uninstall entry. It does not request elevation, install a service, configure networking, scan certificates automatically or install client data. Keep databases, keys, inventories and reports in independently protected locations outside the installation directory. Uninstall tracks installed files only; it does not recursively delete arbitrary user data. The installer is unsigned and this pilot does not claim independent security review or Windows 10 qualification. The build checks the installed executable and preserves a synthetic protected database outside the installation directory through uninstall. No automatic updates or paid signing certificate are included.
