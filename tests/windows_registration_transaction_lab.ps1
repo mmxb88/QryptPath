@@ -56,7 +56,9 @@ try {
         Write-Host 'REGISTRATION_NATIVE_STOPPED_OBSERVED'
         throw 'Injected after-registration failure'
     } -AuthorizeSynthetic
-    if (-not $observed.stopped -or $r -ne 'rolled-back' -or (Get-QryptPathLabStatus -Plan $plan) -ne 'NotRegistered') { throw 'After-mutation compensation failed' }
+    $stateAfter=Get-QryptPathLabStatus -Plan $plan
+    Write-Output "REGISTRATION_AFTER_READBACK observed=$($observed.stopped) scalar=$($r -is [string]) state=$stateAfter"
+    if (-not $observed.stopped -or $r -isnot [string] -or $r -cne 'rolled-back' -or $stateAfter -ne 'NotRegistered') { throw 'After-mutation compensation failed' }
     Assert-Private
     Write-Output 'REGISTRATION_AFTER_FAILURE_OK'
     $r=Invoke-QryptPathRegistrationTransaction -Plan $plan -Credential $credential -PostRegistrationCheck { $true } -AuthorizeSynthetic
