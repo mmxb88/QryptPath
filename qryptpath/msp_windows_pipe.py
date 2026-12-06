@@ -1,0 +1,138 @@
+"""Native local named-pipe admission primitive; no credentials or service dispatch yet."""
+import ctypes
+import re
+import sys
+import time
+from ctypes import wintypes as W
+
+SID=re.compile(r'S-1-5-21-(?:[0-9]{1,10}-){3}[0-9]{1,10}\Z')
+NAME=re.compile(r'QryptPath-MSP-[0-9a-f]{32}\Z')
+CLIENT_ACCESS=0x00120003 # SYNCHRONIZE, READ_CONTROL, FILE_READ_DATA, FILE_WRITE_DATA
+FIRST_INSTANCE=0x00080000
+REJECT_REMOTE=8
+PIPE_NOWAIT=1
+INVALID=ctypes.c_void_p(-1).value
+
+def sid(value):
+    if type(value) is not str or not SID.fullmatch(value):raise ValueError('explicit local/domain account SID required')
+    nums=value.split('-')[4:]
+    if any(str(int(n))!=n or int(n)>0xffffffff for n in nums) or int(nums[-1])<1000:
+        raise ValueError('noncanonical or built-in SID')
+    return value
+
+def descriptor(owner,client):
+    owner,client=sid(owner),sid(client)
+    if owner==client:raise ValueError('separate service and client identities required')
+    # No generic write for client: it would include FILE_CREATE_PIPE_INSTANCE.
+    return f'O:{owner}D:P(A;;GA;;;{owner})(A;;0x{CLIENT_ACCESS:08x};;;{client})'
+
+def pipe_path(name):
+    if type(name) is not str or not NAME.fullmatch(name):raise ValueError('invalid pipe name')
+    return '\\\\.\\pipe\\'+name
+
+class SA(ctypes.Structure):
+    _fields_=[('nLength',W.DWORD),('lpSecurityDescriptor',ctypes.c_void_p),('bInheritHandle',W.BOOL)]
+
+def bind(lib,name,args,result):
+    f=getattr(lib,name);f.argtypes=args;f.restype=result
+    return f
+
+class Native:
+    def __init__(self):
+        if sys.platform!='win32':raise OSError('Windows required')
+        k=ctypes.WinDLL('kernel32.dll',use_last_error=True,winmode=0x800)
+        a=ctypes.WinDLL('advapi32.dll',use_last_error=True,winmode=0x800)
+        P=ctypes.c_void_p;D=W.DWORD;H=W.HANDLE;B=W.BOOL
+        self.close=bind(k,'CloseHandle',[H],B)
+        self.local_free=bind(k,'LocalFree',[P],P)
+        self.convert=bind(a,'ConvertStringSecurityDescriptorToSecurityDescriptorW',[W.LPCWSTR,D,ctypes.POINTER(P),ctypes.POINTER(D)],B)
+        self.create=bind(k,'CreateNamedPipeW',[W.LPCWSTR,D,D,D,D,D,D,ctypes.POINTER(SA)],H)
+        self.connect=bind(k,'ConnectNamedPipe',[H,P],B)
+        self.disconnect=bind(k,'DisconnectNamedPipe',[H],B)
+        self.open=bind(k,'CreateFileW',[W.LPCWSTR,D,D,P,D,D,H],H)
+        self.read=bind(k,'ReadFile',[H,P,D,ctypes.POINTER(D),P],B)
+        self.write=bind(k,'WriteFile',[H,P,D,ctypes.POINTER(D),P],B)
+        self.current=bind(k,'GetCurrentProcess',[],H)
+        self.token=bind(a,'OpenProcessToken',[H,D,ctypes.POINTER(H)],B)
+        self.token_info=bind(a,'GetTokenInformation',[H,D,P,D,ctypes.POINTER(D)],B)
+        self.sid_string=bind(a,'ConvertSidToStringSidW',[P,ctypes.POINTER(P)],B)
+
+    def current_sid(self):
+        h=W.HANDLE()
+        if not self.token(self.current(),8,ctypes.byref(h)):raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            n=W.DWORD()
+            self.token_info(h,1,None,0,ctypes.byref(n))
+            if not 0<n.value<=65536:raise OSError('token size')
+            b=ctypes.create_string_buffer(n.value)
+            if not self.token_info(h,1,b,n.value,ctypes.byref(n)):raise ctypes.WinError(ctypes.get_last_error())
+            p=ctypes.cast(b,ctypes.POINTER(ctypes.c_void_p))[0]
+            s=ctypes.c_void_p()
+            if not self.sid_string(p,ctypes.byref(s)):raise ctypes.WinError(ctypes.get_last_error())
+            try:return ctypes.wstring_at(s)
+            finally:self.local_free(s)
+        finally:self.close(h)
+
+class Endpoint:
+    """One server instance, no TCP, no default DACL, no remote clients."""
+    def __init__(self,name,client_sid):
+        self.api=Native()
+        self.path=pipe_path(name)
+        owner=self.api.current_sid()
+        self.sddl=descriptor(owner,client_sid)
+        p=ctypes.c_void_p()
+        if not self.api.convert(self.sddl,1,ctypes.byref(p),None):
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            attrs=SA(ctypes.sizeof(SA),p,False)
+            h=self.api.create(self.path,3|FIRST_INSTANCE,PIPE_NOWAIT|REJECT_REMOTE,1,65536,65536,0,ctypes.byref(attrs))
+            if h in (None,INVALID):raise ctypes.WinError(ctypes.get_last_error())
+            self.handle=h
+        finally:self.api.local_free(p)
+
+    def __enter__(self):return self
+    def __exit__(self,*args):self.close()
+    def close(self):
+        if self.handle is not None:
+            self.api.close(self.handle)
+            self.handle=None
+
+    def accept(self,timeout=3):
+        if not 0<timeout<=15:raise ValueError('invalid timeout')
+        until=time.monotonic()+timeout
+        while time.monotonic()<until:
+            ok=self.api.connect(self.handle,None)
+            if not ok:
+                err=ctypes.get_last_error()
+                if err==535:return # ERROR_PIPE_CONNECTED
+                if err!=536:raise ctypes.WinError(err) # ERROR_PIPE_LISTENING
+            time.sleep(.01)
+        raise TimeoutError('pipe accept timed out')
+
+    def receive_probe(self,timeout=3):
+        # Fixed-size synthetic probe, not credential transport.
+        if not 0<timeout<=15:raise ValueError('invalid timeout')
+        until=time.monotonic()+timeout
+        result=bytearray()
+        while time.monotonic()<until and len(result)<16:
+            b=ctypes.create_string_buffer(16-len(result));n=W.DWORD()
+            if self.api.read(self.handle,b,len(b),ctypes.byref(n),None):
+                if n.value:result.extend(b.raw[:n.value])
+            else:
+                err=ctypes.get_last_error()
+                if err!=232:raise ctypes.WinError(err)
+            if len(result)<16:time.sleep(.01)
+        if len(result)!=16:raise TimeoutError('probe incomplete')
+        return bytes(result)
+
+def synthetic_client(name,payload):
+    if type(payload) is not bytes or len(payload)!=16:raise ValueError('synthetic probe requires 16 bytes')
+    api=Native()
+    # SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION; no server impersonation.
+    h=api.open(pipe_path(name),CLIENT_ACCESS,0,None,3,0x00110000,None)
+    if h in (None,INVALID):raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        n=W.DWORD();b=ctypes.create_string_buffer(payload)
+        if not api.write(h,b,len(payload),ctypes.byref(n),None):raise ctypes.WinError(ctypes.get_last_error())
+        if n.value!=len(payload):raise OSError('probe write incomplete')
+    finally:api.close(h)
