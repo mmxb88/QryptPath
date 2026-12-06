@@ -13,6 +13,7 @@ from .msp_client_export import export_inventory
 from .msp_client_import import prepare_file,prepare,arguments,PreparedImport
 from .msp_client_accounts import account_directory,new_account
 from .msp_discovery_session import DiscoverySession
+from .msp_tls_discovery import observe as observe_tls, validate_endpoint
 from .msp_discovery_draft import append_draft,read_base
 
 class Refused(ValueError):pass
@@ -195,6 +196,16 @@ class Desktop:
         self.discovery_tree.configure(selectmode='browse')
         self.discovery_tree.bind('<<TreeviewSelect>>',lambda e:self.sync())
         self.discovery_draft=ttk.Button(discovery,text='Préparer un actif à partir de la sélection',command=self.draft_discovery);self.discovery_draft.pack(anchor='w',pady=6)
+        tls=ttk.Frame(self.tabs,padding=8);self.tabs.add(tls,text='Observation TLS')
+        self.tls_result=None
+        ttk.Label(tls,text='Un service autorisé à la fois. Pas de balayage réseau, pas de requête applicative, aucune conclusion PQC.',wraplength=940).pack(anchor='w',pady=6)
+        tls_controls=ttk.Frame(tls);tls_controls.pack(fill='x')
+        ttk.Label(tls_controls,text='DNS / IP').pack(side='left')
+        self.tls_host=ttk.Entry(tls_controls,width=35);self.tls_host.pack(side='left',padx=6)
+        ttk.Label(tls_controls,text='Port').pack(side='left')
+        self.tls_port=ttk.Entry(tls_controls,width=7);self.tls_port.insert(0,'443');self.tls_port.pack(side='left',padx=6)
+        self.tls_button=ttk.Button(tls_controls,text='Observer TLS',command=self.collect_tls);self.tls_button.pack(side='left')
+        self.tls_text=tk.Text(tls,wrap='word',state='disabled');self.tls_text.pack(fill='both',expand=True,pady=8)
         self.discovery_location.bind('<<ComboboxSelected>>',self.discovery_scope_changed)
         self.discovery_store.bind('<<ComboboxSelected>>',self.discovery_scope_changed)
         self.tenant.bind('<<ComboboxSelected>>',self.tenant_changed)
@@ -225,6 +236,7 @@ class Desktop:
         self.tenant.configure(state='readonly' if active and not self.pending else 'disabled')
         available=active and not self.pending
         self.discovery_button.configure(state='normal' if available else 'disabled')
+        for w in (self.tls_host,self.tls_port,self.tls_button):w.configure(state='normal' if available else 'disabled')
         self.discovery_draft.configure(state='normal' if available and self.discovery.raw is not None and self.discovery_tree.selection() and self.tenant.get() in self.client.tenants else 'disabled')
         for w in (self.discovery_location,self.discovery_store):w.configure(state='readonly' if available else 'disabled')
         admin=available and bool(self.account_rows)
@@ -246,7 +258,24 @@ class Desktop:
         self.export_button.configure(state='normal' if available and self.tenant.get() in self.client.tenants else 'disabled')
         self.compare_button.configure(state='normal' if ready else 'disabled')
         for widget in (self.before,self.after):widget.configure(state='readonly' if ready else 'disabled')
+    def clear_tls(self):
+        self.tls_result=None
+        self.tls_text.configure(state='normal');self.tls_text.delete('1.0','end');self.tls_text.configure(state='disabled')
+    def collect_tls(self):
+        if self.pending or self.closed or self.client.token is None:return
+        self.clear_tls()
+        try:
+            host,port=validate_endpoint(self.tls_host.get(),int(self.tls_port.get()))
+        except (ValueError,TypeError):
+            self.status.configure(text='Un nom DNS ou une adresse IP et un port valides sont requis.');return
+        if not messagebox.askyesno('Observation TLS autorisée',f'Confirmez-vous la permission de contacter {host}:{port}, y compris ses adresses résolues ? Une observation TLS avec vérification du certificat, sans requête applicative.',parent=self.root):return
+        self.start('tls',lambda:observe_tls(host,port,authorized=True))
+    def present_tls(self,r):
+        self.tls_result=r
+        lines=[f"{r['host']}:{r['port']}",f"Protocole : {r['protocol']}",f"Suite : {r['cipher_suite']}",f"SHA-256 du certificat : {r['certificate_sha256']}",f"UTC : {r['observed_at']}",'Confiance : profil local et nom du serveur vérifiés.','Groupe négocié et signature du certificat : non observés.','Statut postquantique : inconnu.','Aucune conclusion de conformité, de révocation ou de couverture complète.']
+        self.tls_text.configure(state='normal');self.tls_text.insert('1.0','\n'.join(lines));self.tls_text.configure(state='disabled')
     def clear_discovery(self):
+        self.clear_tls()
         self.discovery.clear()
         self.discovery_tree.delete(*self.discovery_tree.get_children())
         self.discovery_summary.configure(text='')
@@ -460,6 +489,9 @@ class Desktop:
                 self.tenant.configure(values=tuple(self.client.tenants));self.tenant.set('')
                 if ok:
                     self.status.configure(text='Entreprise créée. Recharger les utilisateurs pour attribuer les accès.')
+            if kind=='tls':
+                if ok and not self.closing:self.present_tls(value)
+                else:self.clear_tls()
             if kind=='discovery':
                 if ok and not self.closing:self.present_discovery(value)
                 else:self.clear_discovery()
