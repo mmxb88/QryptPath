@@ -8,6 +8,7 @@ from pathlib import Path
 from .msp_workspace import Workspace
 from .msp_pilot import MAX_BYTES
 from .msp_encrypted_workspace import EncryptedWorkspace, load_key, generate_key
+from .msp_workspace_backup import copy_workspace
 
 
 def main(argv=None):
@@ -18,6 +19,10 @@ def main(argv=None):
     commands.add_parser('create')
     commands.add_parser('generate-key')
     commands.add_parser('integrity')
+    for operation in ('backup','restore'):
+        b=commands.add_parser(operation)
+        b.add_argument('destination',type=Path)
+        b.add_argument('--destination-key-file',type=Path,required=True)
     commands.add_parser('clients')
     h=commands.add_parser('history'); h.add_argument('tenant')
     s=commands.add_parser('save'); s.add_argument('tenant'); s.add_argument('inventory',type=Path)
@@ -41,7 +46,10 @@ def main(argv=None):
             result={'created':True,'storage':'sqlcipher' if a.key_file else 'local-plaintext','operator':'single'}
         else:
             w=EncryptedWorkspace(a.workspace,load_key(a.key_file)) if a.key_file else Workspace(a.workspace)
-            if a.command=='integrity':
+            if a.command in ('backup','restore'):
+                result=copy_workspace(w,a.destination,load_key(a.destination_key_file))
+                result['operation']=a.command
+            elif a.command=='integrity':
                 if not isinstance(w,EncryptedWorkspace): raise ValueError('encrypted profile required')
                 if not w.integrity(): raise ValueError('integrity failed')
                 result={'integrity':True}
