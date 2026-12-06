@@ -220,6 +220,9 @@ def lab_discovery_test(pipe,owner,credential_path):
         if not d.closed:root.destroy()
 
 if __name__=='__main__':
+    if len(sys.argv)==7 and sys.argv[1] in ('--lab-tls-save','--lab-tls-restart'):
+        from msp_frozen_tls_persistence_lab import run
+        raise SystemExit(run(*sys.argv[2:],restart=sys.argv[1]=='--lab-tls-restart'))
     if len(sys.argv)==4 and sys.argv[1]=='--lab-tls-test':
         if not getattr(sys,'frozen',False):raise ValueError('frozen executable required')
         import ssl
