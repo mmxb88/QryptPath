@@ -2,6 +2,7 @@
 import json
 import sys
 import tempfile
+import subprocess
 from pathlib import Path
 from qryptpath.msp_desktop import main, build
 from qryptpath.msp_local_discovery import collect_windows
@@ -42,9 +43,26 @@ def smoke(output):
     return 0
 
 
+def collect_report(location,store,output):
+    """Explicit opt-in local collection; no implicit scan or file overwrite."""
+    try:
+        p=Path(output)
+        if p.exists():
+            raise FileExistsError('choose a new output path')
+        r=collect_windows(location,store)
+        with p.open('x',encoding='utf-8') as f:
+            json.dump(r,f,ensure_ascii=False,indent=2,sort_keys=True)
+            f.write('\n')
+    except (ValueError,TypeError,OSError,KeyError,RecursionError,subprocess.SubprocessError):
+        return 2
+    return 0
+
+
 if __name__=='__main__':
     if len(sys.argv)==3 and sys.argv[1]=='--self-test':
         raise SystemExit(smoke(sys.argv[2]))
+    if len(sys.argv)==5 and sys.argv[1]=='--collect-report':
+        raise SystemExit(collect_report(*sys.argv[2:]))
     if len(sys.argv)!=1:
         raise SystemExit(2)
     raise SystemExit(main())
