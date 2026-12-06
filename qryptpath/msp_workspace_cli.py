@@ -7,13 +7,17 @@ import sys
 from pathlib import Path
 from .msp_workspace import Workspace
 from .msp_pilot import MAX_BYTES
+from .msp_encrypted_workspace import EncryptedWorkspace, load_key, generate_key
 
 
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('workspace',type=Path)
+    p.add_argument('--key-file',type=Path,help='explicit encrypted SQLCipher profile; no fallback')
     commands=p.add_subparsers(dest='command',required=True)
     commands.add_parser('create')
+    commands.add_parser('generate-key')
+    commands.add_parser('integrity')
     commands.add_parser('clients')
     h=commands.add_parser('history'); h.add_argument('tenant')
     s=commands.add_parser('save'); s.add_argument('tenant'); s.add_argument('inventory',type=Path)
@@ -24,12 +28,24 @@ def main(argv=None):
     c=commands.add_parser('compare'); c.add_argument('tenant'); c.add_argument('before',type=int); c.add_argument('after',type=int)
     a=p.parse_args(argv)
     try:
-        if a.command=='create':
-            Workspace.create(a.workspace)
-            result={'created':True,'storage':'local-plaintext','operator':'single'}
+        if a.command=='generate-key':
+            if a.key_file is None: raise ValueError('explicit key-file required')
+            if a.workspace.absolute()==a.key_file.absolute(): raise ValueError('separate key and database required')
+            generate_key(a.key_file)
+            result={'key_created':True}
+        elif a.command=='create':
+            if a.key_file is None:
+                Workspace.create(a.workspace)
+            else:
+                EncryptedWorkspace.create(a.workspace,load_key(a.key_file))
+            result={'created':True,'storage':'sqlcipher' if a.key_file else 'local-plaintext','operator':'single'}
         else:
-            w=Workspace(a.workspace)
-            if a.command=='clients': result=w.clients()
+            w=EncryptedWorkspace(a.workspace,load_key(a.key_file)) if a.key_file else Workspace(a.workspace)
+            if a.command=='integrity':
+                if not isinstance(w,EncryptedWorkspace): raise ValueError('encrypted profile required')
+                if not w.integrity(): raise ValueError('integrity failed')
+                result={'integrity':True}
+            elif a.command=='clients': result=w.clients()
             elif a.command=='history': result=w.history(a.tenant)
             elif a.command=='read': result=w.read(a.tenant,a.revision)
             elif a.command=='compare': result=w.compare(a.tenant,a.before,a.after)
