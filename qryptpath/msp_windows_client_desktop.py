@@ -10,6 +10,7 @@ from .msp_windows_overlapped import request
 from .msp_dashboard import dashboard,revision_history,progress
 from .msp_pilot import LABELS
 from .msp_client_export import export_inventory
+from .msp_client_import import prepare_file,prepare,arguments,PreparedImport
 
 class Refused(ValueError):pass
 
@@ -55,6 +56,23 @@ class Client:
         # Fetch again through the service; never export a cached or revoked session.
         report=self.read(tenant)
         return export_inventory(report,tenant,self.tenants[tenant],destination,language)
+    def prepare_import(self,tenant,path,horizon):
+        if self.token is None or tenant not in self.tenants:raise Refused('selection refused')
+        return prepare_file(path,tenant,self.tenants[tenant],horizon)
+    def commit_import(self,p):
+        if not isinstance(p,PreparedImport) or self.token is None or self.tenants.get(p.tenant)!=p.expected_revision:
+            raise Refused('stale preview')
+        if prepare(p.raw,p.fmt,p.tenant,p.expected_revision,p.horizon)!=p:raise Refused('invalid preview')
+        try:
+            revision=self.call('save',**arguments(p,self.token))
+            if type(revision) is not int or revision!=p.expected_revision+1:raise Refused('unexpected revision')
+        except Exception:
+            # A lost response can conceal a successful commit. Never retry the save.
+            try:self.logout()
+            except Exception:pass
+            raise
+        self.tenants[p.tenant]=revision
+        return revision
     def history(self,tenant):
         if self.token is None or tenant not in self.tenants:raise Refused('selection refused')
         return revision_history(self.call('history',token=self.token,tenant=tenant))
@@ -98,6 +116,16 @@ class Desktop:
         self.after=ttk.Combobox(toolbar,width=8,state='disabled');self.after.pack(side='left')
         self.compare_button=ttk.Button(toolbar,text='Comparer avant / après',command=self.compare);self.compare_button.pack(side='left',padx=6)
         self.progress_text=tk.Text(track,wrap='word',state='disabled');self.progress_text.pack(fill='both',expand=True,pady=8)
+        imp=ttk.Frame(self.tabs,padding=8);self.tabs.add(imp,text='Importer un inventaire')
+        self.prepared=None
+        ttk.Label(imp,text='CSV ou JSON synthétique. Le serveur contrôle les autorisations et la révision.',wraplength=940).pack(anchor='w',pady=8)
+        horizon=ttk.Frame(imp);horizon.pack(fill='x')
+        ttk.Label(horizon,text='Horizon scénario (mois) :').pack(side='left')
+        self.horizon_lo=ttk.Entry(horizon,width=7);self.horizon_lo.pack(side='left',padx=5)
+        self.horizon_hi=ttk.Entry(horizon,width=7);self.horizon_hi.pack(side='left',padx=5)
+        self.preview_button=ttk.Button(imp,text='Choisir et valider un fichier',command=self.preview_import);self.preview_button.pack(anchor='w',pady=8)
+        self.import_preview=ttk.Label(imp,text='',wraplength=900);self.import_preview.pack(anchor='w',pady=8)
+        self.save_button=ttk.Button(imp,text='Confirmer la nouvelle révision',command=self.save_import);self.save_button.pack(anchor='w',pady=8)
         self.tenant.bind('<<ComboboxSelected>>',self.tenant_changed)
         self.metrics=ttk.Label(overview,text='',wraplength=940);self.metrics.pack(anchor='w',pady=4)
         self.limits=ttk.Label(overview,text='Inventaire déclaré, non vérifié. Horizon hypothétique. Calendrier minimal sans contrainte de ressources.',wraplength=940);self.limits.pack(anchor='w',pady=4)
@@ -122,6 +150,10 @@ class Desktop:
         available=active and not self.pending
         ready=available and self.history_tenant==self.tenant.get() and len(self.history_rows)>1
         self.history_button.configure(state='normal' if available else 'disabled')
+        permitted=available and self.tenant.get() in self.client.tenants
+        self.preview_button.configure(state='normal' if permitted else 'disabled')
+        self.save_button.configure(state='normal' if permitted and self.prepared is not None else 'disabled')
+        for widget in (self.horizon_lo,self.horizon_hi):widget.configure(state='normal' if permitted else 'disabled')
         self.export_button.configure(state='normal' if available and self.tenant.get() in self.client.tenants else 'disabled')
         self.compare_button.configure(state='normal' if ready else 'disabled')
         for widget in (self.before,self.after):widget.configure(state='readonly' if ready else 'disabled')
@@ -132,9 +164,28 @@ class Desktop:
         self.history_rows={};self.history_tenant=None
         for widget in (self.before,self.after):widget.set('');widget.configure(values=())
         self.progress_display('')
+    def clear_import(self):
+        self.prepared=None;self.import_preview.configure(text='')
+    def preview_import(self):
+        if self.pending or self.closed:return
+        self.clear_import();self.sync()
+        tenant=self.tenant.get()
+        try:
+            lo=int(self.horizon_lo.get());hi=int(self.horizon_hi.get())
+            if not 1<=lo<=hi<=1200:raise ValueError('horizon')
+        except ValueError:
+            self.status.configure(text='Renseigner un horizon valide en mois.');return
+        path=filedialog.askopenfilename(parent=self.root,filetypes=[('Inventaires','*.csv *.json')])
+        if path:self.start('preview',lambda:self.client.prepare_import(tenant,path,(lo,hi)))
+    def save_import(self):
+        if self.pending or self.closed or self.prepared is None:return
+        p=self.prepared
+        if p.tenant!=self.tenant.get():self.clear_import();self.sync();return
+        if not messagebox.askyesno('Nouvelle révision','Confirmez les données synthétiques et la création d’une nouvelle révision. Aucun nouvel essai automatique en cas d’échec.',parent=self.root):return
+        self.clear_import();self.start('save',lambda:self.client.commit_import(p))
     def tenant_changed(self,event=None):
         if self.pending:return
-        self.display('');self.clear_progress();self.sync()
+        self.display('');self.clear_progress();self.clear_import();self.sync()
     def export(self):
         if self.pending or self.closed:return
         tenant=self.tenant.get()
@@ -191,7 +242,7 @@ class Desktop:
         threading.Thread(target=work,daemon=True).start()
     def login(self):
         if self.pending or self.closed:return
-        self.clear_progress()
+        self.clear_progress();self.clear_import()
         user=self.user.get();password=self.password.get();self.password.delete(0,'end')
         self.display('')
         self.start('login',lambda:self.client.login(user,password))
@@ -201,7 +252,7 @@ class Desktop:
         self.start('read',lambda:self.client.read(tenant))
     def logout(self):
         if self.pending or self.closed:return
-        self.clear_progress();self.display('');self.tenant.set('');self.tenant.configure(values=())
+        self.clear_progress();self.clear_import();self.display('');self.tenant.set('');self.tenant.configure(values=())
         self.start('logout',self.client.logout)
     def poll(self):
         if self.closed:return
@@ -212,6 +263,13 @@ class Desktop:
             if ok and kind=='login':
                 self.tenant.configure(values=value)
                 if value:self.tenant.set(value[0])
+            if ok and kind=='preview':
+                self.prepared=value
+                self.import_preview.configure(text=f"{value.tenant} — {value.assets} actifs | Révision {value.expected_revision} → {value.expected_revision+1} | Horizon {value.horizon[0]}–{value.horizon[1]} mois\nSHA-256 : {value.sha256}\nAucune donnée envoyée au serveur.")
+            if kind=='save':
+                self.clear_import();self.clear_progress();self.display('')
+                if self.client.token is None:
+                    self.tenant.set('');self.tenant.configure(values=())
             if ok and kind=='history':
                 self.history_rows=value;self.history_tenant=self.tenant.get()
                 revisions=tuple(str(r) for r in sorted(value))
@@ -223,6 +281,8 @@ class Desktop:
                 try:self.present(value,self.tenant.get())
                 except Exception:self.display('');ok=False
             self.status.configure(text=('Déconnecté' if kind=='logout' else 'Opération terminée') if ok else 'Opération refusée ou interrompue')
+            if kind=='save':
+                self.status.configure(text=f'Nouvelle révision {value} enregistrée.' if ok else 'Enregistrement non confirmé. Reconnectez-vous et vérifiez l’historique avant tout nouvel essai.')
             self.sync()
         if self.closing and not self.pending:
             self.close()
@@ -237,7 +297,7 @@ class Desktop:
         if self.client.token is not None:
             self.logout()
             return
-        self.closed=True;self.clear_progress();self.display('');self.password.delete(0,'end');self.root.destroy()
+        self.closed=True;self.clear_import();self.clear_progress();self.display('');self.password.delete(0,'end');self.root.destroy()
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
