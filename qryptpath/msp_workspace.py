@@ -2,11 +2,11 @@
 import hashlib
 import json
 import sqlite3
-from contextlib import contextmanager
+from contextlib import contextmanager, closing
 from datetime import datetime, timezone
 from pathlib import Path
 from .core import identifier, integer
-from .msp_pilot import assess, read_inventory, CLASS_ORDER, MAX_BYTES
+from .msp_pilot import assess, CLASS_ORDER, MAX_BYTES
 
 SCHEMA=1
 MAX_REVISIONS=1000
@@ -29,7 +29,7 @@ class Workspace:
         import os
         fd=os.open(path,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
         os.close(fd)
-        with sqlite3.connect(path) as db:
+        with closing(sqlite3.connect(path)) as db, db:
             db.execute('''CREATE TABLE snapshots(
                 tenant TEXT NOT NULL, revision INTEGER NOT NULL,
                 created TEXT NOT NULL, source_hash TEXT NOT NULL,
