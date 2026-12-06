@@ -10,7 +10,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 8
     env:
-      TARGET: 8d2dfb87fe15b0d139d1a973a087e3367c3e3fbd
+      TARGET: e6f305079b6d8e6003806810fe2cf9300cd60ec8
       PYTHONUTF8: '1'
     steps:
       - name: Fetch exact source
@@ -25,6 +25,10 @@ jobs:
         with:
           python-version: '3.14.10'
           architecture: x64
+      - name: Verify narrow access policy before account lab
+        shell: bash
+        run: |
+          python -m unittest discover -s tests -p msp_windows_pipe_lab.py -k PipePolicyTests -v
       - name: Prove native local account isolation with fictional data
         shell: pwsh
         run: ./tests/windows_pipe_cross_sid.ps1
