@@ -10,11 +10,15 @@ from .core import identifier
 from .msp_encrypted_workspace import EncryptedWorkspace,driver
 
 ITERATIONS=600_000
-SCHEMA=101
+SCHEMA=102
 ROLES=('viewer','analyst')
 MAX_ACCOUNTS=256
 MAX_SESSIONS=128
 SESSION_SECONDS=900
+LOGIN_WINDOW=60
+LOGIN_LIMIT=5
+GLOBAL_LOGIN_LIMIT=40
+MAX_TRACKED_NAMES=512
 
 
 def password_bytes(password):
@@ -43,9 +47,13 @@ class AccessRegistry:
             if db.execute('PRAGMA user_version').fetchone()!=(SCHEMA,):
                 raise ValueError('registry schema mismatch')
             db.execute('SELECT username,role,tenant,active,epoch,salt,digest FROM accounts LIMIT 0')
+            binding=db.execute('SELECT workspace_id FROM binding WHERE singleton=1').fetchone()
+            if not binding or type(binding[0]) is not bytes or len(binding[0])!=32: raise ValueError('invalid binding')
 
     @classmethod
-    def create(cls,path,key,admin,password):
+    def create(cls,path,key,admin,password,*,workspace):
+        if not isinstance(workspace,EncryptedWorkspace): raise ValueError('encrypted workspace required')
+        if Path(path).absolute()==workspace.path: raise ValueError('separate files required')
         identifier(admin)
         raw=password_bytes(password)
         if type(key) is not bytes or len(key)!=32: raise ValueError('invalid key')
@@ -57,6 +65,8 @@ class AccessRegistry:
         digest=verifier(raw,salt)
         fd=os.open(obj.path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
         os.close(fd)
+        # Explicit one-time binding. Existing workspace data is not rewritten.
+        workspace_id=bind_workspace(workspace)
         with obj.connection() as db:
             db.execute('''CREATE TABLE accounts(
                 username TEXT PRIMARY KEY, role TEXT NOT NULL, tenant TEXT,
@@ -64,8 +74,16 @@ class AccessRegistry:
                 salt BLOB NOT NULL, digest BLOB NOT NULL)''')
             db.execute('INSERT INTO accounts VALUES(?,?,?,?,?,?,?)',
                        (admin,'admin',None,1,1,salt,digest))
-            db.execute('PRAGMA user_version=101')
+            db.execute('CREATE TABLE binding(singleton INTEGER PRIMARY KEY CHECK(singleton=1),workspace_id BLOB NOT NULL)')
+            db.execute('INSERT INTO binding VALUES(1,?)',(workspace_id,))
+            db.execute('PRAGMA user_version=102')
         return cls(path,key)
+
+    def workspace_id(self):
+        with self.connection() as db:
+            row=db.execute('SELECT workspace_id FROM binding WHERE singleton=1').fetchone()
+            if not row or type(row[0]) is not bytes or len(row[0])!=32: raise ValueError('invalid binding')
+            return row[0]
 
     def account(self,username):
         identifier(username)
@@ -93,22 +111,58 @@ class AccessRegistry:
             if changed!=1: raise ValueError('account not revocable')
 
 
+def bind_workspace(workspace):
+    with workspace.connection() as db:
+        db.execute('BEGIN IMMEDIATE')
+        db.execute('CREATE TABLE IF NOT EXISTS access_binding(singleton INTEGER PRIMARY KEY CHECK(singleton=1),workspace_id BLOB NOT NULL)')
+        row=db.execute('SELECT workspace_id FROM access_binding WHERE singleton=1').fetchone()
+        if row is not None:
+            raise ValueError('workspace already bound')
+        value=secrets.token_bytes(32)
+        db.execute('INSERT INTO access_binding VALUES(1,?)',(value,))
+        return value
+
+
+def read_binding(workspace):
+    with workspace.connection() as db:
+        row=db.execute('SELECT workspace_id FROM access_binding WHERE singleton=1').fetchone()
+        if not row or type(row[0]) is not bytes or len(row[0])!=32: raise ValueError('invalid workspace binding')
+        return row[0]
+
+
 class AccessBroker:
     """One trusted broker holds both keys. Never expose registry/workspace to clients."""
     def __init__(self,workspace,registry,clock=time.monotonic):
         if not isinstance(workspace,EncryptedWorkspace) or not isinstance(registry,AccessRegistry):
             raise ValueError('encrypted profiles required')
         if workspace.path==registry.path: raise ValueError('separate files required')
+        if not hmac.compare_digest(read_binding(workspace),registry.workspace_id()):
+            raise ValueError('workspace registry mismatch')
         self._workspace=workspace
         self._registry=registry
         self._clock=clock
         self._sessions={}
+        self._attempts={}
+        self._global_attempts=[]
         self._lock=threading.RLock()
+
+    def _admit_login(self,username):
+        now=self._clock()
+        self._global_attempts=[t for t in self._global_attempts if now-t<LOGIN_WINDOW]
+        self._attempts={k:[t for t in times if now-t<LOGIN_WINDOW] for k,times in self._attempts.items()}
+        self._attempts={k:times for k,times in self._attempts.items() if times}
+        if len(self._global_attempts)>=GLOBAL_LOGIN_LIMIT: raise PermissionError('authentication temporarily limited')
+        if len(self._attempts)>=MAX_TRACKED_NAMES and username not in self._attempts: raise PermissionError('authentication temporarily limited')
+        attempts=self._attempts.setdefault(username,[])
+        if len(attempts)>=LOGIN_LIMIT: raise PermissionError('authentication temporarily limited')
+        attempts.append(now)
+        self._global_attempts.append(now)
 
     def login(self,username,password):
         raw=password_bytes(password)
         identifier(username)
         with self._lock:
+            self._admit_login(username)
             account=self._registry.account(username)
             salt=account[4] if account else b'\0'*32
             digest=account[5] if account else b'\0'*32
@@ -136,6 +190,9 @@ class AccessBroker:
             self._sessions.clear()
 
     def _authorize(self,token,action,tenant=None):
+        if not hmac.compare_digest(read_binding(self._workspace),self._registry.workspace_id()):
+            self._sessions.clear()
+            raise PermissionError('workspace registry mismatch')
         digest=self._token_digest(token)
         session=self._sessions.get(digest)
         if not session or session[2]<=self._clock():
