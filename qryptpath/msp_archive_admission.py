@@ -13,28 +13,41 @@ from .msp_archive_chain import extend_chain,verify_chain
 MAX_ARCHIVE_BYTES=128*1024*1024
 
 def _handle_identity(f):
-    st=os.fstat(f.fileno())
-    if not stat.S_ISREG(st.st_mode) or st.st_nlink!=1 or getattr(st,'st_file_attributes',0)&0x400:
-        raise ValueError('ordinary single-link archive handle required')
     if os.name=='nt':
-        # Path stat and CRT fstat can expose different file ID representations.
-        # Obtain the same native 128-bit identity from each open handle.
+        # Compare identical native information classes on every open handle.
+        # Do not mix CRT fstat with path stat (different file ID representations).
         import ctypes
         import msvcrt
         from ctypes import wintypes
         class FileIdInfo(ctypes.Structure):
             _fields_=[('volume',ctypes.c_uint64),('identifier',ctypes.c_ubyte*16)]
-        info=FileIdInfo()
+        class BasicInfo(ctypes.Structure):
+            _fields_=[('creation',ctypes.c_int64),('access',ctypes.c_int64),
+                      ('write',ctypes.c_int64),('change',ctypes.c_int64),
+                      ('attributes',wintypes.DWORD)]
+        class StandardInfo(ctypes.Structure):
+            _fields_=[('allocation',ctypes.c_int64),('size',ctypes.c_int64),
+                      ('links',wintypes.DWORD),('delete_pending',ctypes.c_ubyte),
+                      ('directory',ctypes.c_ubyte)]
         api=ctypes.WinDLL('kernel32.dll',use_last_error=True,winmode=0x800)
         get=api.GetFileInformationByHandleEx
         get.argtypes=[wintypes.HANDLE,ctypes.c_int,ctypes.c_void_p,wintypes.DWORD]
         get.restype=wintypes.BOOL
-        if not get(msvcrt.get_osfhandle(f.fileno()),18,ctypes.byref(info),ctypes.sizeof(info)):
+        handle=msvcrt.get_osfhandle(f.fileno())
+        info,basic,standard=FileIdInfo(),BasicInfo(),StandardInfo()
+        for kind,record in ((18,info),(0,basic),(1,standard)):
+            if not get(handle,kind,ctypes.byref(record),ctypes.sizeof(record)):
+                raise ValueError('native archive identity unavailable')
+        if standard.directory or standard.delete_pending or standard.links!=1 or basic.attributes&0x400:
+            raise ValueError('ordinary single-link archive handle required')
+        identifier=bytes(info.identifier)
+        if not any(identifier):
             raise ValueError('native archive identity unavailable')
-        identity=(info.volume,bytes(info.identifier))
-    else:
-        identity=(st.st_dev,st.st_ino)
-    return identity,st.st_size,st.st_mtime_ns,st.st_ctime_ns
+        return (info.volume,identifier),standard.size,basic.write,basic.change
+    st=os.fstat(f.fileno())
+    if not stat.S_ISREG(st.st_mode) or st.st_nlink!=1:
+        raise ValueError('ordinary single-link archive handle required')
+    return (st.st_dev,st.st_ino),st.st_size,st.st_mtime_ns,st.st_ctime_ns
 
 def _no_sidecars(p):
     for suffix in ('-journal','-wal','-shm'):
