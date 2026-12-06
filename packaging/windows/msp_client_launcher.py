@@ -1,5 +1,6 @@
 """Frozen Windows graphical client candidate; synthetic qualification only."""
 import json
+import hashlib
 import sys
 import time
 import tempfile
@@ -42,13 +43,44 @@ def lab_live_test(pipe,owner,credential_path):
             with patch('qryptpath.msp_windows_client_desktop.messagebox.askyesno',return_value=True),patch('qryptpath.msp_windows_client_desktop.filedialog.asksaveasfilename',return_value=str(dest)):
                 desktop.export_button.invoke();wait()
             assert 'Révision d’inventaire: 2' in dest.read_text(encoding='utf-8')
+        with tempfile.TemporaryDirectory() as folder:
+            base=Path(folder)
+            csv_path=base/'inventory.csv'
+            csv_path.write_bytes(b'id,role,algorithm,duration_months,confidentiality_months,criticality,depends_on,evidence\nca,signature,RSA,1,,5,,synthetic-import\n')
+            json_path=base/'inventory.json'
+            json_path.write_bytes(json.dumps(dict(tenant='alpha',assets=[dict(id='ca',role='signature',algorithm='ML-DSA-65',duration_months=1,confidentiality_months=None,criticality=5,depends_on=[],evidence='synthetic-import')])).encode())
+            desktop.horizon_lo.insert(0,'60');desktop.horizon_hi.insert(0,'180')
+            for source,revision in ((csv_path,3),(json_path,4)):
+                with patch('qryptpath.msp_windows_client_desktop.filedialog.askopenfilename',return_value=str(source)):
+                    desktop.preview_button.invoke();wait()
+                assert desktop.prepared is not None and desktop.prepared.expected_revision==revision-1
+                assert desktop.prepared.sha256==hashlib.sha256(source.read_bytes()).hexdigest()
+                assert desktop.prepared.assets==1
+                with patch('qryptpath.msp_windows_client_desktop.messagebox.askyesno',return_value=True):
+                    desktop.save_button.invoke();wait()
+                assert desktop.prepared is None and model.tenants=={'alpha':revision}
+            desktop.read_button.invoke();wait()
+            imported=json.loads(desktop.report.get('1.0','end'))
+            assert imported['inventory_size']==1 and imported['source_sha256']==hashlib.sha256(json_path.read_bytes()).hexdigest()
+            assert imported['counts']['pqc-algorithm-reported']==1
+            assert len(desktop.tree.get_children())==1
+            desktop.history_button.invoke();wait()
+            assert tuple(desktop.before['values'])==('1','2','3','4')
+            desktop.before.set('3');desktop.after.set('4')
+            desktop.compare_button.invoke();wait()
+            assert 'RSA → ML-DSA-65' in desktop.progress_text.get('1.0','end')
+            dest=base/'migration.html'
+            with patch('qryptpath.msp_windows_client_desktop.messagebox.askyesno',return_value=True),patch('qryptpath.msp_windows_client_desktop.filedialog.asksaveasfilename',return_value=str(dest)):
+                desktop.export_button.invoke();wait()
+            content=dest.read_text(encoding='utf-8')
+            assert 'Révision d’inventaire: 4' in content and 'ML-DSA-65' in content
         token=model.token
         desktop.disconnect.invoke();wait()
         assert model.token is None and not model.tenants
         assert not desktop.report.get('1.0','end').strip()
         assert request(pipe,owner,'clients',token=token)['error']=='permission-refused'
         desktop.close();assert desktop.closed
-        print('SCM_RPC_DESKTOP_OK frozen=true native_tk=true live_rpc=true scoped_inventory=true logout_revoked=true dashboard=true history=true comparison=true export=true',flush=True)
+        print('SCM_RPC_DESKTOP_OK frozen=true native_tk=true live_rpc=true scoped_inventory=true logout_revoked=true dashboard=true history=true comparison=true export=true csv_import=true json_import=true revision=4',flush=True)
         return 0
     finally:
         if not desktop.closed:root.destroy()
