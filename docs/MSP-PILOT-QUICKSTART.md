@@ -111,3 +111,14 @@ Protect and back up the key separately; loss means loss of access. The key is lo
 ### Graphical encrypted workspace
 
 In the source desktop Control Center, select **Nouvelle clé** to generate a separate key file, then **Créer chiffré** to initialize a new database or **Ouvrir chiffré** to reopen one. Select the existing key file explicitly. The **Intégrité** button checks SQLCipher and SQLite integrity. A failed encrypted open clears the active workspace; it never falls back to plaintext. Existing plaintext databases are not converted. The key is held in process memory while the encrypted workspace is open; closing the window is not guaranteed memory erasure. Exports and source files are still plaintext. The Linux SQLCipher GUI requires qualification; the Windows portable package does not yet include this profile. Use only synthetic test data until independently assessed.
+
+## Encrypted backup and restore (candidate)
+
+With the SQLCipher profile, create a separate destination key and copy the encrypted workspace to a new database. Never overwrite the source or a previous backup. Use a private directory and keep keys separately protected.
+
+```sh
+python -m qryptpath.msp_workspace_cli pilot.db --key-file pilot.key backup backup.db --destination-key-file backup.key
+python -m qryptpath.msp_workspace_cli backup.db --key-file backup.key restore recovered.db --destination-key-file recovered.key
+```
+
+The destination keys must already exist. The copy validates source integrity, contiguous revision histories, original input digests and inventory semantics, then verifies an ordered logical digest after reopening the destination. Source and destination use separate database files; no plaintext intermediate file is created. A failed copy after creation may leave an unqualified encrypted destination; do not treat that as a valid backup. Limits: 10,000 total snapshots or 256 MiB original input per copy. No authenticity/freshness guarantee against a privileged writer or full rollback; no replacement of an existing production workspace, automatic scheduling, key recovery or crash/power-loss qualification. This source CLI is not yet in the Windows executable or desktop UI.
