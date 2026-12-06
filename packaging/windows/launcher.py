@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 from qryptpath.msp_desktop import main, build
 from qryptpath.msp_local_discovery import collect_windows
+from qryptpath.msp_encrypted_workspace import driver, generate_key
 
 
 def smoke(output):
@@ -36,6 +37,42 @@ def smoke(output):
         evidence={'profile':'synthetic-desktop-smoke','frozen':bool(getattr(sys,'frozen',False)),
                   'assets':r['inventory_size'],'vulnerable':r['counts']['quantum-vulnerable'],
                   'tk':str(tk.TkVersion),'collector_bundled':True,'html_export':True}
+        with tempfile.TemporaryDirectory() as tmp:
+            base_tmp=Path(tmp)
+            db=base_tmp/'workspace.db'
+            key=base_tmp/'workspace.key'
+            wrong=base_tmp/'wrong.key'
+            generate_key(key)
+            generate_key(wrong)
+            view=app.workspace()
+            try:
+                controller=view.controller
+                controller.open(db,True,key_file=key)
+                if not controller.encrypted: raise RuntimeError('encrypted profile required')
+                if controller.save(sample,'demo-only',[60,180],0)!=1:
+                    raise RuntimeError('revision failed')
+                view.refresh('demo-only')
+                if len(view.clients.get_children())!=1 or len(view.history.get_children())!=1:
+                    raise RuntimeError('workspace widget refresh failed')
+                raw=db.read_bytes()
+                if raw.startswith(b'SQLite format 3') or b'demo-only' in raw:
+                    raise RuntimeError('plaintext storage detected')
+                controller.open(db,False,key_file=key)
+                if not controller.workspace.integrity() or controller.workspace.read('demo-only',1)['report']['inventory_size']!=5:
+                    raise RuntimeError('encrypted reopen or integrity failed')
+                try:
+                    controller.open(db,False,key_file=wrong)
+                except ValueError:
+                    if controller.workspace is not None: raise RuntimeError('stale workspace')
+                else: raise RuntimeError('wrong key accepted')
+                engine=driver().connect(':memory:')
+                try: version=engine.execute('PRAGMA cipher_version').fetchone()[0]
+                finally: engine.close()
+                if not version.startswith('4.20.0'): raise RuntimeError('unexpected cipher version')
+                evidence.update(sqlcipher_version=version,encrypted_workspace=True,wrong_key_refused=True,workspace_widgets=True)
+            finally:
+                view.controller.workspace=None
+                view.window.destroy()
         with Path(output).open('x',encoding='utf-8') as f:
             json.dump(evidence,f,sort_keys=True)
     finally:
