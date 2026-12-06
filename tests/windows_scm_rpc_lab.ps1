@@ -8,6 +8,7 @@ $accounts = @{}
 $created = @()
 $processes = @()
 $registered = $false
+$rightGranted = $false
 function Invoke-Acl([string]$Path,[string[]]$Rules) {
     & icacls $Path /inheritance:r /grant:r @Rules /Q | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Lab ACL failed' }
@@ -72,6 +73,9 @@ try {
     $pipe='QryptPath-MSP-'+[Guid]::NewGuid().ToString('N')
     # Only nonsecret identifiers in command line. PSCredential passed directly to SCM provisioning.
     $binary='"'+ "$base\python\python.exe" +'" -I -B "'+"$base\windows_scm_rpc_lab.py"+'" service '+$name+' '+$pipe+' '+$accounts.service.sid+' '+$accounts.client.sid+' '+$accounts.outsider.sid+' '+$private
+    python -m qryptpath.msp_windows_lab_service_right grant $accounts.service.sid
+    if ($LASTEXITCODE -ne 0) { throw 'Dedicated account service logon right refused' }
+    $rightGranted=$true
     $s=New-Service -Name $name -BinaryPathName $binary -Credential $accounts.service.credential -StartupType Manual
     $registered=$true
     $s.Dispose()
@@ -86,7 +90,13 @@ try {
     # The Python service independently checks its real process token SID before opening stores.
     Write-Output 'SCM_RPC_CONFIGURED_ACCOUNT_OK local_sid_verified=true'
     if ($svc.StartMode -ne 'Manual' -or $serviceSid -ne $accounts.service.sid) { throw 'Unexpected service identity or start mode' }
-    Start-Service -Name $name
+    & sc.exe start $name
+    if ($LASTEXITCODE -ne 0) {
+        Write-Output "SCM_START_FAILED native_exit=$LASTEXITCODE"
+        Get-CimInstance Win32_Service -Filter "Name='$name'" | Select-Object State,ExitCode,ServiceSpecificExitCode | Format-List
+        Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Service Control Manager';StartTime=(Get-Date).AddMinutes(-3)} -ErrorAction SilentlyContinue | Where-Object { $_.Message -like "*$name*" } | Select-Object -First 5 Id,Message | Format-List
+        throw 'Native SCM start refused'
+    }
     Wait-State Running
     Invoke-Role outsider outsider
     Invoke-Role client client
@@ -111,6 +121,10 @@ try {
             if ([DateTime]::UtcNow -ge $limit) { throw 'Service removal not confirmed' }
             Start-Sleep -Milliseconds 200
         }
+    }
+    if ($rightGranted) {
+        python -m qryptpath.msp_windows_lab_service_right revoke $accounts.service.sid
+        if ($LASTEXITCODE -ne 0) { throw 'Dedicated account service logon right removal refused' }
     }
     foreach ($accountName in $created) { Remove-LocalUser -Name $accountName }
     if (Test-Path -LiteralPath $base) { Remove-Item -LiteralPath $base -Recurse -Force }
