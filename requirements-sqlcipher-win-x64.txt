@@ -1,0 +1,2 @@
+# CPython 3.12 Windows x86-64 only; published wheel SHA-256 from PyPI 0.6.5.
+sqlcipher3==0.6.5 --hash=sha256:51a0aa43147bdc8b7d429564bfdf8efaebc3a616b221f704dfd507645767490d
