@@ -1,13 +1,14 @@
-"""Read-only graphical admission assistant; never installs or launches packages."""
+"""Graphical admission and temporary rehearsal; never installs or launches packages."""
 import tkinter as tk
-from tkinter import filedialog, ttk
+from tkinter import filedialog, messagebox, ttk
 from pathlib import Path
 from v8_install_preflight import preflight
+from v8_stage_lab import rehearse
 
 
 class Assistant:
-    def __init__(self, root, verify=preflight):
-        self.root, self.verify = root, verify
+    def __init__(self, root, verify=preflight, stage=rehearse):
+        self.root, self.verify, self.stage = root, verify, stage
         self.result = None
         root.title('QryptPath MSP — Préparation expérimentale')
         root.geometry('760x440')
@@ -27,6 +28,8 @@ class Assistant:
             value.trace_add('write', self.invalidate)
         self.check = ttk.Button(frame, text='Vérifier les archives', command=self.run)
         self.check.pack(anchor='w', pady=8)
+        self.rehearsal = ttk.Button(frame, text="Tester la préparation temporaire", command=self.run_stage)
+        self.rehearsal.pack(anchor="w", pady=6)
         self.status = ttk.Label(frame, wraplength=680)
         self.status.pack(anchor='w', pady=8)
         ttk.Label(frame, text='Installation bloquée : qualification Windows native, interopérabilité et droits de redistribution à finaliser.', wraplength=680).pack(anchor='w', pady=8)
@@ -34,6 +37,8 @@ class Assistant:
 
     def invalidate(self, *args):
         self.result = None
+        self.stage_result = None
+        self.rehearsal.configure(state="disabled")
         ready = all(v.get() for v in self.paths.values())
         self.check.configure(state='normal' if ready else 'disabled')
         self.status.configure(text='Archives à vérifier.' if ready else 'Sélectionnez les deux archives.')
@@ -58,7 +63,38 @@ class Assistant:
             self.status.configure(text='Vérification refusée. Aucune installation effectuée.')
             return
         self.result = result
+        self.rehearsal.configure(state="normal")
         self.status.configure(text='Intégrité confirmée : 73 fichiers client + 92 serveur. Installation non autorisée.')
+
+
+    def run_stage(self):
+        if self.result is None:
+            return
+        selected = tuple(v.get() for v in self.paths.values())
+        previous = self.result
+        self.stage_result = None
+        if not messagebox.askyesno('Préparation temporaire',
+                'Extraire les deux archives dans un dossier temporaire puis supprimer les fichiers extraits ? Aucun exécutable lancé.', parent=self.root):
+            return
+        if self.result is not previous or selected != tuple(v.get() for v in self.paths.values()):
+            self.invalidate()
+            return
+        self.rehearsal.configure(state='disabled')
+        try:
+            result = self.stage(*(Path(p) for p in selected))
+            if (result.get('schema') != 'qryptpath-stage-rehearsal-1'
+                    or result.get('files') != {'client': 73, 'server': 92}
+                    or result.get('cleanup_confirmed') is not True
+                    or result.get('installation_authorized') is not False
+                    or result.get('executed') is not False):
+                raise ValueError('incomplete rehearsal evidence')
+        except Exception:
+            self.invalidate()
+            self.status.configure(text='Préparation refusée ou interrompue. Nettoyage non confirmé par l’assistant. Aucune installation autorisée.')
+            return
+        self.stage_result = result
+        self.rehearsal.configure(state='normal')
+        self.status.configure(text='165 fichiers préparés et vérifiés ; nettoyage confirmé. Installation non autorisée.')
 
 
 def main():
