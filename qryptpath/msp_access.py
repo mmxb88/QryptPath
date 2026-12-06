@@ -90,6 +90,19 @@ class AccessRegistry:
         with self.connection() as db:
             return db.execute('SELECT role,tenant,active,epoch,salt,digest FROM accounts WHERE username=?',(username,)).fetchone()
 
+    def users(self):
+        # Only public account metadata, never password material or session state.
+        with self.connection() as db:
+            rows=db.execute('SELECT username,role,tenant,active FROM accounts ORDER BY username LIMIT ?',(MAX_ACCOUNTS+1,)).fetchall()
+        if len(rows)>MAX_ACCOUNTS:raise ValueError('account capacity')
+        result=[]
+        for username,role,tenant,active in rows:
+            identifier(username)
+            if active not in (0,1) or (role=='admin' and (tenant is not None or active!=1)) or (role!='admin' and role not in ROLES):raise ValueError('invalid account metadata')
+            if role!='admin':identifier(tenant)
+            result.append(dict(username=username,role=role,tenant=tenant,active=bool(active)))
+        return result
+
     def add(self,username,password,role,tenant):
         identifier(username)
         identifier(tenant)
@@ -214,6 +227,11 @@ class AccessBroker:
         if tenant is not None and scope!=tenant:
             raise PermissionError('permission refused')
         return role,scope
+
+    def list_users(self,token):
+        with self._lock:
+            self._authorize(token,'admin')
+            return self._registry.users()
 
     def add_user(self,token,username,password,role,tenant):
         with self._lock:
