@@ -10,7 +10,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 8
     env:
-      TARGET: e6f305079b6d8e6003806810fe2cf9300cd60ec8
+      TARGET: 25bdd6c7928dfb9eaed40c0142767824358d364a
       PYTHONUTF8: '1'
     steps:
       - name: Fetch exact source
