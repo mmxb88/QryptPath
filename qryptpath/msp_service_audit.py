@@ -90,3 +90,22 @@ class AuditJournal:
         with self.connection() as db:
             return [dict(seq=s,stamp=t,correlation=c,operation=o,state=v)
                     for s,t,c,o,v in db.execute('SELECT seq,stamp,correlation,operation,state FROM audit ORDER BY seq LIMIT ?',(MAX_EVENTS,))]
+
+
+def main(argv=None):
+    import argparse
+    from .msp_encrypted_workspace import load_key
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('operation',choices=('create','verify'))
+    p.add_argument('--audit',required=True,type=Path)
+    p.add_argument('--audit-key',required=True,type=Path)
+    a=p.parse_args(argv)
+    try:
+        key=load_key(a.audit_key)
+        j=AuditJournal.create(a.audit,key) if a.operation=='create' else AuditJournal(a.audit,key)
+        print(json.dumps(j.verify(),sort_keys=True))
+    except (ValueError,OSError):return 2
+    return 0
+
+
+if __name__=='__main__':raise SystemExit(main())
