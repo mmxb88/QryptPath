@@ -1,0 +1,44 @@
+# QryptPath MSP Pilot 0.1 — local assessment workflow
+
+Maher Daoud-Brikci · MIT. Pilot candidate, not a certified production security product.
+The portable planning core is separate from the experimental TPM/PQ/SQLCipher profiles.
+No external Python packages, network calls, scanning, credentials or automatic changes.
+
+## Start on Windows, macOS or Linux
+
+Download or clone the candidate source. From its root with Python 3.10+:
+
+```sh
+python -m qryptpath.msp_pilot examples/msp-pilot.csv --input-format csv --tenant demo-only --horizon 60 180 --output assessment.html
+```
+
+Open assessment.html in a browser. Use its Print dialog to save as PDF; native PDF export is not part of this pilot. For machine-readable output:
+
+```sh
+python -m qryptpath.msp_pilot examples/synthetic.json --input-format json --horizon 60 180 --format json --output assessment.json
+```
+
+Use --language en for an English HTML report. Outputs must not already exist.
+On Windows use python or py -3 as appropriate. No server or account is required.
+Start with fictional data; only assess authorized, minimized non-secret inventories after your own security and privacy review.
+
+## CSV fields
+
+Exact header set: id, role, algorithm, duration_months, confidentiality_months, criticality, depends_on, evidence.
+UTF-8 (BOM accepted), comma-separated, not Excel .xlsx.
+One row per asset/cryptographic role, distinct IDs. Roles: key-establishment, signature, symmetric, unknown.
+Use recognized algorithm names or unknown. Blank confidentiality means unknown.
+Criticality 1–5; durations and confidentiality 0–1200 months.
+Use pipe-separated dependency IDs, or blank for none. Evidence is an opaque reference, not proof. IDs and references use only letters, digits, dots, hyphens and underscores (max 100 characters).
+Inventory max 4 MB and 10,000 assets. Cycles, missing dependencies and malformed inputs refuse.
+Example contains five fictional assets.
+
+## Product boundaries and pilot acceptance
+
+Review order is a classification/criticality heuristic, not an executable migration order.
+Critical path is a dependency-only lower bound, not a staffed project schedule.
+Horizon is an assumption, not a prediction of quantum capability. Reported PQC is not verified.
+No discovery, credential storage, tenant server, production security boundary, compliance certification or automated remediation.
+Reports are plaintext local files; the operator must protect and delete them appropriately. An I/O failure can leave an incomplete newly created report; delete only after verifying the path and rerun with a new output path.
+
+Pilot acceptance: install/run from a clean environment, import a synthetic CSV or JSON inventory, generate bilingual offline HTML and JSON, reject invalid inputs and preserve existing files. Record reproducible test results and collect feedback from a consenting MSP evaluator before wider deployment.
