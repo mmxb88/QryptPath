@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 6
     env:
       SERVER_TARGET: ceb4df085d28572859039fb3003364a175bd8a97
-      LAB_TARGET: f0a759e8184ac506294ffca26ca492bf6244fe4f
+      LAB_TARGET: 85eebb24ea67299eb9198c994087498625e80ed8
       PYTHONUTF8: '1'
     steps:
       - name: Fetch exact server and audit benchmark source
