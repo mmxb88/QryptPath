@@ -7,7 +7,7 @@ import tkinter as tk
 from tkinter import ttk
 from .msp_windows_pipe import pipe_path,sid
 from .msp_windows_overlapped import request
-from .msp_dashboard import dashboard
+from .msp_dashboard import dashboard,revision_history,progress
 from .msp_pilot import LABELS
 
 class Refused(ValueError):pass
@@ -50,6 +50,13 @@ class Client:
         if type(result) is not dict or result.get('tenant')!=tenant or result.get('revision')!=revision or type(result.get('report')) is not dict:
             raise Refused('invalid report')
         return result['report']
+    def history(self,tenant):
+        if self.token is None or tenant not in self.tenants:raise Refused('selection refused')
+        return revision_history(self.call('history',token=self.token,tenant=tenant))
+    def compare(self,tenant,before,after,horizon):
+        if self.token is None or tenant not in self.tenants or type(before) is not int or type(after) is not int or not 1<=before<after<=1000:
+            raise Refused('comparison refused')
+        return progress(self.call('compare',token=self.token,tenant=tenant,before=before,after=after),tenant,before,after,horizon)
     def logout(self):
         token=self.token;self.token=None;self.tenants={}
         if token is not None:self.call('logout',token=token)
@@ -77,6 +84,15 @@ class Desktop:
         self.tabs=ttk.Notebook(frame);self.tabs.pack(fill='both',expand=True)
         overview=ttk.Frame(self.tabs,padding=8);raw=ttk.Frame(self.tabs,padding=8)
         self.tabs.add(overview,text='Tableau de bord');self.tabs.add(raw,text='Rapport brut')
+        track=ttk.Frame(self.tabs,padding=8);self.tabs.add(track,text='Suivi des révisions')
+        self.history_rows={};self.history_tenant=None
+        toolbar=ttk.Frame(track);toolbar.pack(fill='x')
+        self.history_button=ttk.Button(toolbar,text='Charger historique',command=self.history);self.history_button.pack(side='left')
+        self.before=ttk.Combobox(toolbar,width=8,state='disabled');self.before.pack(side='left',padx=6)
+        self.after=ttk.Combobox(toolbar,width=8,state='disabled');self.after.pack(side='left')
+        self.compare_button=ttk.Button(toolbar,text='Comparer avant / après',command=self.compare);self.compare_button.pack(side='left',padx=6)
+        self.progress_text=tk.Text(track,wrap='word',state='disabled');self.progress_text.pack(fill='both',expand=True,pady=8)
+        self.tenant.bind('<<ComboboxSelected>>',self.tenant_changed)
         self.metrics=ttk.Label(overview,text='',wraplength=940);self.metrics.pack(anchor='w',pady=4)
         self.limits=ttk.Label(overview,text='Inventaire déclaré, non vérifié. Horizon hypothétique. Calendrier minimal sans contrainte de ressources.',wraplength=940);self.limits.pack(anchor='w',pady=4)
         columns=('asset','algorithm','classification','criticality','finish')
@@ -97,6 +113,44 @@ class Desktop:
         self.disconnect.configure(state='normal' if active and not self.pending else 'disabled')
         self.read_button.configure(state='normal' if active and not self.pending else 'disabled')
         self.tenant.configure(state='readonly' if active and not self.pending else 'disabled')
+        available=active and not self.pending
+        ready=available and self.history_tenant==self.tenant.get() and len(self.history_rows)>1
+        self.history_button.configure(state='normal' if available else 'disabled')
+        self.compare_button.configure(state='normal' if ready else 'disabled')
+        for widget in (self.before,self.after):widget.configure(state='readonly' if ready else 'disabled')
+    def progress_display(self,text):
+        self.progress_text.configure(state='normal');self.progress_text.delete('1.0','end')
+        self.progress_text.insert('1.0',text);self.progress_text.configure(state='disabled')
+    def clear_progress(self):
+        self.history_rows={};self.history_tenant=None
+        for widget in (self.before,self.after):widget.set('');widget.configure(values=())
+        self.progress_display('')
+    def tenant_changed(self,event=None):
+        if self.pending:return
+        self.display('');self.clear_progress();self.sync()
+    def history(self):
+        if self.pending or self.closed:return
+        tenant=self.tenant.get()
+        self.clear_progress()
+        self.start('history',lambda:self.client.history(tenant))
+    def compare(self):
+        if self.pending or self.closed:return
+        self.progress_display('')
+        tenant=self.tenant.get()
+        try:
+            before=int(self.before.get());after=int(self.after.get())
+            if tenant!=self.history_tenant or before>=after or self.history_rows[before]!=self.history_rows[after]:raise ValueError('horizon mismatch')
+            horizon=self.history_rows[before]
+        except (ValueError,KeyError):
+            self.status.configure(text='Choisir deux révisions ordonnées avec le même horizon.');return
+        self.start('compare',lambda:self.client.compare(tenant,before,after,horizon))
+    def present_progress(self,value):
+        lines=[f"Révisions {value['before']} → {value['after']}",'Différences déclarées seulement ; aucune preuve de remédiation ou de conformité.','']
+        for k,n in value['delta'].items():
+            lines.append(f"{LABELS[k][0]} : {value['counts'][0][k]} → {value['counts'][1][k]} ({n:+d})")
+        lines.extend(['',f"Actifs communs : {value['retained']}",'Ajoutés : '+(', '.join(value['added']) or 'aucun'),'Retirés : '+(', '.join(value['removed']) or 'aucun'),'','Changements déclarés :'])
+        for k,a,b,x,y in value['changed']:lines.append(f"{k} : {a} → {b} | {x} → {y}")
+        self.progress_display('\n'.join(lines))
     def select_asset(self,event=None):
         selected=self.tree.selection()
         row=self.rows.get(selected[0]) if selected else None
@@ -121,14 +175,18 @@ class Desktop:
             except Exception:self.results.put((kind,False,None))
         threading.Thread(target=work,daemon=True).start()
     def login(self):
+        if self.pending or self.closed:return
+        self.clear_progress()
         user=self.user.get();password=self.password.get();self.password.delete(0,'end')
         self.display('')
         self.start('login',lambda:self.client.login(user,password))
     def read(self):
+        if self.pending or self.closed:return
         tenant=self.tenant.get();self.display('')
         self.start('read',lambda:self.client.read(tenant))
     def logout(self):
-        self.display('');self.tenant.set('');self.tenant.configure(values=())
+        if self.pending or self.closed:return
+        self.clear_progress();self.display('');self.tenant.set('');self.tenant.configure(values=())
         self.start('logout',self.client.logout)
     def poll(self):
         if self.closed:return
@@ -139,6 +197,13 @@ class Desktop:
             if ok and kind=='login':
                 self.tenant.configure(values=value)
                 if value:self.tenant.set(value[0])
+            if ok and kind=='history':
+                self.history_rows=value;self.history_tenant=self.tenant.get()
+                revisions=tuple(str(r) for r in sorted(value))
+                for widget in (self.before,self.after):widget.configure(values=revisions)
+                if revisions:self.before.set(revisions[0]);self.after.set(revisions[-1])
+                self.progress_display(f'{len(revisions)} révision(s). Choisir deux révisions avec le même horizon.')
+            if ok and kind=='compare':self.present_progress(value)
             if ok and kind=='read':
                 try:self.present(value,self.tenant.get())
                 except Exception:self.display('');ok=False
@@ -157,7 +222,7 @@ class Desktop:
         if self.client.token is not None:
             self.logout()
             return
-        self.closed=True;self.display('');self.password.delete(0,'end');self.root.destroy()
+        self.closed=True;self.clear_progress();self.display('');self.password.delete(0,'end');self.root.destroy()
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
