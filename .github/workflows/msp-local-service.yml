@@ -1,0 +1,55 @@
+name: MSP local authorization socket acceptance
+on:
+  push:
+    branches: [msp-pilot-v0.1-candidate]
+    paths: ['.github/workflows/msp-local-service.yml']
+permissions:
+  contents: read
+jobs:
+  encrypted:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    env:
+      TARGET: ed052b5abd64d870d260b73e211d8ce515070632
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Fetch exact candidate
+        run: |
+          set -euo pipefail
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$TARGET"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$TARGET"
+      - name: Install pinned laboratory dependency
+        run: |
+          python3.12 -m venv .venv
+          .venv/bin/pip install --only-binary=:all: --require-hashes --no-deps -r requirements-sqlcipher-lab.txt
+          .venv/bin/pip check
+      - name: Test real SQLCipher product and retained workspace
+        run: |
+          PYTHONPATH=.:tests .venv/bin/python - <<'PY'
+          import unittest
+          from sqlcipher3 import dbapi2
+          db=dbapi2.connect(':memory:')
+          version=db.execute('PRAGMA cipher_version').fetchone()[0]
+          db.close()
+          print('MSP_SQLCIPHER_VERSION',version)
+          assert version.startswith('4.20.0')
+          s=unittest.defaultTestLoader.loadTestsFromNames(['msp_workspace_lab','msp_encrypted_workspace_lab','sqlcipher_lab','msp_workspace_backup_lab','msp_access_lab','msp_local_service_lab'])
+          assert s.countTestCases()==58
+          r=unittest.TextTestRunner(verbosity=2).run(s)
+          assert r.wasSuccessful() and r.testsRun==58 and not r.skipped and not r.expectedFailures
+          PY
+      - name: Exercise real encrypted and plaintext Control Center widgets
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xvfb xauth python3-tk
+          PYTHONPATH=.:tests xvfb-run -a .venv/bin/python - <<'PY'
+          import unittest
+          s=unittest.defaultTestLoader.loadTestsFromNames(['msp_workspace_ui_lab','msp_encrypted_workspace_ui_lab'])
+          assert s.countTestCases()==13
+          r=unittest.TextTestRunner(verbosity=2).run(s)
+          assert r.wasSuccessful() and r.testsRun==13 and not r.skipped and not r.expectedFailures
+          PY
