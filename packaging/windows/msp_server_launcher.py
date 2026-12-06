@@ -14,7 +14,8 @@ from qryptpath.msp_encrypted_workspace import EncryptedWorkspace
 from qryptpath.msp_service_audit import AuditJournal
 
 FILES=('workspace.db','registry.db','audit.db','workspace.key','registry.key','audit.key')
-PW='fictional-only-qp-password'
+from qryptpath.msp_windows_lab_credentials import bootstrap
+BOOTSTRAP='bootstrap.json'
 
 def run(name,pipe,owner,client,private):
     if not getattr(sys,'frozen',False):raise ValueError('frozen executable required')
@@ -24,7 +25,7 @@ def run(name,pipe,owner,client,private):
     p=Path(private)
     if not p.is_absolute() or not p.is_dir() or p.is_symlink():raise ValueError('private lab directory required')
     marker=p/'SYNTHETIC-ONLY'
-    if marker.is_symlink() or marker.read_bytes()!=b'QryptPath disposable lab v1':raise ValueError('explicit synthetic marker required')
+    if marker.is_symlink() or marker.read_bytes()!=b'QryptPath disposable lab v2':raise ValueError('explicit synthetic marker required')
     fixture=Path(sys._MEIPASS)/'synthetic.json'
     def raw_for(tenant):
         r=json.loads(fixture.read_bytes());r['tenant']=tenant
@@ -33,14 +34,20 @@ def run(name,pipe,owner,client,private):
         present=[(p/f).exists() for f in FILES]
         if any((p/f).is_symlink() for f in FILES):raise ValueError('symlink refused')
         if any(present) and not all(present):raise ValueError('partial store')
+        provision=p/BOOTSTRAP
+        if any(present) and provision.exists():raise ValueError('bootstrap must not remain after initialization')
         if not any(present):
+            admin_password,analyst_password=bootstrap(provision)
             for f in ('workspace.key','registry.key','audit.key'):
                 with (p/f).open('xb') as out:out.write(secrets.token_bytes(32))
             w=EncryptedWorkspace.create(p/'workspace.db',(p/'workspace.key').read_bytes())
             for t in ('alpha','beta'):w.save(t,raw_for(t),'json',[60,180],0)
-            r=AccessRegistry.create(p/'registry.db',(p/'registry.key').read_bytes(),'admin',PW,workspace=w)
-            r.add('analyst',PW,'analyst','alpha')
+            r=AccessRegistry.create(p/'registry.db',(p/'registry.key').read_bytes(),'admin',admin_password,workspace=w)
+            r.add('analyst',analyst_password,'analyst','alpha')
             j=AuditJournal.create(p/'audit.db',(p/'audit.key').read_bytes())
+            if not j.verify()['valid']:raise ValueError('initial audit invalid')
+            provision.unlink()
+            del admin_password,analyst_password
         else:
             w=EncryptedWorkspace(p/'workspace.db',(p/'workspace.key').read_bytes())
             r=AccessRegistry(p/'registry.db',(p/'registry.key').read_bytes())
@@ -53,7 +60,7 @@ def run(name,pipe,owner,client,private):
         runtime,w,j=resource
         runtime.run(stop)
         v=j.verify();events=j.events()
-        if not v['valid'] or v['unresolved_intents'] or PW in str(events):raise ValueError('audit proof refused')
+        if not v['valid'] or v['unresolved_intents']:raise ValueError('audit proof refused')
         report=dict(frozen=True,events=v['events'],unresolved=v['unresolved_intents'],
                     denied=sum(e['state']=='permission-refused' for e in events),
                     alpha=len(w.history('alpha')),beta=len(w.history('beta')))
