@@ -22,6 +22,18 @@ Use --language en for an English HTML report. Outputs must not already exist.
 On Windows use python or py -3 as appropriate. No server or account is required.
 Start with fictional data; only assess authorized, minimized non-secret inventories after your own security and privacy review.
 
+## Graphical desktop (optional Tkinter)
+
+From the same directory:
+
+```sh
+python -m qryptpath.msp_desktop
+```
+
+Select a CSV or JSON inventory, enter a tenant ID for CSV, choose a hypothetical horizon, click Analyze (Analyser), and export HTML or JSON. The interface is French; HTML output is French or English. Changing input parameters clears the analysis. Existing files are never overwritten. No external connection, account or web server.
+
+Tkinter must be available in your Python distribution. If unavailable or a graphical display cannot be opened, use the CLI above. The desktop is an experimental local interface, not a multi-user application or signed installer. Automated real-widget testing uses Linux virtual display; Windows and macOS session tests do not establish native GUI compatibility.
+
 ## CSV fields
 
 Exact header set: id, role, algorithm, duration_months, confidentiality_months, criticality, depends_on, evidence.
