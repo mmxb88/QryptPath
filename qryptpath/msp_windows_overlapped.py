@@ -9,8 +9,16 @@ import struct
 import time
 from ctypes import wintypes as W
 from .msp_windows_pipe import Native,Endpoint,bind,REJECT_REMOTE,INVALID,CLIENT_ACCESS,pipe_path,sid
-from .msp_windows_rpc_transport import LIMIT,check_frame
 from .msp_windows_rpc import encode_frame,decode_frame
+
+# Native pipe buffer stays 64 KiB; bounded user-space transfers are 32 KiB.
+# Legacy synchronous transport keeps its independent 16 KiB limit.
+LIMIT=1024*1024
+CHUNK=32*1024
+
+def check_frame(raw):
+    if type(raw) is not bytes or not 5<=len(raw)<=LIMIT+4:raise ValueError('transport frame limit')
+    if struct.unpack('!I',raw[:4])[0]!=len(raw)-4:raise ValueError('transport frame mismatch')
 
 OVERLAPPED_FLAG=0x40000000
 PENDING=997
@@ -39,10 +47,10 @@ class IO:
         if stop is not None and stop.is_set():raise Stopped('stop requested')
         if time.monotonic()>=deadline:raise TimeoutError('I/O deadline')
         if op=='read':
-            if type(size) is not int or not 1<=size<=LIMIT:raise ValueError('read size')
+            if type(size) is not int or not 1<=size<=CHUNK:raise ValueError('read size')
             buf=ctypes.create_string_buffer(size)
         elif op=='write':
-            if type(data) is not bytes or not 1<=len(data)<=LIMIT+4:raise ValueError('write size')
+            if type(data) is not bytes or not 1<=len(data)<=CHUNK:raise ValueError('write size')
             size=len(data);buf=ctypes.create_string_buffer(data)
         elif op=='connect':buf=None
         else:raise ValueError('operation')
@@ -88,8 +96,14 @@ class IO:
         if type(size) is not int or not 1<=size<=LIMIT:raise ValueError('read size')
         out=bytearray()
         while len(out)<size:
-            out.extend(self.call(h,'read',deadline,size=size-len(out),stop=stop))
+            out.extend(self.call(h,'read',deadline,size=min(CHUNK,size-len(out)),stop=stop))
         return bytes(out)
+
+    def send(self,h,raw,deadline,stop=None):
+        check_frame(raw)
+        for offset in range(0,len(raw),CHUNK):
+            # Shared deadline for the entire frame, not a fresh timeout per chunk.
+            self.call(h,'write',deadline,data=raw[offset:offset+CHUNK],stop=stop)
 
     def receive(self,h,deadline,stop=None):
         head=self.read_exact(h,4,deadline,stop)
@@ -120,7 +134,7 @@ class OverlappedEndpoint(Endpoint):
             if stop is not None and stop.is_set():raise Stopped('stop requested')
             response=dispatcher.exchange(raw)
             check_frame(response)
-            self.io.call(self.handle,'write',time.monotonic()+timeout,data=response,stop=stop)
+            self.io.send(self.handle,response,time.monotonic()+timeout,stop)
             if self.io.read_exact(self.handle,1,time.monotonic()+timeout,stop)!=b'\x06':
                 raise ValueError('response receipt missing')
         finally:
@@ -154,7 +168,7 @@ def request(name,expected_owner,operation,**args):
         if actual!=owner or not protected or len(masks)!=2 or masks.get(owner) not in (0x10000000,0x1f01ff) or masks.get(client)!=CLIENT_ACCESS:
             raise PermissionError('server identity or DACL mismatch')
         io=IO(api)
-        io.call(h,'write',time.monotonic()+15,data=raw)
+        io.send(h,raw,time.monotonic()+15)
         response=decode_frame(io.receive(h,time.monotonic()+15))
         if type(response) is not dict or not ((set(response)=={'ok','result'} and response['ok'] is True) or (set(response)=={'ok','error'} and response['ok'] is False)):
             raise ValueError('invalid response')
