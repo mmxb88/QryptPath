@@ -112,4 +112,56 @@ class EncryptedUITests(unittest.TestCase):
             dialog.assert_not_called()
             error.assert_called_once()
 
+    def test_manual_lock_clears_data_and_requires_key(self):
+        self.open(True)
+        self.save()
+        self.view.show('sensitive display')
+        self.view.lock()
+        self.assertIsNone(self.view.controller.workspace)
+        self.assertFalse(self.view.clients.get_children())
+        self.assertFalse(self.view.history.get_children())
+        self.assertEqual(self.view.output.get('1.0','end').strip(),'')
+        self.assertEqual(self.view.tenant.get(),'')
+        with patch('tkinter.filedialog.askopenfilename') as dialog,patch('tkinter.messagebox.showerror'):
+            self.view.save_inventory()
+            dialog.assert_not_called()
+        self.open(False)
+        self.assertEqual(len(self.view.clients.get_children()),1)
+
+    def test_consultation_refuses_write_and_export(self):
+        self.open(True)
+        self.save()
+        self.view.consultation.set(True)
+        self.open(False)
+        self.assertTrue(self.view.controller.read_only)
+        with patch('tkinter.filedialog.askopenfilename') as dialog,patch('tkinter.filedialog.asksaveasfilename') as dest,patch('tkinter.messagebox.showerror'):
+            self.view.save_inventory()
+            self.view.copy_dialog(False)
+            self.view.export()
+            dialog.assert_not_called()
+            dest.assert_not_called()
+        self.assertEqual(len(self.view.controller.workspace.history('demo-only')),1)
+
+    def test_idle_lock(self):
+        self.open(True)
+        self.save()
+        self.view.last_activity-=301
+        self.view.window.after_cancel(self.view.timer)
+        self.view.tick()
+        self.assertIsNone(self.view.controller.workspace)
+        self.assertIn('verrouillée',self.view.status.get())
+
+    def test_pending_save_after_lock_refused(self):
+        self.open(True)
+        self.save()
+        self.view.tenant.set('demo-only')
+        self.view.expected.set('1')
+        def confirmation(*a,**kw):
+            self.view.lock()
+            return True
+        with patch('tkinter.filedialog.askopenfilename',return_value=str(ROOT/'examples/synthetic.json')),patch('tkinter.messagebox.askyesno',side_effect=confirmation),patch('tkinter.messagebox.showerror'):
+            self.view.save_inventory()
+        self.open(False)
+        self.assertEqual(len(self.view.controller.workspace.history('demo-only')),1)
+
 if __name__=='__main__': unittest.main()
