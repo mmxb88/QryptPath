@@ -72,7 +72,11 @@ jobs:
           }
           Copy-Item packaging/windows/notices-lts/* "$dist/runtime-notices/"
           Copy-Item packaging/windows/WINDOWS-PREREQUISITES.txt "$dist/WINDOWS-PREREQUISITES.txt"
-          $omit = @(Get-ChildItem "$dist/_internal" -File | Where-Object { $_.Name -match '^(api-ms-win-(core|crt)-[a-z0-9-]+|ucrtbase|vcruntime140(_1)?)\.dll $dist RUNTIME-INVENTORY.json
+          $omit = @(Get-ChildItem "$dist/_internal" -File | Where-Object { $_.Name -match '^(api-ms-win-(core|crt)-[a-z0-9-]+|ucrtbase|vcruntime140(_1)?)\.dll$' })
+          $omit | ForEach-Object { $_.Name } | Set-Content OMITTED-SYSTEM-DLLS.txt
+          if (-not (Test-Path OMITTED-SYSTEM-DLLS.txt)) { New-Item -ItemType File OMITTED-SYSTEM-DLLS.txt | Out-Null }
+          $omit | Remove-Item -Force
+          python packaging/windows/runtime_inventory.py $dist RUNTIME-INVENTORY.json
           if ($LASTEXITCODE -ne 0) { throw 'Runtime inventory failed' }
           Compress-Archive -Path $dist -DestinationPath QryptPath-MSP-pilot-lts-win-x64.zip
       - name: Extract and test the actual executable
@@ -131,68 +135,5 @@ jobs:
             FROZEN-COLLECTION.json
             RUNTIME-INVENTORY.json
             OMITTED-SYSTEM-DLLS.txt
-          if-no-files-found: error
-          retention-days: 14
- })
-          $omit | ForEach-Object { $_.Name } | Set-Content OMITTED-SYSTEM-DLLS.txt
-          $omit | Remove-Item -Force
-          python packaging/windows/runtime_inventory.py $dist RUNTIME-INVENTORY.json
-          if ($LASTEXITCODE -ne 0) { throw 'Runtime inventory failed' }
-          Compress-Archive -Path $dist -DestinationPath QryptPath-MSP-pilot-lts-win-x64.zip
-      - name: Extract and test the actual executable
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $test = Join-Path $env:RUNNER_TEMP 'qryptpath-extracted-test'
-          Expand-Archive QryptPath-MSP-pilot-lts-win-x64.zip -DestinationPath $test
-          $app = Join-Path $test 'QryptPath'
-          $evidence = Join-Path $test 'smoke.json'
-          $env:PYTHONPATH = ''
-          $oldPath = $env:PATH
-          try {
-            $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
-            $process = Start-Process -FilePath "$app/QryptPath.exe" -WorkingDirectory $app -ArgumentList "--self-test",('"' + $evidence + '"') -PassThru
-            if (-not $process.WaitForExit(60000)) { $process.Kill(); throw 'Executable smoke timed out' }
-            if ($process.ExitCode -ne 0) { throw "Executable failed: $($process.ExitCode)" }
-          } finally { $env:PATH = $oldPath }
-          $result = Get-Content -Raw $evidence | ConvertFrom-Json
-          if (-not ($result.frozen -and $result.dpapi_key -and $result.backup_restore -and $result.session_lock -and $result.encrypted_workspace -and $result.workspace_widgets -and $result.wrong_key_refused -and $result.sqlcipher_version -like '4.21.0*' -and $result.collector_bundled -and $result.html_export -and $result.assets -eq 5 -and $result.vulnerable -eq 2)) { throw 'Smoke evidence mismatch' }
-          Copy-Item $evidence EXE-SMOKE.json
-          Get-Content EXE-SMOKE.json
-          $hash = (Get-FileHash QryptPath-MSP-pilot-lts-win-x64.zip -Algorithm SHA256).Hash.ToLower()
-          "$hash  QryptPath-MSP-pilot-lts-win-x64.zip" | Set-Content SHA256SUMS.txt -Encoding ascii
-          Write-Output "WINDOWS_PACKAGE $hash $((Get-Item QryptPath-MSP-pilot-lts-win-x64.zip).Length)"
-      - name: Exercise real certificate collection from frozen executable
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $test = Join-Path $env:RUNNER_TEMP 'qryptpath-extracted-test'
-          $app = Join-Path $test 'QryptPath'
-          $report = Join-Path $test 'frozen-collection.json'
-          $oldPath = $env:PATH
-          try {
-            $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
-            $proc = Start-Process -FilePath "$app/QryptPath.exe" -WorkingDirectory $app -ArgumentList "--collect-report","LocalMachine","Root",('"' + $report + '"') -PassThru
-            if (-not $proc.WaitForExit(60000)) { $proc.Kill(); throw 'Collection timed out' }
-            if ($proc.ExitCode -ne 0) { throw "Collection refused: $($proc.ExitCode)" }
-            $again = Start-Process -FilePath "$app/QryptPath.exe" -WorkingDirectory $app -ArgumentList "--collect-report","LocalMachine","Root",('"' + $report + '"') -PassThru
-            if (-not $again.WaitForExit(60000)) { $again.Kill(); throw 'Repeat timed out' }
-            if ($again.ExitCode -ne 2) { throw 'Existing output was not refused' }
-          } finally { $env:PATH = $oldPath }
-          $r = Get-Content -Raw -Encoding utf8 $report | ConvertFrom-Json
-          if ($r.total -le 0 -or $r.location -ne 'LocalMachine' -or $r.store -ne 'Root' -or $r.chain_verified -or $r.migration_authorized) { throw 'Collection evidence mismatch' }
-          @{profile='frozen-local-read-only';total=$r.total;scope='LocalMachine/Root';no_overwrite=$true} | ConvertTo-Json -Compress | Set-Content FROZEN-COLLECTION.json -Encoding utf8
-          Get-Content FROZEN-COLLECTION.json
-          Remove-Item -LiteralPath $report
-      - name: Retain tested package and evidence
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: QryptPath-MSP-windows-runtime-review-candidate
-          path: |
-            QryptPath-MSP-pilot-lts-win-x64.zip
-            SHA256SUMS.txt
-            EXE-SMOKE.json
-            FROZEN-COLLECTION.json
-            RUNTIME-INVENTORY.json
           if-no-files-found: error
           retention-days: 14
