@@ -4,6 +4,7 @@ import json
 import sqlite3
 from pathlib import Path
 from .msp_workspace import Workspace
+from .msp_encrypted_workspace import EncryptedWorkspace, load_key, generate_key, driver
 from .msp_pilot import MAX_BYTES, read_inventory
 from .core import identifier
 
@@ -13,10 +14,20 @@ ERRORS=(ValueError,TypeError,OSError,RecursionError,csv.Error,sqlite3.Error)
 class Controller:
     def __init__(self):
         self.workspace=None
-    def open(self,path,create=False):
+    def open(self,path,create=False,*,key_file=None):
         self.workspace=None
-        self.workspace=Workspace.create(path) if create else Workspace(path)
-        return self.workspace.clients()
+        if key_file is not None:
+            key=load_key(key_file)
+            candidate=EncryptedWorkspace.create(path,key) if create else EncryptedWorkspace(path,key)
+        else:
+            candidate=Workspace.create(path) if create else Workspace(path)
+        clients=candidate.clients()
+        self.workspace=candidate
+        return clients
+
+    @property
+    def encrypted(self):
+        return isinstance(self.workspace,EncryptedWorkspace)
     def require(self):
         if self.workspace is None: raise ValueError('open workspace first')
         return self.workspace
@@ -43,11 +54,15 @@ def open_window(parent):
             page=ttk.Frame(self.window,padding=16)
             page.pack(fill='both',expand=True)
             ttk.Label(page,text='MSP CONTROL CENTER',font=('TkDefaultFont',18,'bold')).pack(anchor='w')
-            ttk.Label(page,text='Opérateur local unique · SQLite en clair · utiliser un emplacement privé protégé.',wraplength=850).pack(anchor='w',pady=(4,12))
+            ttk.Label(page,text='Opérateur local unique · profil chiffré optionnel · utiliser un emplacement privé protégé.',wraplength=850).pack(anchor='w',pady=(4,12))
             toolbar=ttk.Frame(page)
             toolbar.pack(fill='x')
             ttk.Button(toolbar,text='Créer espace',command=lambda:self.choose_workspace(True)).pack(side='left')
             ttk.Button(toolbar,text='Ouvrir espace',command=lambda:self.choose_workspace(False)).pack(side='left',padx=6)
+            ttk.Button(toolbar,text='Créer chiffré',command=lambda:self.choose_encrypted(True)).pack(side='left',padx=6)
+            ttk.Button(toolbar,text='Ouvrir chiffré',command=lambda:self.choose_encrypted(False)).pack(side='left')
+            ttk.Button(toolbar,text='Nouvelle clé',command=self.new_key).pack(side='left',padx=6)
+            ttk.Button(toolbar,text='Intégrité',command=self.integrity).pack(side='left')
             self.status=tk.StringVar(value='Aucun espace ouvert.')
             ttk.Label(page,textvariable=self.status,wraplength=850).pack(anchor='w',pady=8)
             columns=ttk.Panedwindow(page,orient='horizontal')
@@ -107,6 +122,40 @@ def open_window(parent):
                 self.status.set('Espace ouvert · stockage local en clair.')
             except ERRORS as exc:self.error(exc)
 
+        def new_key(self):
+            if not messagebox.askyesno('Clé de chiffrement','Conserver cette clé séparément de la base et en faire une sauvegarde protégée. Sa perte empêche la réouverture. Continuer ?',parent=self.window):return
+            path=filedialog.asksaveasfilename(parent=self.window,defaultextension='.key',filetypes=[('Clé binaire','*.key')])
+            if not path:return
+            try:
+                driver()
+                generate_key(path)
+                self.status.set('Clé créée. Stocker et sauvegarder séparément.')
+            except ERRORS as exc:self.error(exc)
+
+        def choose_encrypted(self,create):
+            if create:
+                path=filedialog.asksaveasfilename(parent=self.window,defaultextension='.db',filetypes=[('Base chiffrée','*.db')])
+            else:
+                path=filedialog.askopenfilename(parent=self.window,filetypes=[('Base chiffrée','*.db')])
+            if not path:return
+            key=filedialog.askopenfilename(parent=self.window,filetypes=[('Clé binaire','*.key'),('Tous','*')])
+            if not key:return
+            self.clear()
+            self.controller.workspace=None
+            try:
+                self.controller.open(path,create,key_file=key)
+                self.refresh()
+                self.status.set('Espace SQLCipher ouvert · exports et sources restent en clair.')
+            except ERRORS as exc:self.error(exc)
+
+        def integrity(self):
+            try:
+                w=self.controller.require()
+                if not self.controller.encrypted:raise ValueError('encrypted workspace required')
+                if not w.integrity():raise ValueError('integrity failed')
+                self.status.set('Intégrité SQLCipher : contrôle réussi.')
+            except ERRORS as exc:self.error(exc)
+
         def clear(self):
             for tree in (self.clients,self.history):
                 for item in tree.get_children():tree.delete(item)
@@ -140,7 +189,8 @@ def open_window(parent):
             except ERRORS as exc:self.error(exc);return
             path=filedialog.askopenfilename(parent=self.window,filetypes=[('Inventaires','*.csv *.json')])
             if not path:return
-            if not messagebox.askyesno('Enregistrer',f'Enregistrer cet inventaire en clair pour {tenant}, après la révision {expected} ?',parent=self.window):return
+            profile='dans la base chiffrée' if self.controller.encrypted else 'en clair'
+            if not messagebox.askyesno('Enregistrer',f'Enregistrer cet inventaire {profile} pour {tenant}, après la révision {expected} ?',parent=self.window):return
             try:
                 revision=self.controller.save(path,tenant,horizon,expected)
                 self.refresh(tenant)
