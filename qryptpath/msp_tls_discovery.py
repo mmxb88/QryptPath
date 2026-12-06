@@ -40,6 +40,10 @@ def negotiated_metadata(tls,version):
         except (NotImplementedError,ValueError,OSError):return 'not-observed'
         return value if isinstance(value,str) and NAME.fullmatch(value) else 'not-observed'
     group=observed('group')
+    # OpenSSL can return lowercase names (e.g. x25519). Canonicalize only
+    # exact case-insensitive matches to the known groups; never guess aliases.
+    known={name.lower():name for name in HYBRID | CLASSICAL}
+    group=known.get(group.lower(),group)
     sig=observed('server_sigalg')
     category='unknown'
     if version=='TLSv1.3':
