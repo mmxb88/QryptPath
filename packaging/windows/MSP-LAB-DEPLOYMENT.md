@@ -1,0 +1,31 @@
+# QryptPath MSP — Windows x64 experimental deployment
+
+**Synthetic laboratory only.** This is not a production installation guide. Use an isolated disposable Windows VM, not a workstation containing customer data. The package is unsigned. No network endpoint, service account provisioning, automatic service rights changes, or production approval is provided.
+
+## Package layout
+
+- client/: portable QryptPath-MSP-Client.exe and its complete runtime.
+- server/: portable QryptPath-MSP-Server.exe and its complete runtime.
+- QryptPath-LabService.psm1: explicit manual service registration and removal.
+- MANIFEST.json: SHA-256 and length of each distributed payload file.
+- LICENSE and runtime-notices in each executable directory: project and third-party terms.
+
+Do not separate executables from their _internal directories. Verify the outer archive SHA-256 against independent build evidence, then verify the manifest before staging. The manifest alone is not a signature or a trust root.
+
+## Required setup
+
+An administrator must pre-provision a new local directory matching C:\qp followed by exactly ten lowercase hexadecimal digits, two distinct non-administrative local accounts (service and client), and the service account's Log on as a service right. Do not modify a shared policy or grant administrator privileges. Use a separate disposable machine. Apply protected ACLs: administrator and SYSTEM full control; service and client read/execute on program files; only administrator, SYSTEM and service account on private storage (service needs modify access); no client write access to the executables or service configuration. Check the actual ACLs and effective privileges independently. The registration module does not provision or prove these ACLs.
+
+Copy the full server directory into the staged root's server directory, the client into client, and the registration module into the root. Create private/ only after configuring its access restrictions. Add private/SYNTHETIC-ONLY containing exactly the ASCII text QryptPath disposable lab v2, with no trailing newline. For first initialization only, create private/bootstrap.json containing exactly admin_password and analyst_password, distinct randomly generated printable ASCII strings of 24–128 characters. Use a secure local editor or provisioning process; do not put the values in command-line arguments, logs, chat, or source control. Retain the required credentials separately in an approved secret store. The server consumes the bootstrap file after creating its stores. File deletion is not secure erasure.
+
+Create a fresh QryptPath-Lab-<16 lowercase hex> service name and QryptPath-MSP-<32 lowercase hex> pipe name. Use the actual local account SIDs, not guessed SIDs. Import the registration module from a trusted administrator-controlled path and create a plan using Get-QryptPathLabPlan -Root ... -Name ... -Pipe ... -OwnerSid ... -ClientSid ... . Register only with Register-QryptPathLab -Plan ... -Credential ... -AuthorizeSynthetic, passing a PSCredential for the dedicated service account. Start manually with Start-Service after confirming the registered configuration. Verify the service reaches Running and bootstrap.json no longer exists. On a failed initialization, retain the evidence; do not delete partial databases, reset keys, or retry automatically.
+
+Run the complete client package under the designated standard client account, with --synthetic-only --pipe <pipe name> --owner-sid <service SID>. Enter the analyst credentials in the GUI. It should show only the synthetic alpha inventory. Logout before closing. The client is read-only and intentionally has no SQLCipher engine or direct key access.
+
+## Removal and limitations
+
+Stop the service, verify Stopped, and run Unregister-QryptPathLab -Plan ... -AuthorizeSynthetic. The module refuses to remove a running or mismatched service. It does not delete any data, key, account or service logon right. The administrator is responsible for separate account and right cleanup in the disposable VM. Do not reuse the test harness on a real PC.
+
+Remaining gates include protected storage admission at runtime, recovery of all three stores together, independent audit freshness, broader input and failure tests, multiple OS client identities, transport capacity, and signing. No claims of production security, physical TPM protection, audit certification or customer-data readiness. The supplied synthetic credentials are not a substitute for production provisioning.
+
+Project author: Maher Daoud-Brikci. Project source: https://github.com/mmxb88/QryptPath .
