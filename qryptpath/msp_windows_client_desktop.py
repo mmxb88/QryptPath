@@ -4,11 +4,12 @@ import json
 import queue
 import threading
 import tkinter as tk
-from tkinter import ttk
+from tkinter import ttk,filedialog,messagebox
 from .msp_windows_pipe import pipe_path,sid
 from .msp_windows_overlapped import request
 from .msp_dashboard import dashboard,revision_history,progress
 from .msp_pilot import LABELS
+from .msp_client_export import export_inventory
 
 class Refused(ValueError):pass
 
@@ -50,6 +51,10 @@ class Client:
         if type(result) is not dict or result.get('tenant')!=tenant or result.get('revision')!=revision or type(result.get('report')) is not dict:
             raise Refused('invalid report')
         return result['report']
+    def export(self,tenant,destination,language='fr'):
+        # Fetch again through the service; never export a cached or revoked session.
+        report=self.read(tenant)
+        return export_inventory(report,tenant,self.tenants[tenant],destination,language)
     def history(self,tenant):
         if self.token is None or tenant not in self.tenants:raise Refused('selection refused')
         return revision_history(self.call('history',token=self.token,tenant=tenant))
@@ -81,6 +86,7 @@ class Desktop:
         self.disconnect=ttk.Button(controls,text='Déconnexion',command=self.logout);self.disconnect.pack(side='left',padx=6)
         self.tenant=ttk.Combobox(controls,state='disabled');self.tenant.pack(side='left',fill='x',expand=True)
         self.read_button=ttk.Button(controls,text='Inventaire',command=self.read);self.read_button.pack(side='left',padx=6)
+        self.export_button=ttk.Button(controls,text='Exporter HTML',command=self.export);self.export_button.pack(side='left')
         self.tabs=ttk.Notebook(frame);self.tabs.pack(fill='both',expand=True)
         overview=ttk.Frame(self.tabs,padding=8);raw=ttk.Frame(self.tabs,padding=8)
         self.tabs.add(overview,text='Tableau de bord');self.tabs.add(raw,text='Rapport brut')
@@ -116,6 +122,7 @@ class Desktop:
         available=active and not self.pending
         ready=available and self.history_tenant==self.tenant.get() and len(self.history_rows)>1
         self.history_button.configure(state='normal' if available else 'disabled')
+        self.export_button.configure(state='normal' if available and self.tenant.get() in self.client.tenants else 'disabled')
         self.compare_button.configure(state='normal' if ready else 'disabled')
         for widget in (self.before,self.after):widget.configure(state='readonly' if ready else 'disabled')
     def progress_display(self,text):
@@ -128,6 +135,14 @@ class Desktop:
     def tenant_changed(self,event=None):
         if self.pending:return
         self.display('');self.clear_progress();self.sync()
+    def export(self):
+        if self.pending or self.closed:return
+        tenant=self.tenant.get()
+        if tenant not in self.client.tenants or self.client.token is None:return
+        if not messagebox.askyesno('Export confidentiel','Le rapport HTML sera en clair, hors de la base chiffrée. Confirmez un dossier local autorisé et des données synthétiques.',parent=self.root):return
+        path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.html',filetypes=[('Rapport HTML','*.html')])
+        if not path:return
+        self.start('export',lambda:self.client.export(tenant,path))
     def history(self):
         if self.pending or self.closed:return
         tenant=self.tenant.get()
