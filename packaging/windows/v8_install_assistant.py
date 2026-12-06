@@ -1,17 +1,20 @@
 """Graphical admission and temporary rehearsal; never installs or launches packages."""
+import tempfile
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from pathlib import Path
 from v8_install_preflight import preflight
 from v8_stage_lab import rehearse
+from v8_environment_probe import probe, MIN_FREE
 
 
 class Assistant:
-    def __init__(self, root, verify=preflight, stage=rehearse):
+    def __init__(self, root, verify=preflight, stage=rehearse, environment=probe):
         self.root, self.verify, self.stage = root, verify, stage
+        self.environment = environment
         self.result = None
         root.title('QryptPath MSP — Préparation expérimentale')
-        root.geometry('760x440')
+        root.geometry('760x560')
         frame = ttk.Frame(root, padding=20)
         frame.pack(fill='both', expand=True)
         ttk.Label(frame, text='Vérification avant installation', font=('TkDefaultFont', 16, 'bold')).pack(anchor='w')
@@ -30,6 +33,9 @@ class Assistant:
         self.check.pack(anchor='w', pady=8)
         self.rehearsal = ttk.Button(frame, text="Tester la préparation temporaire", command=self.run_stage)
         self.rehearsal.pack(anchor="w", pady=6)
+        ttk.Button(frame, text="Diagnostiquer l’environnement", command=self.run_environment).pack(anchor="w", pady=6)
+        self.environment_status = ttk.Label(frame, wraplength=680)
+        self.environment_status.pack(anchor="w", pady=4)
         self.status = ttk.Label(frame, wraplength=680)
         self.status.pack(anchor='w', pady=8)
         ttk.Label(frame, text='Installation bloquée : qualification Windows native, interopérabilité et droits de redistribution à finaliser.', wraplength=680).pack(anchor='w', pady=8)
@@ -67,6 +73,24 @@ class Assistant:
         self.status.configure(text='Intégrité confirmée : 73 fichiers client + 92 serveur. Installation non autorisée.')
 
 
+    def run_environment(self):
+        try:
+            result = self.environment(Path(tempfile.gettempdir()))
+            free = result["scratch_free_bytes"]
+            if (result.get("schema") != "qryptpath-environment-probe-1"
+                    or result.get("installation_authorized") is not False
+                    or type(free) is not int or free < 0
+                    or result.get("scratch_min_bytes") != MIN_FREE
+                    or result.get("scratch_space_sufficient") is not (free >= MIN_FREE)):
+                raise ValueError("invalid environment evidence")
+            platform_label = "Windows x64 candidat" if result["windows_x64_candidate"] is True else "Plateforme hors cible ou non confirmée"
+            space_label = "suffisant" if free >= MIN_FREE else "insuffisant"
+            self.environment_status.configure(text=f"{platform_label} ; espace temporaire {space_label} ({free // 1048576} Mio libres). Permissions non qualifiées. Installation bloquée.")
+        except Exception:
+            self.environment_status.configure(text="Diagnostic refusé ou indisponible. Installation bloquée.")
+            return False
+        return free >= MIN_FREE
+
     def run_stage(self):
         if self.result is None:
             return
@@ -78,6 +102,10 @@ class Assistant:
             return
         if self.result is not previous or selected != tuple(v.get() for v in self.paths.values()):
             self.invalidate()
+            return
+        if not self.run_environment():
+            self.invalidate()
+            self.status.configure(text='Préparation refusée : espace temporaire ou diagnostic insuffisant.')
             return
         self.rehearsal.configure(state='disabled')
         try:
