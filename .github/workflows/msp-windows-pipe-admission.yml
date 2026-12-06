@@ -1,0 +1,38 @@
+name: MSP Windows named pipe admission
+on:
+  push:
+    branches: [msp-pilot-v0.1-candidate]
+    paths: ['.github/workflows/msp-windows-pipe-admission.yml']
+permissions:
+  contents: read
+jobs:
+  admission:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    env:
+      TARGET: 791f70e1a00d11241e8cd06d597ec31fa4e2bac6
+      PYTHONUTF8: '1'
+    steps:
+      - name: Fetch exact source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$TARGET"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$TARGET"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.14.10'
+          architecture: x64
+      - name: Exercise native named pipe without credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import sys,unittest
+          sys.path.insert(0,'tests')
+          suite=unittest.defaultTestLoader.loadTestsFromName('msp_windows_pipe_lab')
+          r=unittest.TextTestRunner(verbosity=2).run(suite)
+          assert r.wasSuccessful() and r.testsRun==6 and not r.skipped
+          PY
