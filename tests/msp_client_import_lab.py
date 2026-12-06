@@ -6,6 +6,9 @@ import msp_windows_client_desktop_lab as base
 from qryptpath.msp_workspace import Workspace
 from qryptpath.msp_windows_client_desktop import Client,Refused
 from qryptpath.msp_client_import import prepare,MAX_IMPORT_BYTES
+from qryptpath.msp_windows_rpc import encode_frame
+from qryptpath.msp_windows_overlapped import LIMIT
+from qryptpath.msp_pilot import assess
 
 class ImportTests(unittest.TestCase):
     def setUp(self):
@@ -75,11 +78,14 @@ class ImportTests(unittest.TestCase):
         self.assertIsNone(self.c.token);self.assertEqual(len(self.w.history('alpha')),2)
         self.assertEqual(self.calls.count('save'),1)
     def test_response_limit(self):
-        # Dense identifiers and evidence can expand the report beyond its wire limit.
-        assets=[dict(id=f'asset-{i:05d}',role='key-establishment',algorithm='ECDH',duration_months=1,confidentiality_months=120,criticality=3,depends_on=[],evidence='e'*100) for i in range(2350)]
-        raw=json.dumps(dict(tenant='alpha',assets=assets),separators=(',',':')).encode()
+        # CSV omits repeated field names; the resulting assessment expands.
+        header='id,role,algorithm,duration_months,confidentiality_months,criticality,depends_on,evidence\n'
+        raw=(header+''.join(f'asset-{i:05d},key-establishment,ECDH,1,120,3,,'+ 'e'*100+'\n' for i in range(3500))).encode()
         self.assertLessEqual(len(raw),MAX_IMPORT_BYTES)
-        with self.assertRaises(ValueError):prepare(raw,'json','alpha',1,(60,180))
+        report=assess(raw,'csv',[60,180],'alpha')
+        wire=encode_frame(dict(ok=True,result=dict(tenant='alpha',revision=2,created='x'*64,report=report)))
+        self.assertGreater(len(wire)-4,LIMIT)
+        with self.assertRaisesRegex(ValueError,'transport frame limit'):prepare(raw,'csv','alpha',1,(60,180))
     def test_gui_confirm_and_save(self):
         import tkinter as tk
         from qryptpath.msp_windows_client_desktop import Desktop
@@ -101,6 +107,9 @@ class ImportTests(unittest.TestCase):
                 d.save_button.invoke();wait()
             self.assertIsNone(d.prepared);self.assertEqual(self.c.tenants['alpha'],2)
             self.assertIn('révision 2',d.status.cget('text'))
-        finally:root.destroy()
+        finally:
+            if not d.closed:d.close()
+            wait()
+            if not d.closed:d.close()
 
 if __name__=='__main__':unittest.main()
