@@ -1,0 +1,46 @@
+name: MSP Windows qualified bundle assembly
+on:
+  push:
+    branches: [msp-pilot-v0.1-candidate]
+    paths: ['.github/workflows/msp-windows-qualified-bundle.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      TARGET: 1ed68a58aaa230c224acf970d5e9623f080efa57
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Fetch exact assembly source
+        run: |
+          set -euo pipefail
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$TARGET"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$TARGET"
+      - name: Fetch previously qualified archives only
+        run: |
+          set -euo pipefail
+          gh api repos/mmxb88/QryptPath/actions/runs/47612590199 --jq '.conclusion' | grep -x success
+          gh api repos/mmxb88/QryptPath/actions/artifacts/15971933261/zip > client.zip
+          gh api repos/mmxb88/QryptPath/actions/artifacts/15972177516/zip > server.zip
+          echo 'bde99835c9d735cceb1396c04d6bb91880dc31f3508c1c46a827f634af65e4b8  client.zip' | sha256sum -c
+          echo 'dc986f75cb19b1530d400b9403a7b61c00a9e8d7b1547896bd4073cbb493ff76  server.zip' | sha256sum -c
+      - name: Assemble and verify distribution without rebuilding binaries
+        run: |
+          set -euo pipefail
+          python3 packaging/windows/assemble_msp_lab_bundle.py --client client.zip --client-sha bde99835c9d735cceb1396c04d6bb91880dc31f3508c1c46a827f634af65e4b8 --server server.zip --server-sha dc986f75cb19b1530d400b9403a7b61c00a9e8d7b1547896bd4073cbb493ff76 --source 861439a5e20ffb04812ab31a7b82b0141629497e --run 47612590199 --docs packaging/windows --output QryptPath-MSP-Windows-x64-Lab.zip
+          sha256sum QryptPath-MSP-Windows-x64-Lab.zip > SHA256SUMS
+          cat SHA256SUMS
+      - name: Retain combined lab archive
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: QryptPath-MSP-Windows-x64-Lab
+          path: |
+            QryptPath-MSP-Windows-x64-Lab.zip
+            SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
