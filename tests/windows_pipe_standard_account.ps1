@@ -12,6 +12,12 @@ try {
     $user = New-LocalUser -Name $name -Password $secure -Description 'Disposable QryptPath named-pipe test account'
     $created = $true
     $sid = $user.SID.Value
+    $users = Get-LocalGroup -SID 'S-1-5-32-545'
+    if (-not (Get-LocalGroupMember -Group $users.Name | Where-Object { $_.SID.Value -eq $sid })) {
+        Add-LocalGroupMember -Group $users.Name -Member $user
+    }
+    $admins = Get-LocalGroup -SID 'S-1-5-32-544'
+    if (Get-LocalGroupMember -Group $admins.Name | Where-Object { $_.SID.Value -eq $sid }) { throw 'Disposable account unexpectedly administrative' }
     New-Item -ItemType Directory -Path $base | Out-Null
     $python = (Get-Command python.exe).Source
     $pythonHome = Split-Path $python
