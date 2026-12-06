@@ -27,7 +27,8 @@ jobs:
           architecture: x64
       - name: Install pinned SQLCipher
         shell: bash
-        run: python -m pip install --only-binary=:all: --require-hashes --no-deps -r requirements-sqlcipher-lts-win-cp314-x64.txt
+        run: |
+          python -m pip install --only-binary=:all: --require-hashes --no-deps -r requirements-sqlcipher-lts-win-cp314-x64.txt
       - name: Qualify administrator directory and access regressions
         shell: bash
         run: |
