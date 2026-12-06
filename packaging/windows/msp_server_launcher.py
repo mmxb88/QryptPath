@@ -63,7 +63,7 @@ def run(name,pipe,owner,client,private):
         if not v['valid'] or v['unresolved_intents']:raise ValueError('audit proof refused')
         report=dict(frozen=True,events=v['events'],unresolved=v['unresolved_intents'],
                     denied=sum(e['state']=='permission-refused' for e in events),
-                    alpha=len(w.history('alpha')),beta=len(w.history('beta')))
+                    alpha=len(w.history('alpha')),beta=len(w.history('beta')),gamma=len(w.history('gamma')))
         with (p/'result.tmp').open('x',encoding='utf-8') as f:json.dump(report,f)
         (p/'result.tmp').replace(p/'result.json')
     def cleanup(resource):
