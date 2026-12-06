@@ -49,10 +49,12 @@ def exclusive(root):
         os.close(fd)  # OS releases lock, including after process termination
 
 
-def session(root, identity, adapter, action, *, authorized=False):
+def session(root, identity, adapter, action, *, authorized=False, steps=journal.STEPS):
     if authorized is not True: raise PermissionError('synthetic authorization required')
     if action not in ('install', 'recover') or not isinstance(identity, str) or not journal.HEX.fullmatch(identity):
         raise ValueError('invalid session context')
+    if steps not in (journal.STEPS, ('register',)):
+        raise ValueError('unsupported transaction scope')
     root = Path(root).absolute()
     for parent in (root, *root.parents):
         s = parent.lstat()
@@ -60,7 +62,8 @@ def session(root, identity, adapter, action, *, authorized=False):
             raise ValueError('ordinary directory chain required')
     with exclusive(root):
         keypath, logpath = root / 'journal.key', root / 'intent.json'
-        bound = hashlib.sha256(journal.canonical([str(root), identity])).hexdigest()
+        context = [str(root), identity] if steps == journal.STEPS else [str(root), identity, list(steps)]
+        bound = hashlib.sha256(journal.canonical(context)).hexdigest()
         if action == 'install':
             if logpath.exists() or logpath.is_symlink(): raise ValueError('existing journal refused')
             fd = opened(keypath, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
@@ -71,5 +74,5 @@ def session(root, identity, adapter, action, *, authorized=False):
             check(logpath.lstat())
             fd = opened(keypath, os.O_RDONLY)
             with os.fdopen(fd, 'rb') as stream: key = stream.read(33)
-        target = journal.Journal(logpath, key, bound)
+        target = journal.Journal(logpath, key, bound, steps)
         return getattr(journal, action)(adapter, target, authorized=True)
