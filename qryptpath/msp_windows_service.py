@@ -11,13 +11,18 @@ from .msp_access import AccessBroker
 from .msp_service_audit import AuditJournal
 
 class Runtime:
-    def __init__(self,name,owner,client,broker,audit):
+    def __init__(self,name,owner,client,broker,audit,*,receipt_mode=False):
         if Native().current_sid()!=sid(owner) or sid(client)==owner:
             raise PermissionError('dedicated service identity required')
         if not isinstance(broker,AccessBroker) or not isinstance(audit,AuditJournal):
             raise ValueError('encrypted broker and mandatory audit required')
         self.broker=broker
-        self.dispatcher=AuditedDispatcher(broker,audit)
+        if receipt_mode is True:
+            from .msp_receipt_rpc import ReceiptDispatcher
+            self.dispatcher=ReceiptDispatcher(broker,audit)
+        elif receipt_mode is False:
+            self.dispatcher=AuditedDispatcher(broker,audit)
+        else:raise ValueError('explicit runtime mode required')
         self.endpoint=OverlappedEndpoint(name,client)
     def run(self,stop):
         while not stop.is_set():
