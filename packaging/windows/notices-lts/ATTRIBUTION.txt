@@ -1,0 +1,7 @@
+QryptPath MSP Pilot — third-party attribution
+
+QryptPath authored source: Maher Daoud-Brikci, MIT.
+SQLCipher is Copyright (c) 2008-2026, ZETETIC, LLC and is used under the terms of the BSD-style license. See SQLCipher-4.21.0-LICENSE.txt and https://www.zetetic.net/sqlcipher/community/.
+QryptPath uses SQLCipher Community via the independently distributed rotki-pysqlcipher3 wheel; no endorsement or official commercial support is implied.
+LibTomMath is supplied by the Tcl runtime; see LibTomMath-LICENSE.txt. Other components retain their respective notices in this directory.
+Experimental unsigned single-operator pilot. Use fictional data, not production or client secrets. No TPM, FIPS or security certification. Windows system prerequisites are in WINDOWS-PREREQUISITES.txt.
