@@ -61,5 +61,56 @@ class AssistantTests(unittest.TestCase):
         self.assertIn('refusée', self.a.status['text'])
 
 
+    def test_stage_requires_preflight(self):
+        self.select()
+        self.assertEqual(str(self.a.rehearsal['state']), 'disabled')
+        with patch.object(self.a, 'stage') as stage:
+            self.a.run_stage()
+            stage.assert_not_called()
+
+    def test_stage_cancel(self):
+        self.select(); self.a.run()
+        with patch('v8_install_assistant.messagebox.askyesno', return_value=False), patch.object(self.a, 'stage') as stage:
+            self.a.run_stage()
+            stage.assert_not_called()
+        self.assertIsNone(self.a.stage_result)
+
+    def test_stage_real(self):
+        self.select(); self.a.run()
+        with patch('v8_install_assistant.messagebox.askyesno', return_value=True):
+            self.a.rehearsal.invoke()
+        self.assertTrue(self.a.stage_result['cleanup_confirmed'])
+        self.assertFalse(self.a.stage_result['installation_authorized'])
+        self.a.paths['server'].set('wrong.zip')
+        self.assertIsNone(self.a.stage_result)
+        self.assertEqual(str(self.a.rehearsal['state']), 'disabled')
+
+    def test_stage_failure_invalidates(self):
+        self.select(); self.a.run()
+        with patch('v8_install_assistant.messagebox.askyesno', return_value=True), patch.object(self.a, 'stage', side_effect=OSError('synthetic')):
+            self.a.run_stage()
+        self.assertIsNone(self.a.result)
+        self.assertIsNone(self.a.stage_result)
+        self.assertIn('Nettoyage non confirmé', self.a.status['text'])
+
+    def test_stage_changed_during_consent(self):
+        self.select(); self.a.run()
+        def changed(*args, **kwargs):
+            self.a.paths['server'].set('wrong.zip')
+            return True
+        with patch('v8_install_assistant.messagebox.askyesno', side_effect=changed), patch.object(self.a, 'stage') as stage:
+            self.a.run_stage()
+            stage.assert_not_called()
+        self.assertIsNone(self.a.result)
+
+    def test_stage_incomplete_cleanup_refused(self):
+        self.select(); self.a.run()
+        result = dict(schema='qryptpath-stage-rehearsal-1', files={'client':73,'server':92}, cleanup_confirmed=False, installation_authorized=False, executed=False)
+        with patch('v8_install_assistant.messagebox.askyesno', return_value=True), patch.object(self.a, 'stage', return_value=result):
+            self.a.run_stage()
+        self.assertIsNone(self.a.stage_result)
+        self.assertIsNone(self.a.result)
+
+
 if __name__ == '__main__':
     unittest.main()
