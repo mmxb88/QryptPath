@@ -12,6 +12,7 @@ from .msp_pilot import LABELS
 from .msp_client_export import export_inventory
 from .msp_client_import import prepare_file,prepare,arguments,PreparedImport
 from .msp_client_accounts import account_directory,new_account
+from .msp_discovery_session import DiscoverySession
 
 class Refused(ValueError):pass
 
@@ -170,6 +171,22 @@ class Desktop:
         self.tenant_create=ttk.Button(create,text='Valider le premier inventaire',command=self.preview_tenant);self.tenant_create.pack(side='left')
         self.account_add=ttk.Button(accounts,text='Créer le compte',command=self.add_account);self.account_add.pack(side='left',pady=8)
         self.account_revoke=ttk.Button(accounts,text='Révoquer le compte sélectionné',command=self.revoke_account);self.account_revoke.pack(side='left',padx=8)
+        discovery=ttk.Frame(self.tabs,padding=8);self.tabs.add(discovery,text='Découverte locale')
+        self.discovery=DiscoverySession()
+        ttk.Label(discovery,text='Lecture seule sur cette machine de laboratoire. Aucun envoi au serveur, aucune preuve de conformité ou d’usage.',wraplength=940).pack(anchor='w',pady=6)
+        scopes=ttk.Frame(discovery);scopes.pack(fill='x')
+        self.discovery_location=ttk.Combobox(scopes,values=('CurrentUser','LocalMachine'),width=16,state='readonly')
+        self.discovery_location.set('CurrentUser');self.discovery_location.pack(side='left')
+        self.discovery_store=ttk.Combobox(scopes,values=('My','CA','Root'),width=8,state='readonly')
+        self.discovery_store.set('My');self.discovery_store.pack(side='left',padx=6)
+        self.discovery_button=ttk.Button(scopes,text='Observer les certificats',command=self.collect_discovery);self.discovery_button.pack(side='left')
+        self.discovery_summary=ttk.Label(discovery,text='',wraplength=940);self.discovery_summary.pack(anchor='w',pady=8)
+        self.discovery_tree=ttk.Treeview(discovery,columns=('fingerprint','key','signature'),show='headings')
+        for k,h,w in (('fingerprint','SHA-256 du certificat',440),('key','Clé publique',150),('signature','Signature',150)):
+            self.discovery_tree.heading(k,text=h);self.discovery_tree.column(k,width=w)
+        self.discovery_tree.pack(fill='both',expand=True)
+        self.discovery_location.bind('<<ComboboxSelected>>',self.discovery_scope_changed)
+        self.discovery_store.bind('<<ComboboxSelected>>',self.discovery_scope_changed)
         self.tenant.bind('<<ComboboxSelected>>',self.tenant_changed)
         self.metrics=ttk.Label(overview,text='',wraplength=940);self.metrics.pack(anchor='w',pady=4)
         self.limits=ttk.Label(overview,text='Inventaire déclaré, non vérifié. Horizon hypothétique. Calendrier minimal sans contrainte de ressources.',wraplength=940);self.limits.pack(anchor='w',pady=4)
@@ -197,6 +214,8 @@ class Desktop:
         self.read_button.configure(state='normal' if active and not self.pending else 'disabled')
         self.tenant.configure(state='readonly' if active and not self.pending else 'disabled')
         available=active and not self.pending
+        self.discovery_button.configure(state='normal' if available else 'disabled')
+        for w in (self.discovery_location,self.discovery_store):w.configure(state='readonly' if available else 'disabled')
         admin=available and bool(self.account_rows)
         self.account_load.configure(state='normal' if available else 'disabled')
         self.account_add.configure(state='normal' if admin else 'disabled')
@@ -216,6 +235,29 @@ class Desktop:
         self.export_button.configure(state='normal' if available and self.tenant.get() in self.client.tenants else 'disabled')
         self.compare_button.configure(state='normal' if ready else 'disabled')
         for widget in (self.before,self.after):widget.configure(state='readonly' if ready else 'disabled')
+    def clear_discovery(self):
+        self.discovery.clear()
+        self.discovery_tree.delete(*self.discovery_tree.get_children())
+        self.discovery_summary.configure(text='')
+    def discovery_scope_changed(self,event=None):
+        if not self.pending:self.clear_discovery()
+    def collect_discovery(self):
+        if self.pending or self.closed or self.client.token is None:return
+        location=self.discovery_location.get();store=self.discovery_store.get()
+        if not messagebox.askyesno('Découverte locale',f'Autorisez-vous la lecture du magasin {location}/{store} de cette machine de laboratoire ? Les empreintes restent dans cette fenêtre.',parent=self.root):return
+        self.discovery_tree.delete(*self.discovery_tree.get_children())
+        self.discovery_summary.configure(text='')
+        self.start('discovery',lambda:self.discovery.collect(location,store,authorized=True))
+    def present_discovery(self,value):
+        q,delta=value
+        self.discovery_tree.delete(*self.discovery_tree.get_children())
+        for r in q['rows']:
+            key,sig=r['algorithms']
+            def describe(a):return a['algorithm'] or 'Inconnu'
+            self.discovery_tree.insert('','end',values=(r['sha256'],describe(key),describe(sig)))
+        summary=f"{q['location']}/{q['store']} : {q['total']} certificats observés. Usage et confiance non vérifiés."
+        if delta is not None:summary+=f" Ajoutés : {len(delta['added'])} ; retirés : {len(delta['removed'])} ; conservés : {delta['retained']}."
+        self.discovery_summary.configure(text=summary)
     def clear_accounts(self):
         self.account_rows={}
         self.new_tenant.configure(state='normal');self.new_tenant.delete(0,'end')
@@ -287,7 +329,7 @@ class Desktop:
         self.clear_import();self.start('save',lambda:self.client.commit_import(p))
     def tenant_changed(self,event=None):
         if self.pending:return
-        self.display('');self.clear_progress();self.clear_import();self.sync()
+        self.clear_discovery();self.display('');self.clear_progress();self.clear_import();self.sync()
     def export(self):
         if self.pending or self.closed:return
         tenant=self.tenant.get()
@@ -344,7 +386,7 @@ class Desktop:
         threading.Thread(target=work,daemon=True).start()
     def login(self):
         if self.pending or self.closed:return
-        self.clear_accounts();self.clear_progress();self.clear_import()
+        self.clear_discovery();self.clear_accounts();self.clear_progress();self.clear_import()
         user=self.user.get();password=self.password.get();self.password.delete(0,'end')
         self.display('')
         self.start('login',lambda:self.client.login(user,password))
@@ -354,7 +396,7 @@ class Desktop:
         self.start('read',lambda:self.client.read(tenant))
     def logout(self):
         if self.pending or self.closed:return
-        self.clear_accounts();self.clear_progress();self.clear_import();self.display('');self.tenant.set('');self.tenant.configure(values=())
+        self.clear_discovery();self.clear_accounts();self.clear_progress();self.clear_import();self.display('');self.tenant.set('');self.tenant.configure(values=())
         self.start('logout',self.client.logout)
     def schedule_poll(self):
         if not self.closed:self.timer=self.root.after(50,self.poll)
@@ -377,6 +419,9 @@ class Desktop:
                 self.tenant.configure(values=tuple(self.client.tenants));self.tenant.set('')
                 if ok:
                     self.status.configure(text='Entreprise créée. Recharger les utilisateurs pour attribuer les accès.')
+            if kind=='discovery':
+                if ok and not self.closing:self.present_discovery(value)
+                else:self.clear_discovery()
             if ok and kind=='accounts':
                 self.account_rows=value
                 for name,row in value.items():
@@ -409,7 +454,7 @@ class Desktop:
                 self.status.configure(text='Entreprise créée, révision 1. Recharger les utilisateurs.' if ok else 'Création non confirmée. Reconnectez-vous et vérifiez les entreprises avant tout nouvel essai.')
             if kind=='account-mutation':
                 self.status.configure(text='Modification confirmée. Recharger les utilisateurs.' if ok else 'Modification non confirmée. Reconnectez-vous et vérifiez le registre avant tout nouvel essai.')
-            if self.client.token is None:self.clear_accounts()
+            if self.client.token is None:self.clear_discovery();self.clear_accounts()
             self.sync()
         if self.closing and not self.pending:
             self.close()
@@ -424,7 +469,7 @@ class Desktop:
         if self.client.token is not None:
             self.logout()
             return
-        self.closed=True;self.clear_accounts();self.clear_import();self.clear_progress();self.display('');self.password.delete(0,'end');self.root.destroy()
+        self.closed=True;self.clear_discovery();self.clear_accounts();self.clear_import();self.clear_progress();self.display('');self.password.delete(0,'end');self.root.destroy()
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
