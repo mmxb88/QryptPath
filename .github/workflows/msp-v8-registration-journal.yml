@@ -1,0 +1,58 @@
+name: MSP alpha4.1 native SCM registration journal
+on:
+  push:
+    branches: [msp-pilot-v0.1-candidate]
+    paths: ['.github/workflows/msp-v8-registration-journal.yml']
+permissions:
+  contents: read
+jobs:
+  recovery:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    env:
+      TARGET: 313ab4439ab4791b653e8f0f4de8171cdebcdc4d
+      PYTHONUTF8: '1'
+    steps:
+      - name: Fetch exact journal guard source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$TARGET"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$TARGET"
+      - name: Exercise real process lock and interruption on protected NTFS scratch
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Hosted runner only' }
+          $scratch=Join-Path $env:SystemDrive ('qp'+[Guid]::NewGuid().ToString('N').Substring(0,10))
+          if (Test-Path -LiteralPath $scratch) { throw 'Existing root refused' }
+          New-Item -ItemType Directory -Path $scratch | Out-Null
+          $oldTemp=$env:TEMP
+          $oldTmp=$env:TMP
+          try {
+              if ((Get-Volume -DriveLetter $env:SystemDrive.TrimEnd(':')).FileSystem -ne 'NTFS') { throw 'NTFS required' }
+              $runner=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+              & icacls $scratch /inheritance:r /grant:r "*${runner}:(OI)(CI)F" '*S-1-5-18:(OI)(CI)F' /Q | Out-Null
+              if ($LASTEXITCODE -ne 0) { throw 'ACL setup refused' }
+              $env:TEMP=$scratch
+              $env:TMP=$scratch
+              python -c "import os,sys,tempfile; assert sys.platform=='win32'; assert os.path.normcase(tempfile.gettempdir())==os.path.normcase(os.environ['TEMP']); print(sys.version)"
+              if ($LASTEXITCODE -ne 0) { throw 'Scratch identity refused' }
+              Push-Location packaging/windows
+              try {
+                  python -m unittest -v test_v8_journal_guard test_v8_install_journal test_v8_registration_scope
+                  if ($LASTEXITCODE -ne 0) { throw 'Native journal tests failed' }
+              } finally { Pop-Location }
+          } finally {
+              $env:TEMP=$oldTemp
+              $env:TMP=$oldTmp
+              Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+          if (Test-Path -LiteralPath $scratch) { throw 'Scratch cleanup failed' }
+          Write-Output 'JOURNAL_GUARD_NATIVE_ACCEPTED tests=19 filesystem=NTFS synthetic=true cleanup=true installation_authorized=false'
+      - name: Verify real SCM registration recovery across abrupt process exits
+        shell: pwsh
+        run: |
+          ./tests/windows_registration_journal_lab.ps1
