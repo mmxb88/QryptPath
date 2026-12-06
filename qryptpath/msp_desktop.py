@@ -83,6 +83,7 @@ def build(root):
             self.html_button.pack(side='left',padx=8)
             self.json_button=ttk.Button(actions,text='Exporter JSON',command=lambda:self.save('json'),state='disabled')
             self.json_button.pack(side='left')
+            ttk.Button(actions,text='Certificats Windows',command=self.certificates).pack(side='left',padx=8)
             self.summary=ttk.Label(page,text='Aucun résultat',font=('TkDefaultFont',12,'bold'),wraplength=650)
             self.summary.grid(row=6,column=0,columnspan=3,sticky='w',pady=8)
             table=ttk.Frame(page)
@@ -103,6 +104,10 @@ def build(root):
             ttk.Label(page,text='© 2026 Maher Daoud-Brikci · MIT · Profil pilote').grid(row=9,column=0,columnspan=3,sticky='w')
             for var in (self.path,self.tenant,self.lo,self.hi):
                 var.trace_add('write',self.invalidate)
+
+        def certificates(self):
+            from .msp_cert_desktop import open_window
+            return open_window(root)
 
         def invalidate(self,*args):
             self.session.clear()
