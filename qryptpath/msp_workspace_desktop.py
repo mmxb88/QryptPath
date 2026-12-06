@@ -5,6 +5,7 @@ import sqlite3
 from pathlib import Path
 from .msp_workspace import Workspace
 from .msp_encrypted_workspace import EncryptedWorkspace, load_key, generate_key, driver
+from .msp_workspace_backup import copy_workspace
 from .msp_pilot import MAX_BYTES, read_inventory
 from .core import identifier
 
@@ -24,6 +25,9 @@ class Controller:
         clients=candidate.clients()
         self.workspace=candidate
         return clients
+
+    def copy(self,destination,key_file):
+        return copy_workspace(self.require(),destination,load_key(key_file))
 
     @property
     def encrypted(self):
@@ -63,6 +67,10 @@ def open_window(parent):
             ttk.Button(toolbar,text='Ouvrir chiffré',command=lambda:self.choose_encrypted(False)).pack(side='left')
             ttk.Button(toolbar,text='Nouvelle clé',command=self.new_key).pack(side='left',padx=6)
             ttk.Button(toolbar,text='Intégrité',command=self.integrity).pack(side='left')
+            protection=ttk.Frame(page)
+            protection.pack(fill='x',pady=(6,0))
+            ttk.Button(protection,text='Sauvegarder vers une nouvelle base',command=lambda:self.copy_dialog(False)).pack(side='left')
+            ttk.Button(protection,text='Restaurer vers une nouvelle base',command=lambda:self.copy_dialog(True)).pack(side='left',padx=6)
             self.status=tk.StringVar(value='Aucun espace ouvert.')
             ttk.Label(page,textvariable=self.status,wraplength=850).pack(anchor='w',pady=8)
             columns=ttk.Panedwindow(page,orient='horizontal')
@@ -148,6 +156,27 @@ def open_window(parent):
                 self.status.set('Espace SQLCipher ouvert · exports et sources restent en clair.')
             except ERRORS as exc:self.error(exc)
 
+        def copy_dialog(self,restore):
+            try:
+                self.controller.require()
+                if not self.controller.encrypted:raise ValueError('encrypted source required')
+            except ERRORS as exc:self.error(exc);return
+            operation='Restauration' if restore else 'Sauvegarde'
+            path=filedialog.asksaveasfilename(parent=self.window,title=operation+' — nouvelle base',defaultextension='.db',filetypes=[('Base chiffrée','*.db')])
+            if not path:return
+            key=filedialog.askopenfilename(parent=self.window,title='Clé de destination existante',filetypes=[('Clé binaire','*.key'),('Tous','*')])
+            if not key:return
+            if not messagebox.askyesno(operation,'Copier la base chiffrée actuellement ouverte vers un nouveau fichier ? La source restera inchangée. La clé de destination doit être conservée séparément. Une restauration ne prouve pas la fraîcheur des données.',parent=self.window):return
+            self.show('')
+            self.status.set(operation+' en cours…')
+            self.window.update_idletasks()
+            try:
+                result=self.controller.copy(path,key)
+                self.show(json.dumps(result,indent=2,ensure_ascii=False))
+                self.status.set(f"{operation} vérifiée : {result['snapshots']} révisions. Source inchangée.")
+            except ERRORS as exc:
+                self.error(exc)
+                self.status.set(operation+' refusée. Ne pas utiliser une destination éventuellement incomplète.')
         def integrity(self):
             try:
                 w=self.controller.require()
