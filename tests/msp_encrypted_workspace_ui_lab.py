@@ -70,4 +70,46 @@ class EncryptedUITests(unittest.TestCase):
                 error.assert_called_once()
             self.assertEqual(path.read_bytes(),before)
 
+    def test_backup_and_restore_dialogs(self):
+        self.open(True)
+        self.save()
+        original=self.db.read_bytes()
+        backup=self.base/'backup.db'
+        key=self.base/'backup.key'
+        generate_key(key)
+        with patch('tkinter.filedialog.asksaveasfilename',return_value=str(backup)),patch('tkinter.filedialog.askopenfilename',return_value=str(key)),patch('tkinter.messagebox.askyesno',return_value=True):
+            self.view.copy_dialog(False)
+        self.assertIn('Sauvegarde vérifiée',self.view.status.get())
+        self.assertEqual(self.db.read_bytes(),original)
+        self.assertEqual(self.view.controller.workspace.path,self.db.absolute())
+        self.view.controller.open(backup,False,key_file=key)
+        recovered=self.base/'recovered.db'
+        with patch('tkinter.filedialog.asksaveasfilename',return_value=str(recovered)),patch('tkinter.filedialog.askopenfilename',return_value=str(self.key)),patch('tkinter.messagebox.askyesno',return_value=True):
+            self.view.copy_dialog(True)
+        self.assertIn('Restauration vérifiée',self.view.status.get())
+        self.view.controller.open(recovered,False,key_file=self.key)
+        self.assertEqual(self.view.controller.workspace.read('demo-only',1)['report']['inventory_size'],5)
+
+    def test_backup_cancel_and_no_overwrite(self):
+        self.open(True)
+        self.save()
+        dest=self.base/'keep.db'
+        dest.write_bytes(b'keep')
+        with patch('tkinter.filedialog.asksaveasfilename',return_value=str(dest)),patch('tkinter.filedialog.askopenfilename',return_value=str(self.key)),patch('tkinter.messagebox.askyesno',return_value=False):
+            self.view.copy_dialog(False)
+        self.assertEqual(dest.read_bytes(),b'keep')
+        with patch('tkinter.filedialog.asksaveasfilename',return_value=str(dest)),patch('tkinter.filedialog.askopenfilename',return_value=str(self.key)),patch('tkinter.messagebox.askyesno',return_value=True),patch('tkinter.messagebox.showerror') as error:
+            self.view.copy_dialog(False)
+            error.assert_called_once()
+        self.assertEqual(dest.read_bytes(),b'keep')
+        self.assertTrue(self.view.controller.encrypted)
+
+    def test_plaintext_backup_refused_before_dialog(self):
+        plain=self.base/'plain.sqlite'
+        self.view.controller.open(plain,True)
+        with patch('tkinter.filedialog.asksaveasfilename') as dialog,patch('tkinter.messagebox.showerror') as error:
+            self.view.copy_dialog(False)
+            dialog.assert_not_called()
+            error.assert_called_once()
+
 if __name__=='__main__': unittest.main()
