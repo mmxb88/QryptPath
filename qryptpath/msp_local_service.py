@@ -10,11 +10,13 @@ import os
 import socket
 import socketserver
 import stat
+import secrets
 import struct
 from pathlib import Path
 from .__main__ import unique_pairs
 from .msp_access import AccessBroker, AccessRegistry
 from .msp_encrypted_workspace import EncryptedWorkspace, load_key
+from .msp_service_audit import AuditJournal
 
 MAX_FRAME=8*1024*1024
 TIMEOUT=15
@@ -75,19 +77,46 @@ def dispatch(broker,request):
 class Handler(socketserver.BaseRequestHandler):
     def handle(self):
         self.request.settimeout(TIMEOUT)
+        journal=self.server.audit
+        if self.server.audit_failed:
+            self.reply('operation-refused')
+            return
+        correlation=secrets.token_hex(16)
+        operation='invalid'
+        request=None
+        error=None
         try:
             request=receive(self.request)
-            result=dispatch(self.server.broker,request)
-            send(self.request,{'ok':True,'result':result})
-        except PermissionError:
-            self.reply('permission-refused')
+            if type(request) is dict and type(request.get('operation')) is str and request['operation'] in OPERATIONS:
+                operation=request['operation']
         except (ValueError,TypeError,KeyError,OverflowError,RecursionError,binascii.Error):
-            self.reply('invalid-request')
+            error='invalid-request'
         except (OSError,EOFError):
-            self.reply('connection-refused')
+            error='connection-refused'
         except Exception:
-            # Do not disclose keys, paths, engine errors or tracebacks to clients.
-            self.reply('operation-refused')
+            error='operation-refused'
+        if journal is not None:
+            try:journal.append(correlation,operation,'intent')
+            except Exception:
+                self.server.audit_failed=True
+                self.reply('operation-refused')
+                return
+        result=None
+        if error is None:
+            try:result=dispatch(self.server.broker,request)
+            except PermissionError:error='permission-refused'
+            except (ValueError,TypeError,KeyError,OverflowError,RecursionError,binascii.Error):error='invalid-request'
+            except (OSError,EOFError):error='connection-refused'
+            except Exception:error='operation-refused'
+        if journal is not None:
+            try:journal.append(correlation,operation,error or 'success')
+            except Exception:
+                self.server.audit_failed=True
+                self.reply('operation-refused')
+                return
+        try:
+            send(self.request,{'ok':True,'result':result} if error is None else {'ok':False,'error':error})
+        except (OSError,ValueError):pass
 
     def reply(self,code):
         try:send(self.request,{'ok':False,'error':code})
@@ -96,7 +125,7 @@ class Handler(socketserver.BaseRequestHandler):
 
 class LocalService(socketserver.UnixStreamServer):
     """Serial bounded service; no concurrency or public networking."""
-    def __init__(self,path,broker,*,mode=0o660):
+    def __init__(self,path,broker,*,mode=0o660,audit=None):
         if os.name!='posix':raise ValueError('POSIX service required')
         if mode not in (0o600,0o660):raise ValueError('unsupported socket permissions')
         path=Path(path).absolute()
@@ -107,6 +136,11 @@ class LocalService(socketserver.UnixStreamServer):
         if info.st_uid!=os.geteuid() or info.st_mode & 0o022:raise ValueError('service-owned non-writable socket directory required')
         self.path=path
         self.broker=broker
+        self.audit=audit
+        self.audit_failed=False
+        if audit is not None:
+            verified=audit.verify()
+            if not verified['valid'] or verified['unresolved_intents']:raise ValueError('audit admission refused')
         self.socket_identity=None
         super().__init__(str(path),Handler,bind_and_activate=False)
         try:
@@ -146,13 +180,16 @@ def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     for name in ('socket','workspace','workspace-key','registry','registry-key'):
         p.add_argument('--'+name,required=True,type=Path)
+    p.add_argument('--audit',type=Path,required=True)
+    p.add_argument('--audit-key',type=Path,required=True)
     a=p.parse_args(argv)
     try:
         w=EncryptedWorkspace(a.workspace,load_key(a.workspace_key))
         r=AccessRegistry(a.registry,load_key(a.registry_key))
+        audit=AuditJournal(a.audit,load_key(a.audit_key))
         broker=AccessBroker(w,r)
         try:
-            with LocalService(a.socket,broker) as service:service.serve_forever()
+            with LocalService(a.socket,broker,audit=audit) as service:service.serve_forever()
         finally:broker.close()
     except KeyboardInterrupt:return 0
     except (OSError,ValueError):return 2
