@@ -1,8 +1,9 @@
-"""Local single-operator desktop workspace; storage is plaintext."""
+"""Local single-operator desktop workspace with optional SQLCipher storage."""
 import csv
 import os
 import secrets
 import json
+import queue
 import sqlite3
 import time
 from pathlib import Path
@@ -19,6 +20,7 @@ KEY_FILTERS=[('Clé protégée Windows','*.dpapi'),('Clé binaire','*.key'),('To
 
 def read_selected_key(path):
     # Explicit file extension chooses the provider; never fall back on failure.
+    if Path(path).suffix.lower()=='.tpm':raise ValueError('TPM key usage not qualified')
     if Path(path).suffix.lower()=='.dpapi':return load_protected_key(path)
     return load_key(path)
 
@@ -80,6 +82,7 @@ def open_window(parent):
     class View:
         def __init__(self):
             self.controller=Controller()
+            self.tpm_dialog=None
             self.last_activity=time.monotonic()
             self.idle_seconds=300
             self.timer=None
@@ -108,6 +111,8 @@ def open_window(parent):
             if os.name=='nt':
                 ttk.Button(protection,text='Nouvelle clé DPAPI',command=self.new_protected_key).pack(side='left',padx=6)
                 ttk.Button(protection,text='Protéger une clé existante',command=self.wrap_key).pack(side='left')
+                self.tpm_button=ttk.Button(protection,text='Diagnostic TPM',command=self.open_tpm)
+                self.tpm_button.pack(side='left',padx=6)
             self.status=tk.StringVar(value='Aucun espace ouvert.')
             ttk.Label(page,textvariable=self.status,wraplength=850).pack(anchor='w',pady=8)
             columns=ttk.Panedwindow(page,orient='horizontal')
@@ -149,6 +154,21 @@ def open_window(parent):
             self.window.protocol('WM_DELETE_WINDOW',self.close)
             self.window.bind('<Destroy>',self.on_destroy,add='+')
             self.timer=self.window.after(1000,self.tick)
+
+        def open_tpm(self):
+            if os.name!='nt':return
+            if self.tpm_dialog is not None and not self.tpm_dialog.closed:
+                self.tpm_dialog.window.lift()
+                return self.tpm_dialog
+            if self.tpm_dialog is not None and self.tpm_dialog.pending is not None:
+                # A closed diagnostic may still have one pending native call.
+                try:self.tpm_dialog.pending.get_nowait()
+                except queue.Empty:
+                    self.status.set('Diagnostic précédent encore en cours. Aucun nouvel appel.')
+                    return
+            from .msp_tpm_desktop import open_dialog
+            self.tpm_dialog=open_dialog(self.window)
+            return self.tpm_dialog
 
         def touch(self,event=None):
             self.last_activity=time.monotonic()
