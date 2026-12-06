@@ -25,10 +25,11 @@ function Invoke-QryptPathRegistrationTransaction {
         # Refuse ambiguous identities and any running service; never delete by name alone.
         try {
             $state=Get-QryptPathLabStatus -Plan $Plan
-            if ($state -eq 'Stopped') { Unregister-QryptPathLab -Plan $Plan -AuthorizeSynthetic }
+            if ($state -eq 'Stopped') { Unregister-QryptPathLab -Plan $Plan -AuthorizeSynthetic | Out-Host }
             elseif ($state -ne 'NotRegistered') { throw 'Unsafe compensation state' }
             if ((Get-QryptPathLabStatus -Plan $Plan) -ne 'NotRegistered') { throw 'Compensation readback refused' }
         } catch {
+            Write-Host ('REGISTRATION_COMPENSATION_BLOCKED type='+$_.Exception.GetType().Name)
             return 'blocked-rollback'
         }
         return 'rolled-back'
