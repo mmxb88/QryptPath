@@ -1,0 +1,47 @@
+name: MSP TLS single endpoint acceptance
+on:
+  push:
+    branches: [msp-pilot-v0.1-candidate]
+    paths: ['.github/workflows/msp-tls-acceptance.yml']
+permissions:
+  contents: read
+jobs:
+  tls:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      TARGET: 2f238f33e067b70d717755620c02ffee69471056
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Fetch immutable source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$TARGET"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$TARGET"
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Test endpoint controls and real loopback TLS
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:tests python - <<'PY'
+          import unittest
+          s=unittest.defaultTestLoader.loadTestsFromNames(['msp_tls_discovery_lab','test_tls_evidence','msp_local_discovery_lab'])
+          assert s.countTestCases()==18
+          r=unittest.TextTestRunner(verbosity=2).run(s)
+          assert r.wasSuccessful() and r.testsRun==18 and not r.skipped
+          PY
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=qryptpath-local-test -addext subjectAltName=IP:127.0.0.1 -keyout "$tmp/key.pem" -out "$tmp/cert.pem" 2>/dev/null
+          PYTHONPATH=.:tests python - "$tmp/cert.pem" "$tmp/key.pem" <<'PY'
+          import sys
+          from msp_tls_discovery_lab import loopback_acceptance
+          loopback_acceptance(*sys.argv[1:])
+          PY
