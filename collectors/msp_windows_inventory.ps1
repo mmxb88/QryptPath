@@ -14,7 +14,7 @@ try {
         throw 'Windows required'
     }
     $storeObject = [System.Security.Cryptography.X509Certificates.X509Store]::new(
-        $Store, [System.Security.Cryptography.X509Certificates.StoreLocation]::$Location)
+        $Store, [System.Security.Cryptography.X509Certificates.StoreLocation]$Location)
     $flags = [System.Security.Cryptography.X509Certificates.OpenFlags]::ReadOnly -bor
              [System.Security.Cryptography.X509Certificates.OpenFlags]::OpenExistingOnly
     $storeObject.Open($flags)
