@@ -7,12 +7,13 @@ permissions:
   contents: read
 jobs:
   group:
-    runs-on: ubuntu-24.04
+    runs-on: windows-latest
     timeout-minutes: 5
     env:
       TARGET: f034b1e659c8987b573bb669bed69b42a84795ad
     steps:
       - name: Fetch exact source
+        shell: bash
         run: |
           set -euo pipefail
           git init .
@@ -22,20 +23,26 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: '3.15.2'
+          architecture: x64
       - name: Verify API observation and refusal contracts
+        shell: bash
         run: |
           python - <<'PY'
           import sys,unittest,ssl
-          print(sys.version,ssl.OPENSSL_VERSION)
+          print(sys.version,ssl.OPENSSL_VERSION,flush=True)
           sys.path.insert(0,'tests')
           s=unittest.defaultTestLoader.loadTestsFromNames(['msp_tls_group_lab.GroupTests','msp_tls_discovery_lab.TLSEndpointTests'])
           r=unittest.TextTestRunner(verbosity=2).run(s)
           assert r.wasSuccessful() and r.testsRun==8 and not r.skipped
           PY
       - name: Real TLS 1.3 classical and hybrid group negotiation
+        shell: bash
         run: |
           set -euo pipefail
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
-          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=127.0.0.1' -addext 'subjectAltName=IP:127.0.0.1' -keyout "$tmp/key.pem" -out "$tmp/cert.pem"
-          python -c "import sys;sys.path.insert(0,'tests');from msp_tls_group_lab import live;live(sys.argv[1],sys.argv[2])" "$tmp/cert.pem" "$tmp/key.pem"
+          python -c "import ssl; print(ssl.OPENSSL_VERSION,flush=True); assert ssl.OPENSSL_VERSION_INFO[:2] >= (3,5), 'Hybrid TLS requires OpenSSL 3.5+'"
+          cert="$(cygpath -w "$tmp/cert.pem")"
+          key="$(cygpath -w "$tmp/key.pem")"
+          MSYS2_ARG_CONV_EXCL='*' openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=127.0.0.1' -addext 'subjectAltName=IP:127.0.0.1' -keyout "$key" -out "$cert"
+          python -c "import sys;sys.path.insert(0,'tests');from msp_tls_group_lab import live;live(sys.argv[1],sys.argv[2])" "$cert" "$key"
