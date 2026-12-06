@@ -24,10 +24,14 @@ def ordinary(path, directory):
         raise ValueError('hard link refused')
 
 
+def _walk_error(error):
+    raise error
+
+
 def inventory(root):
     ordinary(root, True)
     result = {}
-    for base, dirs, files in os.walk(root, followlinks=False):
+    for base, dirs, files in os.walk(root, followlinks=False, onerror=_walk_error):
         for name in dirs:
             ordinary(Path(base) / name, True)
         for name in files:
@@ -76,7 +80,7 @@ def load_plan(root, digest):
     return plan
 
 
-def recover(root, digest):
+def inspect_state(root, digest):
     plan = load_plan(root, digest)
     q = root / 'quarantine'
     ordinary(q, True)
@@ -92,6 +96,12 @@ def recover(root, digest):
             pending.append(role)
     if set(p.name for p in q.iterdir()) != set(pending):
         raise ValueError('unexpected quarantine entry')
+    return plan, pending
+
+
+def recover(root, digest):
+    plan, pending = inspect_state(root, digest)
+    q = root / 'quarantine'
     for role in reversed(pending):
         _move(q / role, root / role)
     if any(inventory(root / r) != plan['packages'][r] for r in ROLES) or inventory(root / 'private') != plan['data']:
@@ -102,9 +112,13 @@ def recover(root, digest):
 
 def child(root, action, argument):
     if action == 'interrupt':
-        if argument not in ('0', '1', '2'):
+        digest, separator, count = argument.partition(':')
+        if not separator or count not in ('0', '1', '2'):
             raise ValueError('invalid interruption point')
-        for role in ROLES[:int(argument)]:
+        _, pending = inspect_state(root, digest)
+        if pending:
+            raise ValueError('interruption requires original live layout')
+        for role in ROLES[:int(count)]:
             _move(root / role, root / 'quarantine' / role)
         os._exit(73)
     if action == 'recover':
@@ -126,7 +140,7 @@ def rehearse(client, server, moved):
     with tempfile.TemporaryDirectory(prefix='qryptpath-restart-lab-') as name:
         root = Path(name)
         digest = prepare(root, client, server)
-        stopped = run_child(root, 'interrupt', moved)
+        stopped = run_child(root, 'interrupt', f'{digest}:{moved}')
         if stopped.returncode != 73:
             raise OSError('expected process interruption missing')
         reports = []
