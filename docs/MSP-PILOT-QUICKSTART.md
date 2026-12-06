@@ -80,3 +80,17 @@ python -m qryptpath.msp_tls_discovery server.example --port 443 --authorized --o
 ```
 
 For an authorized private CA, pass `--ca-file path/to/ca.pem` after reviewing the trust anchor. The TLS handshake uses the runtime trust policy and hostname verification; no insecure fallback, credentials, HTTP request, application payload or protocol enumeration. Records observed protocol, cipher suite, leaf certificate SHA-256 and local timestamp. The Python SSL API used here does not establish negotiated key-exchange group or certificate signature algorithm; PQC status remains unknown, even for TLS 1.3. A successful handshake is not a compliance, revocation or complete server capability assessment. Refused certificates produce no report. Connection timeout applies to individual socket operations, not a global DNS deadline. Reports may contain sensitive endpoint names and fingerprints; protect them locally. The source desktop now offers **Observer TLS**, with explicit authorization, an optional operator-selected private CA, a single asynchronous observation and HTML/JSON exports. Changing the inventory while a connection is pending discards its result; it does not cancel the underlying connection. DNS resolution has no global deadline. This new module is not in the earlier downloadable executable; a new build is required.
+
+## Local MSP workspace (candidate)
+
+A single trusted operator can maintain distinct client inventories and compare revisions. Use fictional data initially, in a private directory on an encrypted volume with appropriate OS access controls. The SQLite file is plaintext, including inventory inputs; tenant IDs are logical scopes, not access-control boundaries. No multi-user server or encrypted database integration yet. Never place it in a public/shared folder. No automatic creation on open, overwrite, deletion or migration.
+
+```sh
+python -m qryptpath.msp_workspace_cli pilot.sqlite create
+python -m qryptpath.msp_workspace_cli pilot.sqlite save demo-only examples/synthetic.json --input-format json --horizon 60 180 --expected-revision 0
+python -m qryptpath.msp_workspace_cli pilot.sqlite clients
+python -m qryptpath.msp_workspace_cli pilot.sqlite history demo-only
+python -m qryptpath.msp_workspace_cli pilot.sqlite read demo-only 1
+```
+
+Save a revised inventory with expected revision 1, then run `python -m qryptpath.msp_workspace_cli pilot.sqlite compare demo-only 1 2`. Both snapshots must share the same hypothetical horizon. Differences show added, removed and reclassified/reported algorithm changes, not verified remediation. Input hashes detect accidental changes to the stored raw input, not malicious rewriting or rollback. The workspace is limited to 1,000 snapshots per client; storage usage depends on input size. No GUI persistence or bundled executable support yet. Certificate and TLS observations are not automatically merged into planning snapshots.
