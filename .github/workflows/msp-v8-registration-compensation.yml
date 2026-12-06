@@ -1,0 +1,32 @@
+name: MSP native registration compensation
+on:
+  push:
+    branches: [msp-pilot-v0.1-candidate]
+    paths: ['.github/workflows/msp-v8-registration-compensation.yml']
+permissions:
+  contents: read
+jobs:
+  registration:
+    runs-on: windows-latest
+    timeout-minutes: 6
+    env:
+      TARGET: 1924c57505860b297aa91723e19390a73c3b5b7e
+    steps:
+      - name: Fetch exact compensation source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$TARGET"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$TARGET"
+      - name: Verify portable compensation contract
+        shell: pwsh
+        run: |
+          python packaging/windows/test_v8_install_compensation.py
+          if ($LASTEXITCODE -ne 0) { throw 'Portable compensation tests failed' }
+      - name: Exercise actual SCM registration and exact identity rollback
+        shell: pwsh
+        run: |
+          if ((Get-Volume -DriveLetter $env:SystemDrive.TrimEnd(':')).FileSystem -ne 'NTFS') { throw 'NTFS required' }
+          ./tests/windows_registration_transaction_lab.ps1
