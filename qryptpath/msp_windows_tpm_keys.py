@@ -69,6 +69,12 @@ class PlatformKeyStore:
         self.dec=bind(self.lib,'NCryptDecrypt',[HANDLE,PTR,DWORD,PTR,PTR,DWORD,ctypes.POINTER(DWORD),DWORD])
         checked(self.open_provider(ctypes.byref(self.handle),PROVIDER,0))
         if not self.handle.value:raise NativeRefusal('empty provider handle')
+        try:
+            flags=self.prop(self.handle,'Impl Type')
+            if not flags&1 or flags&(2|32):raise NativeRefusal('provider policy mismatch')
+        except BaseException:
+            self.close()
+            raise
 
     def close(self):
         if self.handle.value:self.free(self.handle);self.handle=HANDLE()
@@ -87,6 +93,10 @@ class PlatformKeyStore:
         checked(self.set(key,name,ctypes.byref(v),ctypes.sizeof(v),SILENT))
 
     def validate(self,key):
+        alg=ctypes.create_unicode_buffer(32);n=DWORD()
+        checked(self.get(key,'Algorithm Name',ctypes.byref(alg),ctypes.sizeof(alg),ctypes.byref(n),SILENT))
+        if n.value>ctypes.sizeof(alg) or alg.value!='RSA':
+            raise NativeRefusal('algorithm mismatch')
         if self.prop(key,'Length')!=2048 or self.prop(key,'Export Policy')!=0 or self.prop(key,'Key Usage')!=1:
             raise NativeRefusal('key policy mismatch')
 
