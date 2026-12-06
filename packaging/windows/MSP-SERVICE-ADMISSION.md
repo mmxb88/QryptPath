@@ -15,6 +15,8 @@
 | Restored SCM service cutover | [31 operations, 62 audit events](https://github.com/mmxb88/QryptPath/actions/runs/47613887299); 3 cycles, 10 expected denials, zero unresolved intents, 6 original files unchanged |
 | Dashboard and revision tracking | [18/18](https://github.com/mmxb88/QryptPath/actions/runs/47614227421); native Tk with simulated transport and actual local synthetic inventory comparisons |
 
+| Frozen dashboard, history and export | [33 tests, 23 operations, 46 audit events](https://github.com/mmxb88/QryptPath/actions/runs/47614446764); 7 expected denials, zero unresolved intents, actual frozen client and server, six files preserved |
+
 Each result applies only to its exact source, environment and scope. The V2 archive contains the separately qualified original client/server pair and admin executable; later cutover and dashboard work do not retroactively qualify its archive as a whole.
 
 ## Remaining admission gates
