@@ -2,6 +2,9 @@
 import json
 import sys
 import time
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
 import tkinter as tk
 from qryptpath.msp_windows_client_desktop import Client,Desktop,main
 from qryptpath.msp_windows_overlapped import request
@@ -28,13 +31,24 @@ def lab_live_test(pipe,owner,credential_path):
         desktop.read_button.invoke();wait()
         report=json.loads(desktop.report.get('1.0','end'))
         assert report['inventory_size']==5 and report['analysis']['tenant']=='alpha'
+        assert len(desktop.tree.get_children())==5
+        desktop.history_button.invoke();wait()
+        assert (desktop.before.get(),desktop.after.get())==('1','2')
+        desktop.compare_button.invoke();wait()
+        assert 'Révisions 1 → 2' in desktop.progress_text.get('1.0','end')
+        assert 'aucune preuve' in desktop.progress_text.get('1.0','end')
+        with tempfile.TemporaryDirectory() as folder:
+            dest=Path(folder)/'report.html'
+            with patch('qryptpath.msp_windows_client_desktop.messagebox.askyesno',return_value=True),patch('qryptpath.msp_windows_client_desktop.filedialog.asksaveasfilename',return_value=str(dest)):
+                desktop.export_button.invoke();wait()
+            assert 'Révision d’inventaire: 2' in dest.read_text(encoding='utf-8')
         token=model.token
         desktop.disconnect.invoke();wait()
         assert model.token is None and not model.tenants
         assert not desktop.report.get('1.0','end').strip()
         assert request(pipe,owner,'clients',token=token)['error']=='permission-refused'
         desktop.close();assert desktop.closed
-        print('SCM_RPC_DESKTOP_OK frozen=true native_tk=true live_rpc=true scoped_inventory=true logout_revoked=true',flush=True)
+        print('SCM_RPC_DESKTOP_OK frozen=true native_tk=true live_rpc=true scoped_inventory=true logout_revoked=true dashboard=true history=true comparison=true export=true',flush=True)
         return 0
     finally:
         if not desktop.closed:root.destroy()
