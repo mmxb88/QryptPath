@@ -94,3 +94,16 @@ python -m qryptpath.msp_workspace_cli pilot.sqlite read demo-only 1
 ```
 
 Save a revised inventory with expected revision 1, then run `python -m qryptpath.msp_workspace_cli pilot.sqlite compare demo-only 1 2`. Both snapshots must share the same hypothetical horizon. Differences show added, removed and reclassified/reported algorithm changes, not verified remediation. Input hashes detect accidental changes to the stored raw input, not malicious rewriting or rollback. The workspace is limited to 1,000 snapshots per client; storage usage depends on input size. The source desktop now opens **Centre de contrôle MSP**: create or open an existing workspace, enter the client ID and expected revision, import a CSV/JSON inventory after explicit confirmation, select a client to view revision history, compare two revisions with the same horizon, or export the selected revision as French HTML. No bundled executable support yet. The UI stores plaintext and does not establish a security boundary between clients. Certificate and TLS observations are not automatically merged into planning snapshots.
+
+## Optional encrypted workspace (Linux qualification candidate)
+
+This source-only profile uses SQLCipher 4 and a separately stored random 32-byte binary key. It refuses operation without its dependency, on an incorrect key, or on a plaintext database. There is no implicit conversion or fallback. Use the pinned Linux laboratory wheel in requirements-sqlcipher-lab.txt in a separate virtual environment.
+
+```sh
+python -m qryptpath.msp_workspace_cli pilot-encrypted.db --key-file /private/keys/pilot.key generate-key
+python -m qryptpath.msp_workspace_cli pilot-encrypted.db --key-file /private/keys/pilot.key create
+python -m qryptpath.msp_workspace_cli pilot-encrypted.db --key-file /private/keys/pilot.key save demo-only examples/synthetic.json --input-format json --horizon 60 180 --expected-revision 0
+python -m qryptpath.msp_workspace_cli pilot-encrypted.db --key-file /private/keys/pilot.key integrity
+```
+
+Protect and back up the key separately; loss means loss of access. The key is loaded into process memory; no hardware-backed storage or reliable memory erasure is asserted. This profile does not protect against a compromised operator, full rollback, or unauthorized access to plaintext source files or exports. No automatic migration, recovery, rekey or desktop support yet. Windows/macOS native dependencies and packaging are not qualified for this encrypted profile. Use synthetic data until independent assessment.
