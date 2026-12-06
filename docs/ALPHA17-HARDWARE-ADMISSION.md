@@ -37,3 +37,16 @@ The synthetic tests exercise report normalization, including realistic
 dotted revision strings, malformed reports and default no-query mode.
 Physical device access and actual Windows query integration remain
 unqualified. No recovery or production admission.
+
+## R9.1 qualification result
+
+Exact tested commit f941d4760d18ab3599251b7bf44f1464cf120201.
+[Windows campaign](https://github.com/mmxb88/QryptPath/actions/runs/47585789926),
+job 145880368461: success. Windows Server 2025, native Windows
+PowerShell 5.1.26100.33822. Twelve synthetic assertions passed;
+separate default entry-point no-query check passed. Historical engine
+and attribution unchanged. No -Query invocation or physical TPM access.
+Local Linux availability rechecked: /dev/tpm0, /dev/tpmrm0,
+/sys/class/tpm, tpm2_getcap, tpm2_readpublic, swtpm, powershell
+and pwsh absent; Python cryptography 46.0.4 available. Physical
+identity admission remains blocked pending real device evidence.
