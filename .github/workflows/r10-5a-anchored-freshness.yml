@@ -1,0 +1,33 @@
+name: R10.5a native NV anchored independent freshness
+on:
+  push:
+    branches: [r10.1-independent-freshness-candidate]
+    paths: ['.github/workflows/r10-5a-anchored-freshness.yml']
+permissions:
+  contents: read
+jobs:
+  lab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact candidate
+        run: |
+          git init .
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git 287aeb839ef10208e1a09dd855eedc84ba9fb1e7
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 287aeb839ef10208e1a09dd855eedc84ba9fb1e7
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git e3bfb7868efd0dd8f8d46bc9f2247857f64f5b7f
+          git diff --exit-code e3bfb7868efd0dd8f8d46bc9f2247857f64f5b7f HEAD -- qryptpath LICENSE AUTHORS.md
+      - name: Build laboratory dependencies
+        run: |
+          docker pull registry.fedoraproject.org/fedora:44
+          docker image inspect registry.fedoraproject.org/fedora:44 --format '{{.Id}} {{json .RepoDigests}}'
+          docker build --pull=false -t qryptpath-r105a -f - . <<'DOCKER'
+          FROM registry.fedoraproject.org/fedora:44
+          RUN dnf -y install python3 python3-cryptography swtpm tpm2-tools tpm2-tss tpm2-tss-devel gcc openssl openssl-devel pkgconf-pkg-config && dnf clean all
+          COPY experimental/tpm-authority/native_protected_nv.c /opt/qryptpath/
+          RUN gcc -std=c11 -Wall -Wextra -Werror -O2 -Wl,-z,relro,-z,now /opt/qryptpath/native_protected_nv.c -o /opt/qryptpath/qp-native-nv $(pkg-config --cflags --libs tss2-esys tss2-mu tss2-tctildr openssl) && chmod 0555 /opt/qryptpath/qp-native-nv && sha256sum /opt/qryptpath/*
+          DOCKER
+      - name: Verify retained and integrated laboratory suites
+        run: |
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m -v "$PWD:/src:ro" -w /src -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/src:/src/tests:/src/experimental/tpm-authority qryptpath-r105a sh -ec 'test ! -e /dev/tpm0; test ! -e /dev/tpmrm0; rpm -q python3 python3-cryptography swtpm tpm2-tools tpm2-tss openssl; openssl version; sha256sum /opt/qryptpath/*; python3 -c "import unittest; s=unittest.defaultTestLoader.loadTestsFromNames([\"test_external_freshness\",\"test_signed_freshness\",\"test_pq_freshness\",\"test_persistent_freshness\"]); assert s.countTestCases()==57; r=unittest.TextTestRunner(verbosity=2).run(s); assert r.wasSuccessful() and r.testsRun==57 and not r.skipped and not r.expectedFailures"; python3 tests/tpm_recoverable_nv_lab.py; python3 tests/tpm_anchored_freshness_lab.py'
