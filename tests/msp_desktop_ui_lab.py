@@ -56,4 +56,24 @@ class DesktopTests(unittest.TestCase):
         self.assertFalse(self.app.tree.get_children())
         self.assertTrue(self.app.json_button.instate(['disabled']))
 
+    def test_certificate_import_and_switch(self):
+        import json
+        from msp_cert_inventory_lab import fixture
+        src=self.out/'cert.json'
+        src.write_text(json.dumps(fixture()),encoding='utf-8')
+        with patch('tkinter.filedialog.askopenfilename',return_value=str(src)):
+            self.app.certificates()
+        self.assertEqual(len(self.app.tree.get_children()),4)
+        self.assertIn('3 certificats',self.app.summary.cget('text'))
+        self.assertEqual(self.app.tree.heading('criticality','text'),'Nombre')
+        dst=self.out/'cert.html'
+        with patch('tkinter.filedialog.asksaveasfilename',return_value=str(dst)):
+            self.app.html_button.invoke()
+        self.assertIn('Inventaire cryptographique Windows',dst.read_text(encoding='utf-8'))
+        self.select('synthetic.json')
+        self.assertEqual(self.app.tree.heading('criticality','text'),'Criticité')
+        self.assertTrue(self.app.html_button.instate(['disabled']))
+        self.app.analyze_button.invoke()
+        self.assertEqual(len(self.app.tree.get_children()),5)
+
 if __name__=='__main__': unittest.main()
