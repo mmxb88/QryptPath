@@ -32,6 +32,9 @@ def live(cert,key):
         ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.minimum_version=ctx.maximum_version=ssl.TLSVersion.TLSv1_3
         ctx.load_cert_chain(cert,key);ctx.set_groups(group)
+        # Isolate the initial handshake: no post-handshake session tickets.
+        # Windows can reset a socket closed with unread ticket records.
+        ctx.num_tickets=0
         result=[]
         with socket.socket() as listener:
             listener.bind(('127.0.0.1',0));listener.listen(1);listener.settimeout(6)
