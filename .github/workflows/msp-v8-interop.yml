@@ -11,7 +11,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 8
     env:
-      TARGET: d9199b210205695a539d270c0422c2e9f3296040
+      TARGET: 336b97ee07b9c5c4708debb2a8a9993b45e024df
       PYTHONUTF8: '1'
     steps:
       - name: Fetch exact laboratory source
@@ -29,17 +29,27 @@ jobs:
       - name: Install pinned SQLCipher for existing lab helpers
         shell: bash
         run: python -m pip install --only-binary=:all: --require-hashes --no-deps -r requirements-sqlcipher-lts-win-cp314-x64.txt
-      - name: Download exact original archive bytes
+      - name: Retrieve retained V8 client with official action
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          github-token: ${{ github.token }}
+          repository: mmxb88/QryptPath
+          run-id: '47621354117'
+          artifact-ids: '15976021156'
+          path: dist/QryptPath-MSP-Client
+          merge-multiple: true
+      - name: Retrieve retained V7 server with official action
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          github-token: ${{ github.token }}
+          repository: mmxb88/QryptPath
+          run-id: '47618807715'
+          artifact-ids: '15975275209'
+          path: dist/QryptPath-MSP-Server
+          merge-multiple: true
+      - name: Verify every extracted file against independently pinned content digests
         shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          curl --fail --silent --show-error --location --header "Authorization: Bearer $GH_TOKEN" --output client.zip https://api.github.com/repos/mmxb88/QryptPath/actions/artifacts/15976021156/zip
-          curl --fail --silent --show-error --location --header "Authorization: Bearer $GH_TOKEN" --output server.zip https://api.github.com/repos/mmxb88/QryptPath/actions/artifacts/15975275209/zip
-      - name: Verify original archives and exact client manifest
-        shell: bash
-        run: python tests/verify_msp_v8_archives.py
+        run: python tests/verify_msp_v8_extracted.py
       - name: Execute existing synthetic SCM isolation lab
         shell: pwsh
         run: ./tests/windows_scm_discovery_lab.ps1
