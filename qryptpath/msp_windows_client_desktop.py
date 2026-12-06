@@ -140,7 +140,12 @@ class Desktop:
         self.report=tk.Text(raw,wrap='word',state='disabled');self.report.pack(fill='both',expand=True)
         self.status=ttk.Label(frame,text='Déconnecté');self.status.pack(anchor='w',pady=8)
         root.protocol('WM_DELETE_WINDOW',self.close)
-        self.sync();root.after(50,self.poll)
+        self.timer=None
+        root.bind('<Destroy>',self.destroyed,add='+')
+        self.sync();self.timer=root.after(50,self.poll)
+    def destroyed(self,event):
+        if event.widget is self.root and self.timer is not None:
+            self.root.after_cancel(self.timer);self.timer=None
     def sync(self):
         active=self.client.token is not None
         self.connect.configure(state='normal' if not active and not self.pending else 'disabled')
@@ -255,6 +260,7 @@ class Desktop:
         self.clear_progress();self.clear_import();self.display('');self.tenant.set('');self.tenant.configure(values=())
         self.start('logout',self.client.logout)
     def poll(self):
+        self.timer=None
         if self.closed:return
         try:kind,ok,value=self.results.get_nowait()
         except queue.Empty:pass
@@ -287,7 +293,7 @@ class Desktop:
         if self.closing and not self.pending:
             self.close()
             if self.closed:return
-        self.root.after(50,self.poll)
+        self.timer=self.root.after(50,self.poll)
     def close(self):
         self.closing=True
         # Never race logout with an in-flight call. Expiring server token is the fallback.
