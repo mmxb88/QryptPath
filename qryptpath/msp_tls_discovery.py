@@ -10,7 +10,7 @@ import sys
 from html import escape
 from datetime import datetime, timezone
 from pathlib import Path
-from .tls_evidence import CIPHERS
+from .tls_evidence import CIPHERS, HYBRID, CLASSICAL, NAME
 
 LABEL=re.compile(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\Z')
 
@@ -30,6 +30,23 @@ def validate_endpoint(host,port):
         raise ValueError('invalid port')
     return host,port
 
+
+def negotiated_metadata(tls,version):
+    """Public TLS runtime API only. Missing or unfamiliar values never imply PQC."""
+    def observed(method):
+        getter=getattr(tls,method,None)
+        if not callable(getter):return 'not-observed'
+        try:value=getter()
+        except (NotImplementedError,ValueError,OSError):return 'not-observed'
+        return value if isinstance(value,str) and NAME.fullmatch(value) else 'not-observed'
+    group=observed('group')
+    sig=observed('server_sigalg')
+    category='unknown'
+    if version=='TLSv1.3':
+        if group in HYBRID:category='hybrid-pqc-group-observed'
+        elif group in CLASSICAL:category='classical-group-observed'
+    return dict(negotiated_key_exchange=group,server_handshake_signature=sig,
+                key_exchange_classification=category)
 
 def observe(host,port=443,*,authorized=False,cafile=None):
     if authorized is not True:
@@ -54,12 +71,12 @@ def observe(host,port=443,*,authorized=False,cafile=None):
                     'certificate_hostname_verified':True,
                     'handshake_completed':True,
                     'cipher_classification':'symmetric-policy-review' if version=='TLSv1.3' and cipher[0] in CIPHERS else 'manual-review-required',
-                    'negotiated_key_exchange':'not-observed',
+                    **negotiated_metadata(tls,version),
                     'certificate_signature_algorithm':'not-observed',
                     'pqc_status':'unknown',
                     'migration_authorized':False,
                     'coverage':'one-successful-handshake-only',
-                    'limitations':'No negotiated group, certificate algorithm, revocation, server capability enumeration or post-quantum assurance established.'}
+                    'limitations':'Group and handshake signature are reported only if exposed by the runtime. Certificate signature algorithm, revocation, full server capabilities and post-quantum assurance are not established.'}
 
 
 def render_tls(report,language='fr'):
@@ -76,13 +93,15 @@ def render_tls(report,language='fr'):
         (tr('Suite cryptographique','Cipher suite'),report['cipher_suite']),
         (tr('Empreinte du certificat','Certificate fingerprint'),report['certificate_sha256']),
         (tr('Profil de confiance','Trust profile'),report['trust_profile']),
-        (tr('Échange de clés','Key exchange'),tr('Non observé','Not observed')),
+        (tr('Échange de clés','Key exchange'),report.get('negotiated_key_exchange','not-observed')),
+        (tr('Signature de la poignée de main','Handshake signature'),report.get('server_handshake_signature','not-observed')),
+        (tr('Classification du groupe','Group classification'),report.get('key_exchange_classification','unknown')),
         (tr('Signature du certificat','Certificate signature'),tr('Non observée','Not observed')),
         (tr('Statut post-quantique','Post-quantum status'),tr('Inconnu','Unknown')),
     ]
     rows=''.join('<tr><th scope="row">'+e(k)+'</th><td>'+e(v)+'</td></tr>' for k,v in fields)
-    note=tr('Une seule connexion TLS authentifiée selon le profil de confiance sélectionné. Ni le groupe négocié, ni les algorithmes de signature, ni la révocation, ni la couverture complète des capacités du serveur ne sont établis. Aucune conclusion PQC ou autorisation de migration.',
-            'One authenticated TLS handshake under the selected trust profile. Negotiated group, signature algorithms, revocation and full server capability coverage are not established. No PQC conclusion or migration authorization.')
+    note=tr('Une seule connexion TLS authentifiée selon le profil de confiance sélectionné. Le groupe et la signature de la poignée de main ne sont affichés que si le runtime les expose. La signature du certificat, la révocation et la couverture complète des capacités du serveur ne sont pas établies. Aucune conclusion PQC ou autorisation de migration.',
+            'One authenticated TLS handshake under the selected trust profile. Group and handshake signature are shown only if exposed by the runtime. Certificate signature, revocation and full server capability coverage are not established. No PQC conclusion or migration authorization.')
     action=tr('Confirmer les groupes et signatures réellement utilisés, les propriétaires, les dépendances et la durée de confidentialité avant de planifier une migration.',
               'Confirm actual groups and signatures, ownership, dependencies and confidentiality duration before planning migration.')
     return f"""<!doctype html><html lang="{language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>{e(title)}</title><style>body{{font:15px/1.5 system-ui,sans-serif;background:#f3f6f8;color:#172d40;margin:0}}main{{max-width:950px;margin:auto;padding:24px}}header{{font-weight:800;color:#12665d}}aside{{background:#fff5df;border-left:4px solid #b77922;padding:16px}}table{{margin:20px 0;border-collapse:collapse;background:white;width:100%}}th,td{{text-align:left;padding:10px;border-bottom:1px solid #dbe4eb;overflow-wrap:anywhere}}footer{{color:#53677b}}</style></head><body><main><header>QryptPath / MSP PILOT</header><h1>{e(title)}</h1><aside>{e(note)}</aside><table>{rows}</table><h2>{tr('Prochaine action','Next action')}</h2><p>{e(action)}</p><footer>© 2026 Maher Daoud-Brikci · MIT</footer></main></body></html>"""
