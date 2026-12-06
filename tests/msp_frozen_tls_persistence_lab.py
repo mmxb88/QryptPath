@@ -21,7 +21,7 @@ from qryptpath.msp_windows_overlapped import request
 def base_revision_five():
     base=json.dumps(dict(tenant='alpha',assets=[dict(id='ca',role='signature',algorithm='ML-DSA-65',duration_months=1,confidentiality_months=None,criticality=5,depends_on=[],evidence='synthetic-import')])).encode()
     fixture=dict(schema='qryptpath-windows-certificates-2',location='CurrentUser',store='My',total=1,rows=[dict(sha256='a'*64,public_key_oid='1.2.840.113549.1.1.1',signature_oid='1.2.840.113549.1.1.11')])
-    return append_draft(fixture,'a'*64,base,'json','alpha',4,(60,180),hashlib.sha256(base).hexdigest(),asset_id='new-app',role='signature',duration=3,criticality=4,confidentiality=None,dependencies=['ca'],confirmed=True).raw
+    return append_draft(json.dumps(fixture).encode(),'a'*64,base,'json','alpha',4,(60,180),hashlib.sha256(base).hexdigest(),asset_id='new-app',role='signature',duration=3,criticality=4,confidentiality=None,dependencies=['ca'],confirmed=True).raw
 
 
 def run(pipe,owner,credential,cert,key,restart=False):
