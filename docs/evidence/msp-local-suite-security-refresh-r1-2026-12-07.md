@@ -1,0 +1,9 @@
+# Local suite security refresh R1 — verified qualification, 2026-12-07
+
+PASS [run 47909232113](https://github.com/mmxb88/QryptPath/actions/runs/47909232113), job 146941870247, exact source c78f3c0aaa89136de55a70b22ec264bbe13de1af. Cryptography 51.0.1 reports OpenSSL 4.1.1 (1 Dec 2026) at runtime. Eleven locked wheels installed; four suites ran 2 + 5 + 5 + 4 tests, all successful. Frozen native window smoke, lifecycle diagnostic, system-runtime derivative, portable extraction and origin review passed.
+
+Portable candidate: 48 files, 19,775,851 bytes, SHA-256 121b03457cfbdad85fc6d7576b3a1b40ea4269eac16a84486c0b17163bd4929b. Original frozen build 93 files; 45 Microsoft runtime files omitted. Native inventory 27, PYZ 231, base archive 155 entries, 48 notice candidates. Artifact 16098233526, reported ZIP SHA-256 921370dfa409bb62033383e44db99b19890a902645da9a0c4627bd0123ab92f2, 130353 bytes. Logs retrieved; artifact not independently examined in this step.
+
+The prior wheel acquisition (47903089589) verified all 11 wheels, including the unchanged ten hashes. The baseline lock remains untouched. No actual customer data, physical workstation qualification, complete license clearance, binary upload, signing, or redistribution approval.
+
+The new cross-version test (ba7404580ec4e874db357e1d8d4b686f781fef99) and workflow (c962455e377a083fd9d760e7204350627eaa97f8) exercise separate Windows Python environments with 46.0.4 and 51.0.1. They provision synthetic state, restore an old backup using the refreshed runtime, save revision two and export a new encrypted envelope, then restore with the baseline runtime and save revision three. They check audit and receipt continuity and preservation of the original state. The separate workflow result is pending; no claim of compatibility until the logs are reviewed.
