@@ -1,0 +1,134 @@
+name: MSP Security R2 sealed review candidate
+on:
+  push:
+    branches: [qualification/alpha520-first-tenant-r1]
+    paths: ['.github/workflows/msp-local-suite-sealed-review-r2.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  qualify:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.14.10'
+          architecture: x64
+      - name: Fetch exact candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source fetch --depth=1 https://github.com/mmxb88/QryptPath.git c78f3c0aaa89136de55a70b22ec264bbe13de1af
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "c78f3c0aaa89136de55a70b22ec264bbe13de1af"
+      - name: Acquire hash-locked wheelhouse and install offline in fresh environment
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:PIP_CONFIG_FILE='NUL'
+          python -I -m pip --isolated --disable-pip-version-check download --index-url https://pypi.org/simple --only-binary=:all: --no-deps --require-hashes -r packaging/windows/local-suite-requirements-security-r1.txt -d wheelhouse
+          if ($LASTEXITCODE -ne 0) { throw 'Hash locked download refused' }
+          if (@(Get-ChildItem wheelhouse -File).Count -ne 11) { throw 'Unexpected wheelhouse count' }
+          python -m venv build-env
+          if ($LASTEXITCODE -ne 0) { throw 'Fresh environment refused' }
+          & build-env/Scripts/python.exe -I -m pip --isolated --disable-pip-version-check install --no-index --find-links wheelhouse --only-binary=:all: --no-deps --require-hashes -r packaging/windows/local-suite-requirements-security-r1.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Offline wheel installation refused' }
+          & build-env/Scripts/python.exe -m pip check
+          if ($LASTEXITCODE -ne 0) { throw 'Dependency check failed' }
+          Write-Output 'LOCAL_LOCKED_WHEELS_INSTALLED_OK wheels=11'
+      - name: Record actual Windows and cryptographic runtime identity
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          $os = Get-CimInstance Win32_OperatingSystem
+          if ($os.BuildNumber -ne '20348') { throw 'Expected Windows Server 2022 build 20348' }
+          $identity = [ordered]@{caption=$os.Caption;version=$os.Version;build=$os.BuildNumber;architecture=$os.OSArchitecture;runner=$env:RUNNER_ENVIRONMENT;image=$env:ImageVersion}
+          $identity | ConvertTo-Json | Set-Content -Encoding utf8 windows-identity.json
+          Write-Output "WINDOWS2022_IDENTITY_OK $($os.Caption) build=$($os.BuildNumber)"
+          & build-env/Scripts/python.exe -I -c "import cryptography; from cryptography.hazmat.backends.openssl.backend import backend; assert cryptography.__version__=='51.0.1'; assert backend.openssl_version_text().startswith('OpenSSL 4.1.1 '); print('WINDOWS2022_CRYPTO_OK',cryptography.__version__,backend.openssl_version_text())"
+          if ($LASTEXITCODE -ne 0) { throw 'Unexpected crypto runtime' }
+      - name: Build actual frozen application
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          & build-env/Scripts/python.exe -I -m PyInstaller --noconfirm --clean --onedir --console --noupx --name QryptPath-MSP-Local --paths . --collect-all sqlcipher3 --copy-metadata rotki-pysqlcipher3 --add-data "collectors/msp_windows_certificates_v2.ps1:collectors" packaging/windows/msp_local_suite_launcher.py
+          if ($LASTEXITCODE -ne 0) { throw 'Frozen build failed' }
+      - name: Verify frozen native window and diagnostic
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          & build-env/Scripts/python.exe -B tests/windows_frozen_local_suite_smoke.py dist/QryptPath-MSP-Local/QryptPath-MSP-Local.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Frozen window failed' }
+          & build-env/Scripts/python.exe -B tests/windows_frozen_local_suite_diagnostic.py dist/QryptPath-MSP-Local build-evidence "c78f3c0aaa89136de55a70b22ec264bbe13de1af"
+          if ($LASTEXITCODE -ne 0) { throw 'Frozen diagnostic failed' }
+      - name: Derive reviewed system-runtime candidate
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          & build-env/Scripts/python.exe -B packaging/windows/derive_local_suite_runtime.py dist/QryptPath-MSP-Local build-evidence/build-evidence.json dist/QryptPath-MSP-Local-SystemRuntime build-evidence/system-runtime.json
+          if ($LASTEXITCODE -ne 0) { throw 'System runtime derivative failed' }
+          Copy-Item packaging/windows/local-suite-requirements-security-r1.txt build-evidence/requirements-locked.txt
+          Copy-Item windows-identity.json build-evidence/windows-identity.json
+      - name: Retrieve exact assembly helpers without changing the built source revision
+        shell: bash
+        working-directory: source
+        run: |
+          set -euo pipefail
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
+          test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+          for script in assemble_security_r1_notice_candidate.py prepare_security_r2_notice_review.py assemble_security_r2_notice_candidate.py qualify_security_r2_notice_zip.py seal_security_r2_review.py; do
+            test ! -e "packaging/windows/$script"
+            git show "FETCH_HEAD:packaging/windows/$script" > "packaging/windows/$script"
+          done
+          mkdir -p packaging/windows/local-suite-notice-review
+          for file in Tcl-9.0.4.0-vendored-zlib-LICENSE.txt Tcl-9.0.4.0-vendored-libtommath-LICENSE.txt ATTRIBUTION-SECURITY-R1.txt r2-review-recipient.pem; do
+            git show "FETCH_HEAD:packaging/windows/local-suite-notice-review/$file" > "packaging/windows/local-suite-notice-review/$file"
+          done
+          test "$(git rev-parse HEAD)" = "c78f3c0aaa89136de55a70b22ec264bbe13de1af"
+      - name: Acquire exact historical nonbinary evidence archives
+        shell: pwsh
+        working-directory: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          curl.exe --fail --silent --show-error --location --proto "=https" --proto-redir "=https" --header "Authorization: Bearer $env:GH_TOKEN" --header "Accept: application/vnd.github+json" --output security-evidence.zip https://api.github.com/repos/mmxb88/QryptPath/actions/artifacts/16098233526/zip
+          if ($LASTEXITCODE -ne 0) { throw 'Security evidence acquisition failed' }
+          curl.exe --fail --silent --show-error --location --proto "=https" --proto-redir "=https" --header "Authorization: Bearer $env:GH_TOKEN" --header "Accept: application/vnd.github+json" --output rust-evidence.zip https://api.github.com/repos/mmxb88/QryptPath/actions/artifacts/16100238419/zip
+          if ($LASTEXITCODE -ne 0) { throw 'Rust evidence acquisition failed' }
+          & build-env/Scripts/python.exe -B packaging/windows/prepare_security_r2_notice_review.py security-evidence.zip rust-evidence.zip packaging/windows/local-suite-notice-review r2-review
+          if ($LASTEXITCODE -ne 0) { throw 'Evidence integrity failed' }
+      - name: Assemble notices and verify the extracted candidate
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          & build-env/Scripts/python.exe -B packaging/windows/assemble_security_r2_notice_candidate.py dist/QryptPath-MSP-Local-SystemRuntime build-evidence/system-runtime.json packaging/windows/local-suite-requirements-security-r1.txt security-evidence.zip rust-evidence.zip packaging/windows/local-suite-notice-review dist/QryptPath-MSP-Local-Notices build-evidence/notice-assembly.json
+          if ($LASTEXITCODE -ne 0) { throw 'Notice assembly failed' }
+          & build-env/Scripts/python.exe -B packaging/windows/qualify_security_r2_notice_zip.py dist/QryptPath-MSP-Local-Notices build-evidence/notice-assembly.json notice-candidate tests/windows_frozen_local_suite_smoke.py
+          if ($LASTEXITCODE -ne 0) { throw 'Notice-bearing ZIP qualification failed' }
+          Copy-Item notice-candidate/notice-candidate.json build-evidence/notice-candidate.json
+      - name: Seal exact tested candidate for review (no plaintext artifact)
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Path sealed-review | Out-Null
+          & build-env/Scripts/python.exe -B packaging/windows/seal_security_r2_review.py seal notice-candidate/QryptPath-MSP-Local-Security-R2-notice-candidate.zip notice-candidate/notice-candidate.json packaging/windows/local-suite-notice-review/r2-review-recipient.pem sealed-review/QryptPath-Security-R2.sealed
+          if ($LASTEXITCODE -ne 0) { throw 'Sealing failed' }
+          Copy-Item r2-review/review.json build-evidence/r2-review.json
+          Copy-Item build-evidence sealed-review/ -Recurse
+      - name: Retain encrypted archive and nonbinary reports only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: QryptPath-Security-R2-sealed-review
+          path: source/sealed-review/
+          if-no-files-found: error
+          retention-days: 14
