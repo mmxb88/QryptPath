@@ -52,7 +52,7 @@ def receipt(path,expected):
     for n,r in rows.items():
         if not safe_name(n) or n.casefold() in names:raise ValueError('unsafe or duplicate package path')
         names.add(n.casefold())
-        if type(r) is not dict or set(r)!= {'bytes','sha256'} or type(r['bytes']) is not int or not 0<r['bytes']<=MAX_FILE or type(r['sha256']) is not str or not HEX.fullmatch(r['sha256']):
+        if type(r) is not dict or set(r)!= {'bytes','sha256'} or type(r['bytes']) is not int or not 0<=r['bytes']<=MAX_FILE or type(r['sha256']) is not str or not HEX.fullmatch(r['sha256']):
             raise ValueError('file record refused')
         total+=r['bytes']
     if total>MAX_TOTAL:raise ValueError('package capacity refused')
@@ -73,11 +73,10 @@ def inventory(root):
                 if len(dirs)>MAX_FILES:raise ValueError('directory capacity refused')
             else:
                 ordinary(p)
-                if not 0<s.st_size<=MAX_FILE:raise ValueError('file capacity refused')
+                if not 0<=s.st_size<=MAX_FILE:raise ValueError('file capacity refused')
                 total+=s.st_size
                 files[n]=dict(bytes=s.st_size,sha256=sha(p))
                 if len(files)>MAX_FILES or total>MAX_TOTAL:raise ValueError('package capacity refused')
-    expected_dirs={str(Path(n).parent.as_posix()) for n in files}
     # Every actual directory must be a prefix of at least one receipt file.
     if any(not any(n.startswith(d+'/') for n in files) for d in dirs):
         raise ValueError('unexpected empty directory')
