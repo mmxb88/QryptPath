@@ -1,0 +1,7 @@
+# Frozen local suite lifecycle — verified result, 2026-12-07
+
+PASS [run 47883369050](https://github.com/mmxb88/QryptPath/actions/runs/47883369050), job 146853774888, exact source 7c695a22e21cf0bd9d33a5137a2b78bf6b7a2a30. All nine steps succeeded. Actual frozen GUI smoke and isolated lifecycle diagnostic succeeded; two revisions after restore. EXE SHA-256 b84efeb7da514b6c440d505afe975d98aebd80b2773b1d90fc42aa1921b7ed12.
+
+Evidence artifact 16086019744 independently downloaded and opened: ZIP SHA-256 da52009f3e90a9ab3c06b6d91a3ad51414a7115cfc5f4ddd76a7a830e2bd8f26, matches API and log. Manifest records 91 files, 44,681,719 bytes. No binaries retained; hashes cannot independently validate absent binaries. The artifact identifies cryptography 46.0.4 and rotki-pysqlcipher3 2026.12.1 metadata paths and Microsoft runtime named DLLs. Not a license determination.
+
+Next candidate derives a new system-runtime package from the same freshly qualified frozen build, removing only the exact known Microsoft-runtime paths from the copy, preserving original bytes and executing help and the full isolated runtime diagnostic with system-only PATH. Retains file inventory and actual installed distribution versions, not binaries. No clean workstation, no frozen end-to-end GUI interaction, no independent code audit, full dependency lock, code signing or redistribution approval. Current workflow result pending.
