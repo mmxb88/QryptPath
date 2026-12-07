@@ -49,15 +49,26 @@ def _handle_identity(f):
         raise ValueError('ordinary single-link archive handle required')
     return (st.st_dev,st.st_ino),st.st_size,st.st_mtime_ns,st.st_ctime_ns
 
-def _no_sidecars(p):
+def _no_sidecars(p,*,rollback_recovery=False):
     for suffix in ('-journal','-wal','-shm'):
-        if os.path.lexists(str(p)+suffix):
-            raise ValueError('archive sidecar refused')
+        side=str(p)+suffix
+        if os.path.lexists(side):
+            if suffix!='-journal' or rollback_recovery is not True:
+                raise ValueError('archive sidecar refused')
+            # Only the already-claimed successor recovery path may use this.
+            # SQLCipher, not this code, owns recovery and removal of the journal.
+            q=ordinary(side)
+            parent_check(q)
+            if q.stat().st_size>MAX_ARCHIVE_BYTES*2:
+                raise ValueError('rollback journal size refused')
 
 def fingerprint(path):
+    return _fingerprint(path)
+
+def _fingerprint(path,*,rollback_recovery=False):
     p=ordinary(path)
     parent_check(p)
-    _no_sidecars(p)
+    _no_sidecars(p,rollback_recovery=rollback_recovery)
     with p.open('rb') as f:
         start=_handle_identity(f)
         if not 0<start[1]<=MAX_ARCHIVE_BYTES:
@@ -75,7 +86,7 @@ def fingerprint(path):
         with ordinary(p).open('rb') as current:
             if size!=start[1] or start!=end or end!=_handle_identity(current):
                 raise ValueError('archive changed during fingerprint')
-        _no_sidecars(p)
+        _no_sidecars(p,rollback_recovery=rollback_recovery)
     return digest.hexdigest()
 
 def verified_archive(path,source_key,archive_key,*,expected_count,expected_head):
