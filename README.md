@@ -1,83 +1,67 @@
 <p align="center"><img src="docs/media/qryptpath-hero.svg" alt="QryptPath — Cryptographic migration and assurance" width="1100"></p>
 
-<h3 align="center">Know your cryptographic exposure. Plan the transition. Preserve evidence.</h3>
+<h3 align="center">Turn cryptographic uncertainty into a migration strategy.</h3>
 
-<p align="center"><a href="https://mmxb88.github.io/QryptPath/">Website</a> · <a href="https://mmxb88.github.io/QryptPath/fr.html">Français</a> · <a href="https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-msp-pilot.1-win-lts">Windows release</a> · <a href="#engineering-evidence">Engineering evidence</a> · <a href="LICENSE">MIT</a></p>
+<p align="center"><a href="https://mmxb88.github.io/QryptPath/">Website</a> · <a href="https://mmxb88.github.io/QryptPath/fr.html">Français</a> · <a href="#get-qryptpath">Get QryptPath</a> · <a href="docs/CAPABILITIES.md">Technical reference</a> · <a href="LICENSE">MIT</a></p>
 
-QryptPath is an open-source cryptographic migration and assurance project for managed service providers (MSPs), infrastructure teams and security engineers. It combines local assessment of cryptographic inventories with research into protected state, authenticated audit and post-quantum interoperability.
+**QryptPath is an open-source cryptographic migration and assurance project designed for managed service providers, infrastructure architects and cybersecurity teams.** It connects cryptographic evidence, migration decisions and protected assessment history in a local-first research platform.
 
-**Available today:** an unsigned Windows x64 desktop evaluation pilot and Alpha 18 research source. **In development:** the Windows service candidate, qualified through Alpha 5.5 in a hosted native laboratory. All distributions and laboratory profiles are experimental; use fictional data only.
+The post-quantum transition requires more than identifying classical algorithms. Teams must understand which services depend on them, when sensitive data may be exposed, which replacements are compatible, what resources are available and how to preserve a trustworthy record of decisions.
 
-## Product
+QryptPath addresses those questions through four complementary capabilities.
 
-<img src="docs/media/migration-workflow.svg" width="1100" alt="Conceptual assessment flow: inventory, classify, plan and report.">
+## Understand. Plan. Assure.
 
-| Capability | Operational value |
+<img src="docs/media/migration-workflow.svg" width="1100" alt="Conceptual capability map: evidence, migration intelligence, interoperability and assurance.">
+
+| Capability | What it brings to security teams |
 | --- | --- |
-| Cryptographic inventory | Import CSV/JSON; distinguish key establishment, signatures and symmetric algorithms; retain uncertainty. |
-| Migration assessment | Identify dependency bottlenecks, criticality and confidentiality scenarios; produce a critical-path lower bound. |
-| Local assessment reports | HTML/JSON output and workspace revision comparison. |
-| Encrypted workspace | SQLCipher, DPAPI, local locking, encrypted backup and restore in the published Windows pilot. |
-| Read-only certificate collection | Authorized Windows stores, aggregate algorithm observations without private keys. |
+| **Cryptographic visibility** | Classify key establishment, signatures and symmetric cryptography from structured inventories; separate reported capability, configuration and negotiation; identify missing or divergent evidence. |
+| **Migration intelligence** | Model dependencies, confidentiality lifetimes, criticality, approved alternatives, resource calendars, budgets and compatibility. Explore recovery and rollback scenarios before changes are considered. |
+| **Cryptographic interoperability** | Research hybrid TLS, ML-KEM key establishment and ML-DSA authentication against independent implementations, including negative trust and downgrade controls. |
+| **Assessment assurance** | Protect local portfolios and assessment history through encrypted storage, key separation, authenticated audit receipts, checkpoint comparison and controlled recovery research. |
 
-QryptPath does not automatically replace cryptography, certify algorithms or infer PQC readiness from a TLS handshake. Timing horizons are assumptions; the critical path is not a resource-constrained project schedule.
+The desktop preview delivers local inventory, basic dependency-aware assessment, reporting and encrypted workspace controls. Advanced scheduling, interoperability, service and audit mechanisms exist in separate experimental source profiles; they are not all integrated into the downloadable desktop binary.
 
-## Download
+## What makes the approach distinctive?
 
-| Distribution | Status | Access |
-| --- | --- | --- |
-| Windows MSP Pilot 0.1.0-pilot.1 | Published portable desktop preview · 15.3 MB | [Download ZIP](https://github.com/mmxb88/QryptPath/releases/download/v0.1.0-msp-pilot.1-win-lts/QryptPath-MSP-pilot.1-win-lts-x64.zip) · [SHA-256](https://github.com/mmxb88/QryptPath/releases/download/v0.1.0-msp-pilot.1-win-lts/SHA256SUMS.txt) · [Release notes](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-msp-pilot.1-win-lts) |
-| Alpha 18 research | Published source archive | [Download source](https://github.com/mmxb88/QryptPath/releases/download/v0.1.0-alpha.18/qryptpath-0.1.0-alpha.18.tar.gz) · [SHA-256](https://github.com/mmxb88/QryptPath/releases/download/v0.1.0-alpha.18/SHA256SUMS.txt) · [Release notes](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-alpha.18) |
-| Windows service Alpha 5.5 | Native laboratory candidate; no downloadable service binary | [Qualification](https://github.com/mmxb88/QryptPath/blob/6d92c0d4533be6937edc3f431cb27489ca0b79a3/docs/evidence/msp-v8-alpha5.5-verified-stage-scm-2026-12-07.md) · [Candidate source](https://github.com/mmxb88/QryptPath/tree/6d92c0d4533be6937edc3f431cb27489ca0b79a3) |
+**Evidence before conclusions.** An algorithm name or a missing observation does not establish security. Typed evidence adapters and a unified graph distinguish reported observations, missing scopes and divergent values without silently choosing a winner.
 
-Windows pilot: verify the archive against its manifest, extract the full directory and run `QryptPath.exe`. Windows x64 and Microsoft Visual C++ v14 x64 runtime required. No separate Python installation. Unsigned binary; do not bypass OS protections. Keep data and keys outside the application folder. Windows 10 clean-install qualification is not established.
+**A migration is a system of constraints.** Experimental planners explore approved alternatives under precedence, budget, capacity, deadlines and declared compatibility. Recovery claims and rollback compatibility can block unsuitable alternatives. A bounded search that cannot find a solution is not treated as proof that none exists.
 
-[Source-based pilot guide](https://github.com/mmxb88/QryptPath/blob/v0.1.0-msp-pilot.1-win-lts/docs/MSP-PILOT-QUICKSTART.md) (includes source-only features that are not necessarily in the executable).
+**Time matters.** The portable assessment estimates confidentiality timing exposure from data lifetime, dependency-constrained migration duration and an explicitly chosen hypothetical quantum horizon. The result is a scenario margin, not a prediction or a probability.
 
-## Engineering evidence
+**Preserve the decision trail.** Research into encrypted workspaces, tenant-scoped access, authenticated receipts, audit continuity and separately protected checkpoints addresses the need to detect stale or divergent assessment history. Whole-authority rollback and privileged-host resistance remain outside the established guarantees.
 
-### Windows service — native execution, not a browser simulation
+## Who is it for?
 
-Alpha 5.5 qualified a newly compiled, 72-file package on hosted Windows NTFS. Eight wheel digests were locked; six staging tests passed. The actual Windows Service Control Manager ran two service cycles, with 24 authenticated RPC audit events, two cross-tenant denials, zero unresolved intents and the saved revision preserved after restart. Two registration interruptions and one removal interruption recovered; the final receipt was verified and cleanup succeeded.
+| Audience | Intended benefit |
+| --- | --- |
+| Managed service providers | Structure separate client assessments, compare revisions and communicate migration priorities. |
+| Infrastructure and PKI teams | Review cryptographic roles, certificate observations and dependencies before planning changes. |
+| Security architects and governance teams | Explore migration trade-offs, uncertainty and recovery requirements with a documented decision trail. |
+| Researchers | Reproduce bounded planning and PQC interoperability experiments with explicit threat models. |
 
-[Alpha 5.5 actual execution journal](https://github.com/mmxb88/QryptPath/blob/6d92c0d4533be6937edc3f431cb27489ca0b79a3/docs/evidence/msp-v8-alpha5.5-verified-stage-scm-2026-12-07.md) · [GitHub Actions](https://github.com/mmxb88/QryptPath/actions/runs/47767982341) · [Transactional registration/removal](https://github.com/mmxb88/QryptPath/actions/runs/47753586685).
+## Get QryptPath
 
-This is a native laboratory result, not a released service or general-purpose installer. The workflow retained evidence only, not binaries. Operational keys are ACL-protected raw files in this service profile; DPAPI protects the installation recovery key.
+| Distribution | Availability |
+| --- | --- |
+| **Windows MSP Pilot** — local desktop preview | [Download Windows x64 ZIP](https://github.com/mmxb88/QryptPath/releases/download/v0.1.0-msp-pilot.1-win-lts/QryptPath-MSP-pilot.1-win-lts-x64.zip) · [SHA-256](https://github.com/mmxb88/QryptPath/releases/download/v0.1.0-msp-pilot.1-win-lts/SHA256SUMS.txt) · [Release notes](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-msp-pilot.1-win-lts) |
+| **Alpha 18 research source** | [Download source](https://github.com/mmxb88/QryptPath/releases/download/v0.1.0-alpha.18/qryptpath-0.1.0-alpha.18.tar.gz) · [SHA-256](https://github.com/mmxb88/QryptPath/releases/download/v0.1.0-alpha.18/SHA256SUMS.txt) · [Release notes](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-alpha.18) |
+| **Advanced Windows service and audit research** | [Experimental source](https://github.com/mmxb88/QryptPath/tree/6d92c0d4533be6937edc3f431cb27489ca0b79a3) · [Capability map](docs/CAPABILITIES.md). No released service binary. |
 
-### Authenticated audit history
+The Windows pilot is a portable, unsigned, single-operator evaluation release. Verify SHA-256, extract the entire folder and run `QryptPath.exe`. Windows x64 and the Microsoft Visual C++ v14 x64 runtime are required. Do not bypass security controls. [Pilot guide](https://github.com/mmxb88/QryptPath/blob/v0.1.0-msp-pilot.1-win-lts/docs/MSP-PILOT-QUICKSTART.md) includes separate source-only features.
 
-Alpha 4.29 verified 100,102 cumulative events across three audit generations, including two durable appends in the third generation. Fifteen native tests passed and three abrupt third-generation process exits recovered. The historical fixture contains bulk-authenticated synthetic events, not 100,000 live RPC calls. Fourth-and-later activation and physical power-loss behavior are unqualified.
+**Research and evaluation only:** use fictional data. QryptPath does not automatically migrate live systems, certify compliance or guarantee security. No independent audit, production approval, physical TPM qualification, physical power-loss guarantee or complete rollback protection is established. The default branch preserves the historical portable core; advanced releases and pinned candidate source are separate.
 
-[Audit generation journal](https://github.com/mmxb88/QryptPath/blob/6d92c0d4533be6937edc3f431cb27489ca0b79a3/docs/evidence/msp-v8-alpha4.29-third-audit-activation-2026-12-06.md) · [Native run](https://github.com/mmxb88/QryptPath/actions/runs/47750099010) · [Detached witness exchange](https://github.com/mmxb88/QryptPath/actions/runs/47738356885).
+## Technical reference
 
-### Post-quantum and state-integrity research
-
-Alpha 18 records 1,684 successful executions of 1,698 scheduled (14 expected skips, zero failures/errors, eight successful jobs). Counts include repeated platform/profile executions, not distinct tests. Research includes hybrid mutual TLS profiles, ML-DSA-65 challenges, persistent SQLite checkpoints, simulated TPM NV and SQLCipher integration.
-
-[Global qualification](https://github.com/mmxb88/QryptPath/actions/runs/47595726144) · [Exact report](https://github.com/mmxb88/QryptPath/blob/v0.1.0-alpha.18/docs/ALPHA18-GLOBAL-QUALIFICATION.md) · [Freshness scope](https://github.com/mmxb88/QryptPath/blob/v0.1.0-alpha.18/docs/ALPHA18-FRESHNESS-SCOPE.md).
-
-### Published desktop binary
-
-[Native admission: 61 tests](https://github.com/mmxb88/QryptPath/actions/runs/47605084849) · [Frozen executable: 61 tests](https://github.com/mmxb88/QryptPath/actions/runs/47605889930) · [Archive preflight](https://github.com/mmxb88/QryptPath/actions/runs/47605972980) · [Wheel provenance](https://github.com/mmxb88/QryptPath/actions/runs/47606149752). These are separate campaigns, not additional unique test counts.
-
-## Security model and limits
-
-| Layer | Established scope | Remaining boundary |
-| --- | --- | --- |
-| Desktop pilot | Single-operator local encrypted workspace and recovery | Unsigned; plaintext exports; DPAPI-only keys may be lost with account or machine |
-| Windows service candidate | Hosted Windows SCM, dedicated identity, transactional registration/removal and audit continuity | No ordinary-machine autonomous installation, signing, redistribution clearance or customer data |
-| Alpha 18 | Experimental PQC and checkpoint profiles | Simulated TPM; same-UID adapter is not independent isolation; full simulator/authority rollback possible |
-
-No independent security audit, production certification, physical TPM qualification, real power-loss guarantee, malicious-host resistance or authorization to use customer data. Interrupted Alpha 18 application CAS/SQLCipher mutations are not automatically recovered. See [SECURITY.md](SECURITY.md).
-
-## Repository orientation
-
-The default branch preserves the historical portable Python 3.10+ baseline; advanced work is available through the published archives and pinned candidate source. The baseline can be reproduced with `python -m unittest discover -s tests -v`. [Research methodology](docs/RESEARCH.md) · [Roadmap](docs/ROADMAP.md) · [All releases](https://github.com/mmxb88/QryptPath/releases).
+[Capability map and qualification evidence](docs/CAPABILITIES.md) · [Research methodology](docs/RESEARCH.md) · [Security policy](SECURITY.md) · [All releases](https://github.com/mmxb88/QryptPath/releases).
 
 ## Français
 
-QryptPath aide les équipes TI et les MSP à inventorier les usages cryptographiques, examiner les priorités de migration et conserver les preuves d’évaluation. Le pilote Windows est téléchargeable; le service Windows Alpha 5.5 est un candidat de laboratoire testé sur le véritable SCM, non une version distribuée. [Site français](https://mmxb88.github.io/QryptPath/fr.html) · [Pilote Windows](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-msp-pilot.1-win-lts).
+QryptPath vise à transformer l’incertitude cryptographique en stratégie de migration. Il associe inventaire, analyse des dépendances, scénarios de transition post-quantique, recherche d’interopérabilité et conservation protégée des preuves. Le pilote Windows est disponible pour évaluation locale; les mécanismes avancés restent des profils de recherche distincts. [Découvrir QryptPath en français](https://mmxb88.github.io/QryptPath/fr.html).
 
-## Authorship & citation
+## Authorship
 
-Founded and authored by **Maher Daoud-Brikci**. Copyright © 2026 Maher Daoud-Brikci. Authored source under [MIT](LICENSE); third-party components retain their respective licenses. [CITATION.cff](CITATION.cff) · [AUTHORS.md](AUTHORS.md) · [CodeMeta](codemeta.json) · [Archival preparation](docs/ARCHIVAL.md). No DOI asserted without verification.
+Founded and authored by **Maher Daoud-Brikci**. Copyright © 2026 Maher Daoud-Brikci. Authored source is [MIT licensed](LICENSE); third-party components retain their respective licenses. [CITATION.cff](CITATION.cff) · [AUTHORS.md](AUTHORS.md) · [CodeMeta](codemeta.json) · [Archival preparation](docs/ARCHIVAL.md).
