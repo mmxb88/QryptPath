@@ -1,0 +1,7 @@
+# Alpha 5.14 R1 and 5.15 evidence
+
+PASS [47796097185](https://github.com/mmxb88/QryptPath/actions/runs/47796097185/job/146550096420). Actual artifact 16048554870 downloaded; 21213 bytes SHA256 0c293ec5a0bb0272f94b565b9d82c4898d467d86a1c129738f06b57c9ddc8e7e verified. Native review SHA256 9ad5ade769f2a5373c3160d9f820cd00294e040f11e934abff1ec8a018e3cc8e; pair manifest 374db29d6df9dec0a23d470b57275c2c9979bff39026a088c723a563cd62ae2b. 128 native files, 39 exact-byte origin candidates, 89 unmatched (87 Microsoft runtime-named files and two generated executable names); one excluded reference python3.exe, exact predicate cause not determined. Notice records present in all eight wheels (24 total). Five unit tests passed. Workstation preflight nine decision cases, three unsafe paths and native read-only probe succeeded; actual runner verdict blocked, not a clean workstation pass. No legal clearance.
+
+# Alpha 5.16 candidate
+
+Derive separate system-runtime pair from newly verified original, excluding precisely 44 common runtime paths per role and one client-only path (89 total, including the two matched VCRUNTIME140.dll files). Retain all other files unchanged: expected 52 files from the 141-file layout. Refuse any different runtime layout; record exact omitted and retained hashes. Hosted help-only smoke under restricted PATH, not proof of actual DLL resolution or full runtime lifecycle. System VC++ x64 v14 must be available separately. No OS changes, license clearance, distribution, or installation authorization. Four inert tests and native rebuild planned.
