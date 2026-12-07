@@ -1,0 +1,7 @@
+# Alpha 5.13 frozen GUI and native SCM
+
+PASS [47794548020](https://github.com/mmxb88/QryptPath/actions/runs/47794548020/job/146544907272), commit d1fb8a56ba40ad7ad7d6c05548fac55633faa877. Actual raw job logs retrieved: both first and restart frozen client markers, revision 2, tenant isolation, report digest verified. 24 authenticated audit events, 2 denials, 0 unresolved intents, 19 private files preserved during removal, receipt verified, two registration interruptions, one removal interruption, cleanup succeeded. Test-only client manifest SHA256 2a7767f55a030fd0cad97d731f17ee31c3e890560b289c4413a30171bbf5daa6.
+
+Alpha 5.12 raw job logs [146542390046](https://github.com/mmxb88/QryptPath/actions/runs/47793802914/job/146542390046): 8 tests passed; 69 client files, 72 server files; pair manifest SHA256 af28df38de11be4e8a4b9c99d2b31db6f449980bd0270e5092ee6e49e3d35902. Alpha 5.8 logs: 72 files, 62 PE, 190 dependency edges; report SHA256 1cc6a83980ed13e2842746cdb9d6ac7020c5f3ac40131029a4390b6a1c3de60b. No binary or evidence artifact independently downloaded.
+
+Alpha 5.14 candidate: exact byte matching of native files to locked wheels and explicit CPython runtime directories, static PE imports, notice inventory, explicit unresolved mapping. New build is not byte-identical to the historical pair by assumption. No legal clearance, embedded-module completeness, actual loader verification or independent provenance claim. Four unit tests and real pair review planned. No binary redistribution.
