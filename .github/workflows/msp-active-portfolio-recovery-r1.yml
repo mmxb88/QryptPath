@@ -1,0 +1,36 @@
+name: MSP active portfolio offline recovery
+on:
+  push:
+    branches: [qualification/alpha520-first-tenant-r1]
+    paths: ['.github/workflows/msp-active-portfolio-recovery-r1.yml']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.14.10'
+          architecture: x64
+      - name: Fetch exact candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Install SQLCipher and existing AES-GCM dependency; test offline key recovery
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          python -I -m pip --isolated --disable-pip-version-check install --only-binary=:all: --require-hashes --no-deps -r requirements-sqlcipher-lts-win-cp314-x64.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Exact SQLCipher wheel refused' }
+          python -I -m pip --isolated --disable-pip-version-check install --only-binary=:all: -r requirements-backup-lab.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Backup crypto dependency refused' }
+          python -B -m unittest discover -s tests -p test_msp_active_portfolio_recovery.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'Active portfolio recovery qualification failed' }
+          Write-Output 'ACTIVE_PORTFOLIO_RECOVERY_TEST_EXIT_OK'
