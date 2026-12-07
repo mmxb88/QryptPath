@@ -1,0 +1,38 @@
+name: MSP local suite security refresh wheel review
+on:
+  push:
+    branches: [qualification/alpha520-first-tenant-r1]
+    paths: ['.github/workflows/msp-local-suite-security-wheel-r1.yml']
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.14.10'
+          architecture: x64
+      - name: Fetch exact candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Acquire official pinned wheels and extract notice candidates without installation
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          python -B packaging/windows/acquire_local_suite_wheels_security_r1.py local-wheel-review
+          if ($LASTEXITCODE -ne 0) { throw 'Wheel review failed' }
+      - name: Retain lock and notice evidence only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: QryptPath-MSP-Local-security-wheel-review
+          path: source/local-wheel-review/evidence/
+          if-no-files-found: error
+          retention-days: 14
