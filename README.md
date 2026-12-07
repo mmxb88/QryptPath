@@ -8,7 +8,7 @@
 
 The post-quantum transition requires more than identifying classical algorithms. Teams must understand which services depend on them, when sensitive data may be exposed, which replacements are compatible, what resources are available and how to preserve a trustworthy record of decisions.
 
-QryptPath addresses those questions through four complementary capabilities.
+QryptPath addresses those questions through four complementary capabilities. For evaluation today, start with the Windows pilot: import an inventory, review dependency-based timing exposure, compare revisions and export a report. Advanced capabilities below describe research, not additional features of that binary.
 
 ## Understand. Plan. Assure.
 
@@ -18,7 +18,7 @@ QryptPath addresses those questions through four complementary capabilities.
 | --- | --- |
 | **Cryptographic visibility** | Classify key establishment, signatures and symmetric cryptography from structured inventories; separate reported capability, configuration and negotiation; identify missing or divergent evidence. |
 | **Migration intelligence** | Model dependencies, confidentiality lifetimes, criticality, approved alternatives, resource calendars, budgets and compatibility. Explore recovery and rollback scenarios before changes are considered. |
-| **Cryptographic interoperability** | Research hybrid TLS, ML-KEM key establishment and ML-DSA authentication against independent implementations, including negative trust and downgrade controls. |
+| **Cryptographic interoperability (research)** | Research hybrid TLS, ML-KEM key establishment and ML-DSA authentication against independent implementations, including negative trust and downgrade controls. |
 | **Assessment assurance** | Protect local portfolios and assessment history through encrypted storage, key separation, authenticated audit receipts, checkpoint comparison and controlled recovery research. |
 
 The desktop preview delivers local inventory, basic dependency-aware assessment, reporting and encrypted workspace controls. Advanced scheduling, interoperability, service and audit mechanisms exist in separate experimental source profiles; they are not all integrated into the downloadable desktop binary.
