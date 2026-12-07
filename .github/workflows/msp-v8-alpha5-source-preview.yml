@@ -1,0 +1,49 @@
+name: MSP alpha5.3 source-only preview
+on:
+  push:
+    branches: [msp-pilot-v0.1-candidate]
+    paths: ['.github/workflows/msp-v8-alpha5-source-preview.yml']
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      TOOL_TARGET: 8c35918e9545ae31638f577d87fd63e6215c3c4e
+      BASE_TARGET: ceb4df085d28572859039fb3003364a175bd8a97
+      LAB_TARGET: 99c674a4cfd40ed18911e1d990443cf050685c41
+      DOC_TARGET: a4df7834d8823b792e74c080fb84de5251a0948d
+    steps:
+      - name: Assemble exact source objects without building or installing
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init source
+          for target in "$TOOL_TARGET" "$BASE_TARGET" "$LAB_TARGET" "$DOC_TARGET"; do
+            git -C source fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$target"
+            test "$(git -C source rev-parse FETCH_HEAD)" = "$target"
+          done
+          git -C source show "$TOOL_TARGET:packaging/windows/alpha5-source-preview/assemble.py" > assemble.py
+          mkdir preview
+          python3 assemble.py build --repo source --output preview/QryptPath-Alpha5.3-source-preview.zip
+          python3 assemble.py build --repo source --output repeat.zip
+          cmp preview/QryptPath-Alpha5.3-source-preview.zip repeat.zip
+          (
+            cd preview
+            sha256sum QryptPath-Alpha5.3-source-preview.zip > SHA256SUMS.txt
+          )
+          digest="$(cut -d' ' -f1 preview/SHA256SUMS.txt)"
+          python3 assemble.py verify preview/QryptPath-Alpha5.3-source-preview.zip --sha256 "$digest"
+          if python3 assemble.py verify preview/QryptPath-Alpha5.3-source-preview.zip --sha256 "$(printf '0%.0s' {1..64})"; then
+            echo 'Wrong independent digest accepted'; exit 1
+          fi
+          cp assemble.py preview/verify-preview.py
+          echo "ALPHA5_SOURCE_PREVIEW_OK sha256=$digest identical_repeat=true wrong_digest_refused=true binary_distributed=false"
+      - name: Retain source-only preview and verification files
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: QryptPath-Alpha5.3-source-preview
+          path: preview/
+          if-no-files-found: error
+          retention-days: 14
