@@ -1,4 +1,4 @@
-name: MSP local suite exact distribution origin and notice review
+name: MSP local suite exact distribution origin and notice review R2
 on:
   push:
     branches: [qualification/alpha520-first-tenant-r1]
