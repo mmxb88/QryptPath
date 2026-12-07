@@ -10,7 +10,7 @@ import json
 import re
 from datetime import datetime,timezone
 from .msp_audit_successor import Prepared,context,key_check,seal,FIELDS,SCHEMA as SEALED
-from .msp_audit_retirement import RETIRED_SCHEMA,_verify_retired
+from .msp_audit_retirement import RETIRED_SCHEMA,_verify_retired,_mac,TRIGGERS
 from .msp_archive_admission import fingerprint,_handle_identity,_fingerprint,_no_sidecars
 from .msp_audit_archive import ordinary,parent_check
 from .msp_service_audit import AuditJournal,MAX_EVENTS,OPS,STATES
@@ -33,8 +33,10 @@ def _tag(key,domain,fields,genesis,digest,identity):
 class ActiveJournal(Prepared):
     digest=AuditJournal.digest
 
-    def __init__(self,path,key,fields,genesis,digest,identity):
+    def __init__(self,path,key,fields,genesis,digest,identity,*,authority):
         super().__init__(path,key)
+        if not callable(authority):raise ValueError('activation authority required')
+        self._authority=authority
         self._fields=fields
         self._seed=bytes.fromhex(genesis)
         self._identity=identity
@@ -43,6 +45,7 @@ class ActiveJournal(Prepared):
         self._mac_key=hmac.digest(key,DOMAIN+b' event '+self._seed,'sha256')
 
     def _check(self,db):
+        self._authority()
         if _identity(self.path)!=self._identity or db.execute('PRAGMA user_version').fetchone()!=(ACTIVE,):
             raise ValueError('active successor identity or schema refused')
         mac,_=seal(self._key,self._fields)
@@ -80,6 +83,24 @@ class ActiveJournal(Prepared):
             n,pending,head=self._scan(db)
         return dict(valid=True,activated=True,events=n,cumulative_events=self._fields[2]+n,
                     head=head.hex(),unresolved_intents=len(pending),external_freshness_verified=False)
+
+    def pending_receipt(self):
+        with self.connection() as db:
+            db.execute('BEGIN')
+            count,pending,head=self._scan(db)
+            if len(pending)!=1:
+                raise ValueError('single verified intent required')
+            correlation,(operation,seq,mac)=next(iter(pending.items()))
+            if operation!='save-receipt-v1' or seq!=count or mac!=head:
+                raise ValueError('receipt intent refused')
+            return correlation,mac.hex(),(seq,mac)
+
+    def events(self):
+        with self.connection() as db:
+            db.execute('BEGIN')
+            self._scan(db)
+            return [dict(seq=s,stamp=t,correlation=c,operation=o,state=v)
+                    for s,t,c,o,v in db.execute('SELECT seq,stamp,correlation,operation,state FROM audit ORDER BY seq LIMIT ?',(MAX_EVENTS,))]
 
     def append(self,correlation,operation,state,*,expected_head=None):
         if type(correlation) is not str or not re.fullmatch('[0-9a-f]{32}',correlation) or type(operation) is not str or operation not in OPS or type(state) is not str or state not in STATES:
@@ -146,7 +167,26 @@ def activate_successor(source,successor,source_key,new_key,entries,archives,cata
     # rollback journal. Reject WAL/SHM, links and oversized sidecars before
     # opening SQLCipher. Never manually remove or rewrite a rollback journal.
     _no_sidecars(dst,rollback_recovery=True)
-    active=ActiveJournal(dst,new_key,fields,genesis,digest,identity)
+    source_identity=_identity(src)
+    # Fast local authority check on every read/write. Full predecessor and
+    # archive authentication was performed at admission; this does not
+    # replace an independently retained anti-rollback checkpoint.
+    def authority():
+        if _identity(src)!=source_identity:
+            raise ValueError('retired authority identity refused')
+        with j.connection() as old:
+            old.execute('BEGIN')
+            if old.execute('PRAGMA user_version').fetchone()!=(RETIRED_SCHEMA,):
+                raise ValueError('retired authority schema refused')
+            if old.execute('SELECT singleton,seq,mac FROM head LIMIT 2').fetchall()!=[(1,count,bytes.fromhex(head))]:
+                raise ValueError('retired authority head refused')
+            if old.execute('SELECT singleton,successor_id,genesis,digest,mac FROM retirement LIMIT 2').fetchall()!=[(1,successor_id,genesis,digest,_mac(source_key,fields,count,head,genesis,digest))]:
+                raise ValueError('retired authority seal refused')
+            if dict(old.execute("SELECT name,sql FROM sqlite_master WHERE type='trigger'"))!=TRIGGERS:
+                raise ValueError('retired authority fences refused')
+            if old.execute('SELECT singleton,identity,mac FROM activation_claim LIMIT 2').fetchall()!=[(1,identity,claim)]:
+                raise ValueError('physical activation claim refused')
+    active=ActiveJournal(dst,new_key,fields,genesis,digest,identity,authority=authority)
     # After claim commit, a sealed candidate may be activated exactly once.
     # Reopening an already active candidate verifies the authenticated chain.
     with active.connection() as db:
