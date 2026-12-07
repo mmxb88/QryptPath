@@ -33,6 +33,8 @@ No automatic replacement of algorithms, network-wide discovery or multi-user ser
 
 [Windows evaluation guide (EN/FR)](docs/WINDOWS-PILOT-EVALUATION.md) · [Published pilot scope and evidence](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-msp-pilot.1-win-lts) · [Source workflow guide (also describes source-only features)](https://github.com/mmxb88/QryptPath/blob/v0.1.0-msp-pilot.1-win-lts/docs/MSP-PILOT-QUICKSTART.md).
 
+[Worked migration assessment (EN/FR)](docs/FIRST-MIGRATION-ASSESSMENT.md) — follow a fictional CA, gateway and VPN dependency chain, and interpret confidentiality timing margins.
+
 ## What makes the approach distinctive?
 
 **Evidence before conclusions.** An algorithm name or a missing observation does not establish security. Typed evidence adapters and a unified graph distinguish reported observations, missing scopes and divergent values without silently choosing a winner.
