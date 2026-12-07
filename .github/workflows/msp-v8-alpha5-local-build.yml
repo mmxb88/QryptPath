@@ -1,0 +1,66 @@
+name: MSP alpha5.4 local wheel-locked build
+on:
+  push:
+    branches: [msp-pilot-v0.1-candidate]
+    paths: ['.github/workflows/msp-v8-alpha5-local-build.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env:
+      BUILDER: 55769331458c1770386841288623095eb42094e7
+      ASSEMBLER: 8c35918e9545ae31638f577d87fd63e6215c3c4e
+      BASE: ceb4df085d28572859039fb3003364a175bd8a97
+      LAB: 99c674a4cfd40ed18911e1d990443cf050685c41
+      DOC: a4df7834d8823b792e74c080fb84de5251a0948d
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.14.10'
+          architecture: x64
+      - name: Assemble exact trusted source preview
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init source
+          for target in "$BUILDER" "$ASSEMBLER" "$BASE" "$LAB" "$DOC"; do
+            git -C source fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$target"
+            test "$(git -C source rev-parse FETCH_HEAD)" = "$target"
+          done
+          git -C source show "$ASSEMBLER:packaging/windows/alpha5-source-preview/assemble.py" > assemble.py
+          git -C source show "$BUILDER:packaging/windows/alpha5-source-preview/local_build.py" > local_build.py
+          python assemble.py build --repo source --output preview.zip
+          python assemble.py verify preview.zip --sha256 4ba33d5c021ae027fbc6b717a9c9af9fab7a381c4c9ee4af47e09006a036e1a1
+      - name: Acquire and authenticate exact wheels, test refusal, then build locally
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python local_build.py acquire wheels
+          if ($LASTEXITCODE -ne 0) { throw 'Acquisition refused' }
+          $digest=(Get-FileHash -LiteralPath wheels/wheel-lock.json -Algorithm SHA256).Hash.ToLowerInvariant()
+          python local_build.py verify-wheels wheels --lock-sha256 ('0'*64)
+          if ($LASTEXITCODE -eq 0) { throw 'Wrong digest accepted' }
+          $wheel=Get-ChildItem -LiteralPath wheels -Filter '*.whl' | Select-Object -First 1
+          $original=[IO.File]::ReadAllBytes($wheel.FullName)
+          $changed=[byte[]]$original.Clone()
+          $changed[0]=$changed[0] -bxor 1
+          try {
+              [IO.File]::WriteAllBytes($wheel.FullName,$changed)
+              python local_build.py verify-wheels wheels --lock-sha256 $digest
+              if ($LASTEXITCODE -eq 0) { throw 'Tampered wheel accepted' }
+          } finally { [IO.File]::WriteAllBytes($wheel.FullName,$original) }
+          python local_build.py build preview.zip wheels --lock-sha256 $digest --output local
+          if ($LASTEXITCODE -ne 0) { throw 'Local wheel-locked build refused' }
+          New-Item -ItemType Directory -Path proof | Out-Null
+          Copy-Item -LiteralPath wheels/wheel-lock.json,local/build-receipt.json,local/requirements-locked.txt -Destination proof
+          Write-Output 'ALPHA54_NATIVE_BUILD_ACCEPTED wheel_count=8 wrong_lock_refused=true tampered_wheel_refused=true binaries_uploaded=false'
+      - name: Retain build evidence only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: QryptPath-Alpha5.4-local-build-evidence
+          path: proof/
+          if-no-files-found: error
+          retention-days: 14
