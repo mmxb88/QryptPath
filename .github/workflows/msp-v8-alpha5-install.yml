@@ -1,0 +1,54 @@
+name: MSP alpha5.2 transactional registration and removal
+on:
+  push:
+    branches: [msp-pilot-v0.1-candidate]
+    paths: ['.github/workflows/msp-v8-alpha5-install.yml']
+permissions:
+  contents: read
+jobs:
+  recovery:
+    runs-on: windows-latest
+    timeout-minutes: 14
+    env:
+      SERVER_TARGET: ceb4df085d28572859039fb3003364a175bd8a97
+      LAB_TARGET: 99c674a4cfd40ed18911e1d990443cf050685c41
+      PYTHONUTF8: '1'
+    steps:
+      - name: Fetch exact server and crash qualification source
+        shell: bash
+        run: |
+          set -euo pipefail
+          for role in server lab; do
+            mkdir "$role"
+            git -C "$role" init
+            if [ "$role" = server ]; then target="$SERVER_TARGET"; else target="$LAB_TARGET"; fi
+            git -C "$role" fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$target"
+            git -C "$role" checkout --detach FETCH_HEAD
+            test "$(git -C "$role" rev-parse HEAD)" = "$target"
+          done
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.14.10'
+          architecture: x64
+      - name: Build only synthetic Alpha5 frozen server
+        shell: bash
+        working-directory: server
+        run: |
+          set -euo pipefail
+          python -c "import sys; assert sys.version_info[:3]==(3,14,10); print(sys.version)"
+          python -m pip install --only-binary=:all: --require-hashes --no-deps -r requirements-sqlcipher-lts-win-cp314-x64.txt
+          python -m pip install --only-binary=:all: pyinstaller==6.22.3 pyinstaller-hooks-contrib==2026.10 altgraph==0.17.5 packaging==26.4 pefile==2024.8.26 pywin32-ctypes==0.2.3 setuptools==84.2.1
+          python -m pip check
+          cp ../lab/qryptpath/msp_save_receipts.py ../lab/qryptpath/msp_service_audit.py ../lab/qryptpath/msp_receipt_rpc.py ../lab/qryptpath/msp_windows_service.py ../lab/qryptpath/msp_active_windows_service.py ../lab/qryptpath/msp_audit_archive.py ../lab/qryptpath/msp_archive_chain.py ../lab/qryptpath/msp_archive_admission.py ../lab/qryptpath/msp_audit_successor.py ../lab/qryptpath/msp_audit_retirement.py ../lab/qryptpath/msp_audit_activation.py ../lab/qryptpath/msp_audit_digest.py ../lab/qryptpath/msp_active_audit_archive.py ../lab/qryptpath/msp_mixed_archive_catalog.py ../lab/qryptpath/msp_mixed_audit_successor.py ../lab/qryptpath/msp_active_audit_retirement.py ../lab/qryptpath/msp_cold_audit_retirement.py ../lab/qryptpath/msp_third_audit_activation.py ../lab/qryptpath/msp_alpha5_startup.py ../lab/qryptpath/msp_alpha5_lab_profile.py qryptpath/
+          cp ../lab/packaging/windows/msp_alpha5_lab_launcher.py packaging/windows/
+          python -m PyInstaller --noconfirm --clean --onedir --console --noupx --name QryptPath-MSP-Server --paths . --collect-all sqlcipher3 --copy-metadata rotki-pysqlcipher3 packaging/windows/msp_alpha5_lab_launcher.py
+          test -f dist/QryptPath-MSP-Server/QryptPath-MSP-Server.exe
+          cp ../lab/packaging/windows/v8_install_journal.py ../lab/packaging/windows/v8_journal_guard.py ../lab/packaging/windows/v8_dpapi_key.py ../lab/packaging/windows/v8_registration_recovery.py ../lab/packaging/windows/v8_alpha5_registration.py ../lab/packaging/windows/v8_alpha5_registration_bridge.ps1 packaging/windows/
+          cp ../lab/tests/windows_alpha5_install_lab.ps1 ../lab/tests/windows_alpha5_service_client_lab.py ../lab/tests/windows_alpha5_profile_lab.py tests/
+          python -m py_compile packaging/windows/v8_alpha5_registration.py tests/windows_alpha5_service_client_lab.py tests/windows_alpha5_profile_lab.py
+      - name: Exercise interrupted registration and removal plus two actual SCM cycles
+        shell: pwsh
+        working-directory: server
+        run: |
+          if ((Get-Volume -DriveLetter $env:SystemDrive.TrimEnd(':')).FileSystem -ne 'NTFS') { throw 'NTFS required' }
+          ./tests/windows_alpha5_install_lab.ps1
