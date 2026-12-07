@@ -7,7 +7,6 @@ is outside this local authority's threat model.
 """
 import hmac
 import json
-import re
 from datetime import datetime,timezone
 from .msp_audit_successor import Prepared,context,key_check,seal,FIELDS,SCHEMA as SEALED
 from .msp_audit_retirement import RETIRED_SCHEMA,_verify_retired,_mac,TRIGGERS
@@ -15,6 +14,7 @@ from .msp_archive_admission import fingerprint,_handle_identity,_fingerprint,_no
 from .msp_audit_archive import ordinary,parent_check
 from .msp_service_audit import AuditJournal,MAX_EVENTS,OPS,STATES
 from .msp_encrypted_workspace import driver
+from .msp_audit_digest import digest,CORRELATION
 
 ACTIVE=205
 DOMAIN=b'QryptPath audit activation v1'
@@ -31,7 +31,7 @@ def _tag(key,domain,fields,genesis,digest,identity):
     return hmac.digest(hmac.digest(key,DOMAIN+domain,'sha256'),data,'sha256')
 
 class ActiveJournal(Prepared):
-    digest=AuditJournal.digest
+    digest=digest
 
     def __init__(self,path,key,fields,genesis,digest,identity,*,authority):
         super().__init__(path,key)
@@ -63,7 +63,7 @@ class ActiveJournal(Prepared):
         pending={}
         for seq,stamp,corr,op,state,prev,mac in db.execute('SELECT seq,stamp,correlation,operation,state,previous,mac FROM audit ORDER BY seq LIMIT ?',(MAX_EVENTS+1,)):
             count+=1
-            if count>MAX_EVENTS or seq!=count or prev!=previous or op not in OPS or state not in STATES or type(corr) is not str or not re.fullmatch('[0-9a-f]{32}',corr) or type(mac) is not bytes or not hmac.compare_digest(self.digest(seq,stamp,corr,op,state,prev),mac):
+            if count>MAX_EVENTS or seq!=count or prev!=previous or op not in OPS or state not in STATES or type(corr) is not str or not CORRELATION.fullmatch(corr) or type(mac) is not bytes or not hmac.compare_digest(self.digest(seq,stamp,corr,op,state,prev),mac):
                 raise ValueError('active history refused')
             if state=='intent':
                 if corr in pending:raise ValueError('duplicate pending intent')
@@ -103,7 +103,7 @@ class ActiveJournal(Prepared):
                     for s,t,c,o,v in db.execute('SELECT seq,stamp,correlation,operation,state FROM audit ORDER BY seq LIMIT ?',(MAX_EVENTS,))]
 
     def append(self,correlation,operation,state,*,expected_head=None):
-        if type(correlation) is not str or not re.fullmatch('[0-9a-f]{32}',correlation) or type(operation) is not str or operation not in OPS or type(state) is not str or state not in STATES:
+        if type(correlation) is not str or not CORRELATION.fullmatch(correlation) or type(operation) is not str or operation not in OPS or type(state) is not str or state not in STATES:
             raise ValueError('invalid audit event')
         with self.connection() as db:
             db.execute('BEGIN IMMEDIATE')
