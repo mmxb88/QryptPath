@@ -1,0 +1,42 @@
+name: MSP Security R2 notice review without rebuild
+on:
+  push:
+    branches: [qualification/alpha520-first-tenant-r1]
+    paths: ['.github/workflows/msp-local-suite-notice-review-r2.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.14.10'
+      - name: Fetch exact review source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Retrieve historical nonbinary evidence
+        working-directory: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" --output security-evidence.zip https://api.github.com/repos/mmxb88/QryptPath/actions/artifacts/16098233526/zip
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" --output rust-evidence.zip https://api.github.com/repos/mmxb88/QryptPath/actions/artifacts/16100238419/zip
+      - name: Verify supplemental notices, index references and archive
+        working-directory: source
+        run: |
+          set -euo pipefail
+          python -B packaging/windows/prepare_security_r2_notice_review.py security-evidence.zip rust-evidence.zip packaging/windows/local-suite-notice-review r2-review
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: QryptPath-Security-R2-notice-review
+          path: source/r2-review/
+          if-no-files-found: error
+          retention-days: 14
