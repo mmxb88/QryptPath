@@ -1,0 +1,16 @@
+# QryptPath
+
+> Open-source decision support for cryptographic and post-quantum migration, authored by Maher Daoud-Brikci.
+
+QryptPath helps MSPs, infrastructure teams and security architects assess declared cryptographic inventories, dependencies and confidentiality timing scenarios. Public Windows pilot: local single-operator fictional-data evaluation, reporting and encrypted workspace controls. Advanced interoperability, planning and audit profiles are research, not features of a single public binary. No automatic migration, independent security certification, production approval or paid subscription currently offered.
+
+## Product and evaluation
+- [English website](https://mmxb88.github.io/QryptPath/)
+- [French website](https://mmxb88.github.io/QryptPath/fr.html)
+- [Worked fictional assessment](https://github.com/mmxb88/QryptPath/blob/main/docs/FIRST-MIGRATION-ASSESSMENT.md)
+- [Public Windows evaluation guide](https://github.com/mmxb88/QryptPath/blob/main/docs/WINDOWS-PILOT-EVALUATION.md)
+- [Published releases](https://github.com/mmxb88/QryptPath/releases)
+- [Technical capability map](https://github.com/mmxb88/QryptPath/blob/main/docs/CAPABILITIES.md)
+- [Security policy](https://github.com/mmxb88/QryptPath/blob/main/SECURITY.md)
+- [MIT license](https://github.com/mmxb88/QryptPath/blob/main/LICENSE)
+- [Public evaluation feedback](https://github.com/mmxb88/QryptPath/issues/new?template=msp-evaluation.yml): fictional data only; no credentials or real infrastructure details.
