@@ -1,0 +1,55 @@
+name: MSP local suite bidirectional crypto recovery compatibility
+on:
+  push:
+    branches: [qualification/alpha520-first-tenant-r1]
+    paths: ['.github/workflows/msp-local-suite-cross-version-r1.yml']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.14.10'
+          architecture: x64
+      - name: Fetch exact candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Install isolated original and refreshed runtime wheels
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:PIP_CONFIG_FILE='NUL'
+          foreach ($pair in @(@('old','local-suite-requirements-locked.txt'),@('new','local-suite-requirements-security-r1.txt'))) {
+            $name=$pair[0]
+            $lock=$pair[1]
+            $rows=@(Get-Content "packaging/windows/$lock" | Where-Object { $_ -match '^(cryptography|cffi|pycparser|rotki-pysqlcipher3)==' })
+            if ($rows.Count -ne 4) { throw 'Unexpected runtime lock count' }
+            $rows | Set-Content -Encoding ascii "$name-runtime.txt"
+            python -m venv "$name-env"
+            if ($LASTEXITCODE -ne 0) { throw 'Isolated environment failed' }
+            $py="$name-env/Scripts/python.exe"
+            & $py -I -m pip --isolated --disable-pip-version-check download --index-url https://pypi.org/simple --only-binary=:all: --no-deps --require-hashes -r "$name-runtime.txt" -d "$name-wheels"
+            if ($LASTEXITCODE -ne 0) { throw 'Runtime wheel acquisition refused' }
+            if (@(Get-ChildItem "$name-wheels" -File).Count -ne 4) { throw 'Runtime wheel count mismatch' }
+            & $py -I -m pip --isolated --disable-pip-version-check install --no-index --find-links "$name-wheels" --only-binary=:all: --no-deps --require-hashes -r "$name-runtime.txt"
+            if ($LASTEXITCODE -ne 0) { throw 'Runtime installation refused' }
+            & $py -m pip check
+            if ($LASTEXITCODE -ne 0) { throw 'Dependency check failed' }
+          }
+      - name: Exercise both directions using separate native processes
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          python -B tests/windows_msp_cross_version_recovery.py old-env/Scripts/python.exe new-env/Scripts/python.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Cross-version recovery failed' }
+          Write-Output 'CROSS_VERSION_RECOVERY_TEST_EXIT_OK'
