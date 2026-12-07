@@ -1,6 +1,7 @@
 """Review invariants; no legal or provenance assertion."""
-import io,unittest
-from distribution_review import digest_stream,notice_path,classify
+import io,os,tempfile,unittest
+from pathlib import Path
+from distribution_review import digest_stream,notice_path,classify,runtime_candidates
 
 class Tests(unittest.TestCase):
     def test_bounded_hash(self):
@@ -24,4 +25,15 @@ class Tests(unittest.TestCase):
         self.assertEqual(result['wheel_byte_matches'],w)
         self.assertEqual(result['python_runtime_byte_matches'],p)
         self.assertEqual(result['origin_status'],'exact-byte-match-candidate')
+    def test_hardlinked_runtime_reference_excluded_not_matched(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);(root/'DLLs').mkdir()
+            good=root/'good.dll';good.write_bytes(b'ordinary')
+            linked=root/'linked.dll';linked.write_bytes(b'shared')
+            os.link(linked,root/'DLLs'/'alias.dll')
+            matches,excluded=runtime_candidates(root)
+            self.assertEqual(len(matches),1)
+            self.assertEqual({r['path'] for r in excluded},{'linked.dll','DLLs/alias.dll'})
+            self.assertEqual(linked.read_bytes(),b'shared')
+            self.assertEqual((root/'DLLs'/'alias.dll').read_bytes(),b'shared')
 if __name__=='__main__':unittest.main(verbosity=2)

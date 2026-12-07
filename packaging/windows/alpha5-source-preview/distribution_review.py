@@ -64,20 +64,28 @@ def runtime_candidates(root):
     # Hash only the native files in the trusted CPython root and explicit
     # standard runtime directories. Not the full machine or system DLL store.
     root=Path(root).absolute()
-    result={};count=0;total=0
+    result={};excluded=[];count=0;total=0
     for folder in (root,root/'DLLs'):
         if not folder.is_dir():continue
+        if folder.is_symlink() or getattr(folder.lstat(),'st_file_attributes',0)&0x400:
+            raise ValueError('linked runtime candidate directory refused')
         for p in sorted(folder.iterdir()):
             if p.suffix.lower() not in PE_SUFFIX:continue
-            ordinary(p);refuse_named_streams(p)
+            count+=1
+            if count>MAX_FILES:raise ValueError('runtime review capacity exceeded')
+            try:
+                ordinary(p);refuse_named_streams(p)
+            except (ValueError,OSError):
+                excluded.append(dict(path=p.relative_to(root).as_posix(),reason='reference-file-not-admitted'))
+                continue
             n=p.stat().st_size
             if n>MAX_FILE:raise ValueError('runtime file capacity exceeded')
-            total+=n;count+=1
+            total+=n
             if total>MAX_NATIVE_INPUT or count>MAX_FILES:raise ValueError('runtime review capacity exceeded')
             with p.open('rb') as f:h,seen=digest_stream(f,n)
             if seen!=n:raise ValueError('runtime file changed')
             result.setdefault(h,[]).append(dict(path=p.relative_to(root).as_posix(),bytes=n,sha256=h))
-    return result
+    return result,excluded
 
 def classify(rec,wheels,runtime):
     w=wheels.get(rec['sha256'],[]);p=runtime.get(rec['sha256'],[])
@@ -87,7 +95,7 @@ def classify(rec,wheels,runtime):
 def review(pair,manifest,pair_digest,receipt,server_digest,wheelhouse,python_root):
     plan=validate(pair,manifest,pair_digest,receipt,server_digest)
     wheel_native,notices=wheel_candidates(wheelhouse)
-    runtime=runtime_candidates(python_root)
+    runtime,excluded=runtime_candidates(python_root)
     rows=[]
     for role in ROLES:
         for name,rec in sorted(plan['packages'][role].items()):
@@ -97,7 +105,7 @@ def review(pair,manifest,pair_digest,receipt,server_digest,wheelhouse,python_roo
     if not rows:raise ValueError('native review required')
     validate(pair,manifest,pair_digest,receipt,server_digest)
     return dict(schema='qryptpath-alpha5-native-origin-review-1',pair_manifest_sha256=pair_digest,
-                wheel_lock_sha256=LOCK_SHA,native=rows,wheel_notice_inventory=notices,
+                wheel_lock_sha256=LOCK_SHA,native=rows,wheel_notice_inventory=notices,runtime_reference_exclusions=excluded,
                 unmatched_native=sum(r['origin_status']=='unmapped-review-required' for r in rows),
                 native_count=len(rows),license_review_complete=False,
                 independent_provenance_verified=False,redistribution_authorized=False,
@@ -117,6 +125,6 @@ def main():
     result=review(root,a.manifest,a.pair_sha256,a.receipt,a.server_sha256,a.wheelhouse,a.python_root)
     with out.open('xb') as f:f.write(canonical(result))
     print('ALPHA514_NATIVE_REVIEW_OK native='+str(result['native_count'])+
-          ' unmapped='+str(result['unmatched_native'])+' notice_wheels='+str(len(result['wheel_notice_inventory']))+
+          ' unmapped='+str(result['unmatched_native'])+' notice_wheels='+str(len(result['wheel_notice_inventory']))+' runtime_reference_exclusions='+str(len(result['runtime_reference_exclusions']))+
           ' sha256='+sha(out)+' redistribution_authorized=false',flush=True)
 if __name__=='__main__':main()

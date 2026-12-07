@@ -1,0 +1,5 @@
+# Alpha 5.14 initial native review outcome
+
+FAIL: [run 47795725286](https://github.com/mmxb88/QryptPath/actions/runs/47795725286/job/146548865320), commit 10d0082bf1fdadc403d8e30549d3c2cb2c1069f6. Raw logs confirm successful rebuild (69 client and 72 server files), manifest SHA256 f046c560a97dcc4614b07c1de254e55b4f45c388d6ba731c224e6fe72f72c941, four unit tests passed. Native review failed in runtime_candidates at ordinary(p), with "ordinary single-link file required". Exact filename and reason within that predicate were not logged; do not assert a confirmed hardlink. No native origin report artifact retained.
+
+R1: retain strict admission for delivered package, wheels, receipts and manifests. In the read-only CPython reference scan only, record nonadmitted candidates explicitly and exclude their bytes from matches; never claim origin from them. New native hardlink exclusion test. Runtime reference directory reparse points still refused. The distribution status remains false. The same Windows campaign also runs workstation preflight decision tests and a native read-only probe. No client service installation or public binary distribution.

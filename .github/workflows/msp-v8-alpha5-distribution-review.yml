@@ -1,4 +1,4 @@
-name: MSP alpha5.14 native distribution origin review
+name: MSP alpha5.14 R1 origin review and workstation preflight
 on:
   push:
     branches: [msp-pilot-v0.1-candidate]
@@ -42,6 +42,9 @@ jobs:
           git -C client-source fetch --depth=1 https://github.com/mmxb88/QryptPath.git 450055e5adfb555719323d968edd7e868e276418
           git -C client-source checkout --detach FETCH_HEAD
           test "$(git -C client-source rev-parse HEAD)" = 450055e5adfb555719323d968edd7e868e276418
+          for name in workstation_preflight test_workstation_preflight; do
+            git -C source show "$GITHUB_SHA:packaging/windows/alpha5-source-preview/$name.ps1" > "$name.ps1"
+          done
           python assemble.py build --repo source --output preview.zip
           python assemble.py verify preview.zip --sha256 4ba33d5c021ae027fbc6b717a9c9af9fab7a381c4c9ee4af47e09006a036e1a1
       - name: Acquire and authenticate exact wheels, test refusal, then build locally
@@ -93,10 +96,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Review tests failed' }
           & $py -B distribution_review.py paired/pair paired/pair-manifest.json local/build-receipt.json wheels $runtime proof/native-origin-review.json --pair-sha256 $digest --server-sha256 $receipt
           if ($LASTEXITCODE -ne 0) { throw 'Native review refused' }
+      - name: Qualify read-only workstation preflight decisions
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          ./test_workstation_preflight.ps1
       - name: Retain manifests and review evidence only
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: QryptPath-Alpha5.14-distribution-review
+          name: QryptPath-Alpha5.14-R1-distribution-review
           path: proof/
           if-no-files-found: error
           retention-days: 14
