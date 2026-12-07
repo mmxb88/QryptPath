@@ -68,12 +68,23 @@ def main(package,receipt,wheels,lock,out):
         wheel_rows[name]=dict(version=version,sha256=h,notices=rows)
     if set(wheel_rows)!=set(pins):raise ValueError("wheel coverage incomplete")
     runtime={}
-    base=Path(sys.base_prefix)
+    runtime_exclusions=[]
+    base=Path(sys.base_prefix).absolute()
     for folder in (base,base/"DLLs"):
+        if not folder.is_dir() or folder.is_symlink() or getattr(folder.lstat(),"st_file_attributes",0)&0x400:
+            raise ValueError("runtime reference directory refused")
         for p in sorted(folder.iterdir()):
-            if p.suffix.lower() in NATIVE and p.is_file():
+            if p.suffix.lower() not in NATIVE:continue
+            name=p.relative_to(base).as_posix()
+            try:
                 regular(p)
-                runtime.setdefault(digest(p),[]).append(p.relative_to(base).as_posix())
+            except (ValueError,OSError):
+                # Reference candidates only: never relax the package or wheel admission.
+                runtime_exclusions.append(dict(path=name,reason="reference-file-not-admitted"))
+                continue
+            runtime.setdefault(digest(p),[]).append(name)
+    if not runtime:raise ValueError("no admitted Python runtime references")
+    print("LOCAL_RUNTIME_REFERENCE_SCAN admitted="+str(sum(map(len,runtime.values())))+" excluded="+str(len(runtime_exclusions)),flush=True)
     # Reuse the existing bounded PE and embedded TOC inspectors.
     sys.path.insert(0,str(Path(__file__).resolve().parent/"alpha5-source-preview"))
     from native_distribution_inventory import inspect_pe
@@ -103,7 +114,9 @@ def main(package,receipt,wheels,lock,out):
         system_runtime_sha256=digest(receipt),requirements_sha256=digest(lock),
         retained_files=expected,native=native_rows,wheels=wheel_rows,
         carchive_entries=carchive,pyz_modules=pyz,base_library_entries=base_rows,
-        repository_notice_candidates=known,license_review_complete=False,redistribution_authorized=False,
+        repository_notice_candidates=known,runtime_reference_exclusions=runtime_exclusions,
+        native_unmatched=[r['path'] for r in native_rows if not r['wheel_matches'] and not r['python_runtime_matches']],
+        license_review_complete=False,redistribution_authorized=False,
         limitations=["Byte matches do not establish upstream provenance or license sufficiency.",
                      "Static PE imports do not establish actual DLL resolution.",
                      "Module names do not prove source origin.",
