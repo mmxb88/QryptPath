@@ -1,0 +1,7 @@
+# Alpha 5.12 paired build candidate
+
+Alpha 5.11 native GUI integration run 47793218491 was still in progress during preparation. This commit does not trigger another workflow.
+
+The paired builder keeps the existing receipt-verified Alpha5 server untouched and freezes a separate minimal client from the exact Alpha5.9 client tree 450055e5adfb555719323d968edd7e868e276418. It uses the previously wheel-locked Python build environment; the caller must establish that environment using local_build.py. The client includes the explicitly authorized read-only certificate collector and project license, excludes sqlcipher3 from PyInstaller, and refuses SQLCipher-named files in the client. The server retains its separately verified inventory. A canonical pair manifest binds both package trees, the server receipt, source and wheel-lock digest; all changes require a new manifest and independently retained digest. The help smoke test does not start the client or contact any service. No installation or redistribution authorization is implied.
+
+Eight inert-file tests are prepared. Native compilation, archive/module inspection beyond filename checks, actual frozen-client integration, graphical appearance, independent trust, license review, Microsoft runtime terms, and non-hosted qualification remain outstanding. No binaries are distributed. Exclusive trusted workspace required. No claim of malicious concurrent writer resistance.
