@@ -1,0 +1,7 @@
+# Local suite exact wheel review — verified result, 2026-12-07
+
+PASS [run 47884666139](https://github.com/mmxb88/QryptPath/actions/runs/47884666139), job 146858377810, exact source e25d691e50bccd8193f3ac1d39db8ca1f7cd5698. All eleven wheels matched official PyPI SHA-256 and size metadata; eight also matched earlier recorded hashes. Three additional hashes are pinned in packaging/windows/local-suite-requirements-locked.txt (commit a1c86241761d959b8951402f296d8e71a7021614).
+
+Evidence artifact 16089471666 downloaded and independently opened, ZIP SHA-256 53e6c77b30b29223c2fe77086d6c526b4f2c5d5f0fcb4d1c4deeca16695e5012, size 58,594 bytes. All 29 notice candidate files match their recorded byte counts and SHA-256 hashes. They include cryptography Apache/BSD texts, cffi MIT No Attribution text, SQLCipher Python wrapper text and PyInstaller licensing terms, plus build dependencies and vendored setuptools notices. Notice presence does not prove coverage of frozen runtime components, transitive native/Rust code or legal compliance.
+
+Next gate: fresh isolated build environment installing only eleven independently pinned wheels using an offline wheelhouse and --require-hashes, followed by exact frozen diagnostic, system-runtime derivation, ZIP extraction and diagnostic from the extracted files. No binary upload. A separate native/module origin and notice review remains required; no signing, clean-workstation compatibility or redistribution approval.
