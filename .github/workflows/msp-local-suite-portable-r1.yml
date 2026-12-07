@@ -1,0 +1,74 @@
+name: MSP local suite hash-locked portable ZIP candidate
+on:
+  push:
+    branches: [qualification/alpha520-first-tenant-r1]
+    paths: ['.github/workflows/msp-local-suite-portable-r1.yml']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.14.10'
+          architecture: x64
+      - name: Fetch exact candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Acquire hash-locked wheelhouse and install offline in fresh environment
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:PIP_CONFIG_FILE='NUL'
+          python -I -m pip --isolated --disable-pip-version-check download --index-url https://pypi.org/simple --only-binary=:all: --no-deps --require-hashes -r packaging/windows/local-suite-requirements-locked.txt -d wheelhouse
+          if ($LASTEXITCODE -ne 0) { throw 'Hash locked download refused' }
+          if (@(Get-ChildItem wheelhouse -File).Count -ne 11) { throw 'Unexpected wheelhouse count' }
+          python -m venv build-env
+          if ($LASTEXITCODE -ne 0) { throw 'Fresh environment refused' }
+          & build-env/Scripts/python.exe -I -m pip --isolated --disable-pip-version-check install --no-index --find-links wheelhouse --only-binary=:all: --no-deps --require-hashes -r packaging/windows/local-suite-requirements-locked.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Offline wheel installation refused' }
+          & build-env/Scripts/python.exe -m pip check
+          if ($LASTEXITCODE -ne 0) { throw 'Dependency check failed' }
+          Write-Output 'LOCAL_LOCKED_WHEELS_INSTALLED_OK wheels=11'
+      - name: Build actual frozen application
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          & build-env/Scripts/python.exe -I -m PyInstaller --noconfirm --clean --onedir --console --noupx --name QryptPath-MSP-Local --paths . --collect-all sqlcipher3 --copy-metadata rotki-pysqlcipher3 --add-data "collectors/msp_windows_certificates_v2.ps1:collectors" packaging/windows/msp_local_suite_launcher.py
+          if ($LASTEXITCODE -ne 0) { throw 'Frozen build failed' }
+      - name: Verify frozen native window and diagnostic
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          & build-env/Scripts/python.exe -B tests/windows_frozen_local_suite_smoke.py dist/QryptPath-MSP-Local/QryptPath-MSP-Local.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Frozen window failed' }
+          & build-env/Scripts/python.exe -B tests/windows_frozen_local_suite_diagnostic.py dist/QryptPath-MSP-Local build-evidence "$env:GITHUB_SHA"
+          if ($LASTEXITCODE -ne 0) { throw 'Frozen diagnostic failed' }
+      - name: Verify system-runtime derivative and extracted portable ZIP
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          & build-env/Scripts/python.exe -B packaging/windows/derive_local_suite_runtime.py dist/QryptPath-MSP-Local build-evidence/build-evidence.json dist/QryptPath-MSP-Local-SystemRuntime build-evidence/system-runtime.json
+          if ($LASTEXITCODE -ne 0) { throw 'System runtime derivative failed' }
+          & build-env/Scripts/python.exe -B packaging/windows/qualify_local_suite_zip.py dist/QryptPath-MSP-Local-SystemRuntime build-evidence/system-runtime.json portable-candidate
+          if ($LASTEXITCODE -ne 0) { throw 'ZIP qualification failed' }
+          Copy-Item portable-candidate/portable-candidate.json build-evidence/portable-candidate.json
+          Copy-Item packaging/windows/local-suite-requirements-locked.txt build-evidence/requirements-locked.txt
+      - name: Retain reports only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: QryptPath-MSP-Local-portable-evidence
+          path: source/build-evidence/
+          if-no-files-found: error
+          retention-days: 14
