@@ -1,0 +1,52 @@
+name: MSP unified local suite and frozen smoke
+on:
+  push:
+    branches: [qualification/alpha520-first-tenant-r1]
+    paths: ['.github/workflows/msp-local-suite-r1.yml']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.14.10'
+          architecture: x64
+      - name: Fetch exact candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Install SQLCipher and existing AES-GCM dependency; test offline key recovery
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          python -I -m pip --isolated --disable-pip-version-check install --only-binary=:all: --require-hashes --no-deps -r requirements-sqlcipher-lts-win-cp314-x64.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Exact SQLCipher wheel refused' }
+          python -I -m pip --isolated --disable-pip-version-check install --only-binary=:all: -r requirements-backup-lab.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Backup crypto dependency refused' }
+          python -B -m unittest discover -s tests -p test_msp_local_suite.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'Unified local suite qualification failed' }
+          Write-Output 'LOCAL_SUITE_SOURCE_TEST_EXIT_OK'
+
+      - name: Build local suite candidate and verify actual frozen window
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          python -m pip install --only-binary=:all: pyinstaller==6.22.3 pyinstaller-hooks-contrib==2026.10 altgraph==0.17.5 packaging==26.4 pefile==2024.8.26 pywin32-ctypes==0.2.3 setuptools==84.2.1
+          if ($LASTEXITCODE -ne 0) { throw 'Freezer dependencies refused' }
+          python -m pip check
+          if ($LASTEXITCODE -ne 0) { throw 'Dependency check refused' }
+          python -m PyInstaller --noconfirm --clean --onedir --console --noupx --name QryptPath-MSP-Local --paths . --collect-all sqlcipher3 --copy-metadata rotki-pysqlcipher3 --add-data "collectors/msp_windows_certificates_v2.ps1:collectors" packaging/windows/msp_local_suite_launcher.py
+          if ($LASTEXITCODE -ne 0) { throw 'Frozen build failed' }
+          python -B tests/windows_frozen_local_suite_smoke.py dist/QryptPath-MSP-Local/QryptPath-MSP-Local.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Frozen smoke failed' }
+          Get-FileHash -Algorithm SHA256 dist/QryptPath-MSP-Local/QryptPath-MSP-Local.exe
+          Write-Output 'LOCAL_SUITE_FROZEN_SMOKE_EXIT_OK binaries_uploaded=false'
