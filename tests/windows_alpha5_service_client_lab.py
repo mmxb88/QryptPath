@@ -25,7 +25,7 @@ def run(role,name,pipe,owner,client,outsider,private):
     assert login['ok'];token=login['result']
     revision=1 if role=='first' else 2
     assert call('clients',token=token)['result']==[{'tenant':'alpha','revision':revision}]
-    if role=='crash':
+    if role=='first':
         fixture=json.loads(Path(__file__).with_name('synthetic.json').read_bytes())
         fixture['tenant']='alpha'
         fixture['assets'][0]['duration_months']=9
