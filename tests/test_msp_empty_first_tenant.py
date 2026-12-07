@@ -58,7 +58,7 @@ class FirstTenant(unittest.TestCase):
         events = self.audit.events()
         self.assertEqual((events[-2]["operation"], events[-1]["state"]), ("save-receipt-v1", "success"))
         self.assertEqual(self.audit.verify()["unresolved_intents"], 0)
-        self.broker.add_user(admin, "analyst", self.analyst_password, "analyst", "alpha")
+        self.assertTrue(self.call("add_user", token=admin, username="analyst", password=self.analyst_password, role="analyst", tenant="alpha")["ok"])
         self.broker.close()
         self.open()
         self.assertEqual(len(self.workspace.history("alpha")), 1)
