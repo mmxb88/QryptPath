@@ -1,0 +1,7 @@
+# Alpha 5.10 — Desktop client and native SCM qualification
+
+PASS: [GitHub Actions 47792495500](https://github.com/mmxb88/QryptPath/actions/runs/47792495500), exact head `c0dd72127336128daf33f4a24a7a592a9e3303de`, job 146537944720, all eight steps succeeded. The workflow built the original frozen synthetic service from the exact pinned source archive and wheel lock, staged it using NTFS admission checks and exercised two real SCM cycles using the actual Desktop Client class under the distinct non-admin client SID.
+
+The harness checks save revision 2, stale draft refusal locally, report SHA-256, dashboard model, history after restart, cross-tenant refusal both locally and at the service, logout, denied private-file access, authenticated audit counters (24 events, two denials, zero unresolved intents), two registration interruptions and one removal interruption, preserved private state and cleanup. These are enforced assertions of the successful job; raw logs and evidence artifact were not independently downloaded for this record.
+
+Alpha 5.11 activates the previously prepared native GUI harness with the same server source, lock and recovery assertions. Actual Tk widgets are exercised under the dedicated client identity with controlled dialog responses, not manual visual review. No additional installation privileges, production data, distribution authorization or binary artifact. Qualification pending.
