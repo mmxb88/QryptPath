@@ -1,0 +1,68 @@
+name: MSP and security-team evaluation / Évaluation MSP
+description: Share non-sensitive feedback about QryptPath's public evaluation pilot.
+title: "[Evaluation] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This is a public GitHub issue, not a private support request.
+        Do not include customer names, credentials, network details, real inventories, logs, or personal contact details.
+        For security vulnerabilities, follow the repository SECURITY.md policy instead.
+        No paid service, private onboarding, or response-time commitment is offered here.
+  - type: dropdown
+    id: role
+    attributes:
+      label: Role / Profil
+      options:
+        - MSP / managed service provider
+        - Infrastructure / PKI
+        - Security architecture / governance
+        - Research / engineering
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: stage
+    attributes:
+      label: Evaluation stage / Étape
+      options:
+        - Exploring the project
+        - Downloaded public pilot
+        - Ran pilot on fictional data
+        - Completed an assessment
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Intended outcome / Objectif
+      description: Describe the decision or workflow you want to improve, without confidential details.
+    validations:
+      required: true
+  - type: textarea
+    id: friction
+    attributes:
+      label: Missing capability or difficulty / Besoin ou difficulté
+      description: Describe any limitation using fictional examples only.
+    validations:
+      required: false
+  - type: dropdown
+    id: support
+    attributes:
+      label: Which future service would be useful? / Quel service futur serait utile ?
+      options:
+        - None / Aucun
+        - Guided evaluation
+        - Training and documentation
+        - MSP workflow integration
+        - Professional support
+        - Not sure
+    validations:
+      required: false
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Evaluation scope / Périmètre
+      options:
+        - label: I understand this issue is public and will use fictional data only. / Je comprends que ce ticket est public et j'utiliserai uniquement des données fictives.
+          required: true
