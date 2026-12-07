@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 10
     env:
       SERVER_TARGET: ceb4df085d28572859039fb3003364a175bd8a97
-      LAB_TARGET: 170f72732c2f52a479d7c2c5b08258dc7382e806
+      LAB_TARGET: badd142d0536a020ff1cad53e91b4e6748ebfd6e
       PYTHONUTF8: '1'
     steps:
       - name: Fetch exact server and crash qualification source
