@@ -63,6 +63,25 @@ def derive(pair,manifest,pair_digest,receipt,server_digest,out):
     with report.open('xb') as f:f.write(canonical(proof))
     return root,proof,report
 
+def restricted_environment(source):
+    # Windows treats environment variable names case-insensitively.
+    # A plain dict copy does not; canonicalize without accepting ambiguous values.
+    env={}
+    for key,value in source.items():
+        upper=key.upper()
+        if upper in env and env[upper]!=value:
+            raise ValueError('ambiguous environment variable')
+        env[upper]=value
+    windows=env.get('SYSTEMROOT')
+    if not windows:raise ValueError('Windows system root unavailable')
+    root=Path(windows)
+    if not root.is_absolute() or not (root/'System32').is_dir():
+        raise ValueError('Windows system root refused')
+    env['PATH']=str(root/'System32')+';'+str(root)
+    for key in list(env):
+        if key.startswith(('PYTHON','_PYI')):env.pop(key)
+    return env
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     for k in ('pair','manifest','receipt','output'):p.add_argument(k,type=Path)
@@ -74,12 +93,11 @@ def main():
     root,proof,report=derive(a.pair,a.manifest,a.pair_sha256,a.receipt,a.server_sha256,a.output)
     if a.hosted_smoke:
         for role in ROLES:
+            print('ALPHA516_SMOKE_START role='+role,flush=True)
             # Exclude the build environment and source tree from PATH.
-            env=os.environ.copy()
-            env['PATH']=str(Path(env['SystemRoot'])/'System32')+';'+env['SystemRoot']
-            for k in list(env):
-                if k.upper().startswith(('PYTHON','_PYI')):env.pop(k)
+            env=restricted_environment(os.environ)
             subprocess.run([str(root/role/(role+'.exe')),'--help'],cwd=root/role,env=env,check=True,timeout=30)
+            print('ALPHA516_SMOKE_OK role='+role,flush=True)
         verify_derivative(root,proof['retained'])
         validate(a.pair,a.manifest,a.pair_sha256,a.receipt,a.server_sha256)
     print('ALPHA516_SYSTEM_RUNTIME_OK retained='+str(sum(map(len,proof['retained'].values())))+

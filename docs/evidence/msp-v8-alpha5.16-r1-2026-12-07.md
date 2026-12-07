@@ -1,0 +1,5 @@
+# Alpha 5.16 initial outcome and R1
+
+FAIL [47796727383](https://github.com/mmxb88/QryptPath/actions/runs/47796727383/job/146552229102), commit 3cd7ea8521c43f4e5e46f64908cfb2df95907a63. Raw job logs confirm original build 69 client + 72 server files, pair manifest 7387d727c05204f28c895feb61ba0fac684a6c2077d3a2cd2e714c6d7e6da3ee, four policy tests passed. The derivative construction returned before smoke testing; the next statement failed with KeyError: SystemRoot on a plain dict copied from os.environ. Neither derivative executable was executed in this test. Derivation artifact not retained.
+
+R1 canonicalizes environment keys, rejects conflicting duplicates, requires an absolute system root containing System32, restricts PATH, removes Python/PyInstaller inherited variables, and adds two regression tests. Log each actual help invocation independently. Preserve available manifest evidence even when smoke fails. No omitted-file policy, server/client source, package safety gates or license clearance changed. Native qualification pending.

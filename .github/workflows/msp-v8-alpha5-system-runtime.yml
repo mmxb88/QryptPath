@@ -1,4 +1,4 @@
-name: MSP alpha5.16 system runtime pair
+name: MSP alpha5.16 R1 system runtime pair
 on:
   push:
     branches: [msp-pilot-v0.1-candidate]
@@ -91,11 +91,18 @@ jobs:
           $digest=(Get-FileHash -LiteralPath paired/pair-manifest.json -Algorithm SHA256).Hash.ToLowerInvariant()
           python -B system_runtime_pair.py paired/pair paired/pair-manifest.json local/build-receipt.json system-pair --pair-sha256 $digest --server-sha256 $receipt --hosted-smoke
           if ($LASTEXITCODE -ne 0) { throw 'System runtime derivative refused' }
-          Copy-Item -LiteralPath system-pair/derivation.json -Destination proof
+      - name: Preserve derivation if produced
+        if: always()
+        shell: pwsh
+        run: |
+          if ((Test-Path -LiteralPath proof) -and (Test-Path -LiteralPath system-pair/derivation.json)) {
+            Copy-Item -LiteralPath system-pair/derivation.json -Destination proof
+          }
       - name: Retain manifests only
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: QryptPath-Alpha5.16-system-runtime-evidence
+          name: QryptPath-Alpha5.16-R1-system-runtime-evidence
           path: proof/
           if-no-files-found: error
           retention-days: 14
