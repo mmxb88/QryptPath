@@ -1,0 +1,35 @@
+name: MSP alpha5.9 native desktop session resilience
+on:
+  push:
+    branches: [msp-pilot-v0.1-candidate]
+    paths: ['.github/workflows/msp-v8-alpha5-client-session.yml']
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 6
+    env:
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.14.10'
+          architecture: x64
+      - name: Retrieve exact candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
+          test "$(git -C source rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+          git -C source checkout --detach FETCH_HEAD
+      - name: Native Tk desktop and session state tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          Set-Location source
+          $env:PYTHONPATH=(Get-Location).Path
+          python -B tests/msp_windows_client_desktop_lab.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'Desktop session qualification failed' }

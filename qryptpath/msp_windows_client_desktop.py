@@ -1,4 +1,4 @@
-"""Experimental read-only MSP desktop client; no database or key loading."""
+"""Experimental MSP desktop client with server-authorized revisions and accounts; no direct database or key loading."""
 import argparse
 import json
 import queue
@@ -492,7 +492,21 @@ class Desktop:
         def work():
             try:self.results.put((kind,True,fn()))
             except Exception:self.results.put((kind,False,None))
-        threading.Thread(target=work,daemon=True).start()
+        try:
+            threading.Thread(target=work,daemon=True).start()
+        except Exception:
+            self.pending=False
+            if kind=='logout':
+                # No request was admitted. Clear local session; remote expiry remains fallback.
+                self.client.token=None;self.client.tenants={}
+                self.clear_session_view()
+            self.sync()
+            self.status.configure(text='Opération non démarrée. Aucun nouvel essai automatique.')
+    def clear_session_view(self):
+        self.clear_discovery();self.clear_accounts();self.clear_import();self.clear_progress()
+        self.display('');self.tenant.set('');self.tenant.configure(values=())
+        for w in (self.horizon_lo,self.horizon_hi,self.password):
+            w.configure(state='normal');w.delete(0,'end')
     def login(self):
         if self.pending or self.closed:return
         self.clear_discovery();self.clear_accounts();self.clear_progress();self.clear_import()
@@ -519,7 +533,7 @@ class Desktop:
             if ok and kind=='login':
                 self.tenant.configure(values=value)
                 if value:self.tenant.set(value[0])
-            if ok and kind=='tenant-preview':
+            if ok and kind=='tenant-preview' and not self.closing:
                 p=value
                 if messagebox.askyesno('Créer une entreprise',f'Créer {p.tenant}, révision 1, {p.assets} actifs synthétiques ?\nHorizon {p.horizon[0]}–{p.horizon[1]} mois\nSHA-256 : {p.sha256}',parent=self.root):
                     self.clear_accounts();self.start('tenant-create',lambda:self.client.commit_import(p));return self.schedule_poll()
@@ -546,11 +560,11 @@ class Desktop:
                 self.prepared=value
                 self.import_preview.configure(text=f'{value.tenant} — {value.assets} actifs | Révision {value.expected_revision} → {value.expected_revision+1}\nSHA-256 : {value.sha256}\nActif TLS déclaré, référence SHA-256 incluse. Aucun enregistrement effectué.')
                 self.tabs.select(3)
-            if ok and kind=='discovery-draft':
+            if ok and kind=='discovery-draft' and not self.closing and value.tenant==self.tenant.get():
                 self.prepared=value
                 self.import_preview.configure(text=f'{value.tenant} — {value.assets} actifs | Révision {value.expected_revision} → {value.expected_revision+1}\nSHA-256 : {value.sha256}\nAjout déclaré manuellement ; empreinte incluse. Aucun enregistrement effectué.')
                 self.tabs.select(3)
-            if ok and kind=='preview':
+            if ok and kind=='preview' and not self.closing and value.tenant==self.tenant.get():
                 self.prepared=value
                 self.import_preview.configure(text=f"{value.tenant} — {value.assets} actifs | Révision {value.expected_revision} → {value.expected_revision+1} | Horizon {value.horizon[0]}–{value.horizon[1]} mois\nSHA-256 : {value.sha256}\nAucune donnée envoyée au serveur.")
             if kind=='save':
@@ -574,7 +588,7 @@ class Desktop:
                 self.status.configure(text='Entreprise créée, révision 1. Recharger les utilisateurs.' if ok else 'Création non confirmée. Reconnectez-vous et vérifiez les entreprises avant tout nouvel essai.')
             if kind=='account-mutation':
                 self.status.configure(text='Modification confirmée. Recharger les utilisateurs.' if ok else 'Modification non confirmée. Reconnectez-vous et vérifiez le registre avant tout nouvel essai.')
-            if self.client.token is None:self.clear_discovery();self.clear_accounts()
+            if self.client.token is None:self.clear_session_view()
             self.sync()
         if self.closing and not self.pending:
             self.close()
@@ -588,7 +602,7 @@ class Desktop:
             return
         if self.client.token is not None:
             self.logout()
-            return
+            if self.pending or self.client.token is not None:return
         self.closed=True;self.clear_discovery();self.clear_accounts();self.clear_import();self.clear_progress();self.display('');self.password.delete(0,'end');self.root.destroy()
 
 def main():

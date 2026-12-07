@@ -4,6 +4,7 @@ from pathlib import Path
 from qryptpath.msp_pilot import assess
 import tkinter as tk
 import unittest
+from unittest.mock import patch
 from qryptpath.msp_windows_client_desktop import Client,Desktop,Refused
 
 NAME='QryptPath-MSP-'+'a'*32
@@ -82,4 +83,45 @@ class DesktopTests(unittest.TestCase):
         while not self.d.closed and time.monotonic()<end:
             self.root.update();time.sleep(.01)
         self.assertTrue(self.d.closed);self.assertIsNone(self.c.token)
+    def test_thread_failure_restores_interface(self):
+        self.login()
+        with patch('qryptpath.msp_windows_client_desktop.threading.Thread.start',side_effect=RuntimeError('refusal')):
+            self.d.read()
+        self.assertFalse(self.d.pending)
+        self.assertEqual(str(self.d.read_button.cget('state')),'normal')
+        self.assertIn('non démarrée',self.d.status.cget('text'))
+        self.assertEqual(self.f.calls,['login','clients'])
+
+    def test_lost_session_clears_all_views(self):
+        self.login()
+        self.d.read();self.wait()
+        self.d.horizon_lo.insert(0,'60')
+        self.d.horizon_hi.insert(0,'180')
+        self.d.import_preview.configure(text='fictional preview')
+        self.d.progress_display('fictional history')
+        self.d.history_rows={1:(60,180)}
+        self.d.history_tenant='alpha'
+        def lost():
+            self.c.token=None;self.c.tenants={}
+            raise Refused('lost session')
+        self.d.start('save',lost);self.wait()
+        self.assertFalse(self.d.report.get('1.0','end').strip())
+        self.assertFalse(self.d.progress_text.get('1.0','end').strip())
+        self.assertFalse(self.d.history_rows)
+        self.assertEqual(self.d.tenant.get(),'')
+        self.assertEqual(self.d.horizon_lo.get(),'')
+        self.assertEqual(self.d.horizon_hi.get(),'')
+        self.assertEqual(self.d.import_preview.cget('text'),'')
+        self.assertFalse(self.d.tree.get_children())
+        self.assertFalse(self.d.account_rows)
+
+    def test_close_thread_failure_local_session_cleared(self):
+        self.login()
+        with patch('qryptpath.msp_windows_client_desktop.threading.Thread.start',side_effect=RuntimeError('refusal')):
+            self.d.close()
+        self.assertTrue(self.d.closed)
+        self.assertIsNone(self.c.token)
+        self.assertEqual(self.c.tenants,{})
+        self.assertNotIn('logout',self.f.calls)
+
 if __name__=='__main__':unittest.main()
