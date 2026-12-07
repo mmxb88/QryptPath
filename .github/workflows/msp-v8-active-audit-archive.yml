@@ -1,0 +1,71 @@
+name: MSP alpha4.24 native active segment archive
+on:
+  push:
+    branches: [msp-pilot-v0.1-candidate]
+    paths: ['.github/workflows/msp-v8-active-audit-archive.yml']
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: windows-latest
+    timeout-minutes: 6
+    env:
+      SERVER_TARGET: ceb4df085d28572859039fb3003364a175bd8a97
+      LAB_TARGET: 7464135cc006e6499b1406ed6bfe3341602c091c
+      PYTHONUTF8: '1'
+    steps:
+      - name: Fetch exact server and audit benchmark source
+        shell: bash
+        run: |
+          set -euo pipefail
+          for role in server lab; do
+            mkdir "$role"
+            git -C "$role" init
+            if [ "$role" = server ]; then target="$SERVER_TARGET"; else target="$LAB_TARGET"; fi
+            git -C "$role" fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$target"
+            git -C "$role" checkout --detach FETCH_HEAD
+            test "$(git -C "$role" rev-parse HEAD)" = "$target"
+          done
+          cp lab/qryptpath/msp_service_audit.py lab/qryptpath/msp_audit_archive.py lab/qryptpath/msp_archive_chain.py lab/qryptpath/msp_archive_admission.py lab/qryptpath/msp_audit_successor.py lab/qryptpath/msp_audit_retirement.py lab/qryptpath/msp_audit_activation.py lab/qryptpath/msp_audit_digest.py lab/qryptpath/msp_active_audit_archive.py lab/qryptpath/msp_receipt_rpc.py lab/qryptpath/msp_save_receipts.py server/qryptpath/
+          cp lab/tests/windows_audit_scan_benchmark_lab.py lab/tests/windows_audit_successor_lab.py lab/tests/windows_audit_retirement_lab.py lab/tests/windows_audit_activation_lab.py lab/tests/windows_sqlcipher_receipt_rpc_lab.py lab/tests/windows_active_receipt_rpc_lab.py lab/tests/windows_active_audit_benchmark_lab.py lab/tests/windows_active_audit_archive_lab.py server/tests/
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.14.10'
+          architecture: x64
+      - name: Install exact SQLCipher dependency only
+        shell: bash
+        working-directory: server
+        run: |
+          set -euo pipefail
+          python -m pip install --only-binary=:all: --require-hashes --no-deps -r requirements-sqlcipher-lts-win-cp314-x64.txt
+          python -m pip check
+          python -m py_compile qryptpath/msp_active_audit_archive.py tests/windows_active_audit_archive_lab.py
+      - name: Prove exact active archive preservation and fail-closed admission
+        shell: pwsh
+        working-directory: server
+        run: |
+          $ErrorActionPreference='Stop'
+          if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Hosted runner only' }
+          $scratch=Join-Path $env:SystemDrive ('qp'+[Guid]::NewGuid().ToString('N').Substring(0,10))
+          if (Test-Path -LiteralPath $scratch) { throw 'Existing root refused' }
+          New-Item -ItemType Directory -Path $scratch | Out-Null
+          $oldTemp=$env:TEMP
+          $oldTmp=$env:TMP
+          try {
+              if ((Get-Volume -DriveLetter $env:SystemDrive.TrimEnd(':')).FileSystem -ne 'NTFS') { throw 'NTFS required' }
+              $runner=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+              & icacls $scratch /inheritance:r /grant:r "*${runner}:(OI)(CI)F" '*S-1-5-18:(OI)(CI)F' /Q | Out-Null
+              if ($LASTEXITCODE -ne 0) { throw 'ACL setup refused' }
+              $env:TEMP=$scratch
+              $env:TMP=$scratch
+              python -c "import os,tempfile; assert os.path.normcase(tempfile.gettempdir())==os.path.normcase(os.environ['TEMP'])"
+              if ($LASTEXITCODE -ne 0) { throw 'Scratch identity refused' }
+              python tests/windows_active_audit_archive_lab.py
+              if ($LASTEXITCODE -ne 0) { throw 'Active audit archive qualification failed' }
+          } finally {
+              $env:TEMP=$oldTemp
+              $env:TMP=$oldTmp
+              Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+          if (Test-Path -LiteralPath $scratch) { throw 'Scratch cleanup failed' }
+          Write-Output 'ACTIVE_ARCHIVE_NATIVE_ACCEPTED tests=8 capacity=100000 cleanup=true'
