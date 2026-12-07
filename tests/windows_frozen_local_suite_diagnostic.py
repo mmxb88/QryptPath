@@ -16,8 +16,9 @@ def main(root,out,source):
     files=[]
     for f in sorted(root.rglob("*")):
         if f.is_file():
-            files.append(dict(path=f.relative_to(root).as_posix(),size=f.stat().st_size,
-                              sha256=hashlib.file_digest(f.open("rb"),"sha256").hexdigest()))
+            with f.open("rb") as stream:
+                digest=hashlib.file_digest(stream,"sha256").hexdigest()
+            files.append(dict(path=f.relative_to(root).as_posix(),size=f.stat().st_size,sha256=digest))
     if not files or not any(f["path"]==exe.name for f in files):
         raise ValueError("frozen inventory refused")
     output=Path(out)
