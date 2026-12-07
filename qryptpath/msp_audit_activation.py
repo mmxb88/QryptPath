@@ -11,7 +11,7 @@ import re
 from datetime import datetime,timezone
 from .msp_audit_successor import Prepared,context,key_check,seal,FIELDS,SCHEMA as SEALED
 from .msp_audit_retirement import RETIRED_SCHEMA,_verify_retired
-from .msp_archive_admission import fingerprint,_handle_identity
+from .msp_archive_admission import fingerprint,_handle_identity,_fingerprint,_no_sidecars
 from .msp_audit_archive import ordinary,parent_check
 from .msp_service_audit import AuditJournal,MAX_EVENTS,OPS,STATES
 from .msp_encrypted_workspace import driver
@@ -142,6 +142,10 @@ def activate_successor(source,successor,source_key,new_key,entries,archives,cata
             old.execute('INSERT INTO activation_claim VALUES(1,?,?)',(identity,claim))
         elif len(rows)!=1 or rows[0][:-1]!=(1,identity) or type(rows[0][-1]) is not bytes or not hmac.compare_digest(rows[0][-1],claim):
             raise ValueError('physical activation claim refused')
+    # Only an authenticated, committed claim allows a native DELETE-mode
+    # rollback journal. Reject WAL/SHM, links and oversized sidecars before
+    # opening SQLCipher. Never manually remove or rewrite a rollback journal.
+    _no_sidecars(dst,rollback_recovery=True)
     active=ActiveJournal(dst,new_key,fields,genesis,digest,identity)
     # After claim commit, a sealed candidate may be activated exactly once.
     # Reopening an already active candidate verifies the authenticated chain.
@@ -149,7 +153,7 @@ def activate_successor(source,successor,source_key,new_key,entries,archives,cata
         db.execute('BEGIN IMMEDIATE')
         version=db.execute('PRAGMA user_version').fetchone()
         if version==(SEALED,):
-            if _identity(dst)!=identity or not hmac.compare_digest(fingerprint(dst),digest):
+            if _identity(dst)!=identity or not hmac.compare_digest(_fingerprint(dst,rollback_recovery=True),digest):
                 raise ValueError('selected sealed bytes required')
             mac,_=seal(new_key,fields)
             if db.execute('SELECT singleton,'+','.join(FIELDS)+',mac FROM predecessor LIMIT 2').fetchall()!=[(1,*fields,mac)] or db.execute('SELECT singleton,seq,mac FROM head LIMIT 2').fetchall()!=[(1,0,seed)] or db.execute('SELECT COUNT(*) FROM audit').fetchone()!=(0,):
@@ -160,5 +164,6 @@ def activate_successor(source,successor,source_key,new_key,entries,archives,cata
         elif version!=(ACTIVE,):
             raise ValueError('successor activation schema refused')
         active._scan(db)
+    _no_sidecars(dst)
     active.verify()
     return active
