@@ -1,0 +1,35 @@
+name: MSP local suite upstream crypto SBOM review
+on:
+  push:
+    branches: [qualification/alpha520-first-tenant-r1]
+    paths: ['.github/workflows/msp-local-suite-upstream-sbom-r1.yml']
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.14.10'
+      - name: Fetch exact source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Download exact Windows wheel without installing
+        working-directory: source
+        run: |
+          set -euo pipefail
+          printf '%s\n' 'cryptography==51.0.1 --hash=sha256:4cff43c6fde29acf0466adca952a9be5832e08fc4486d2e2bc500578b15c4854' > crypto-lock.txt
+          python -I -m pip --isolated --disable-pip-version-check download --index-url https://pypi.org/simple --platform win_amd64 --python-version 3.14 --implementation cp --abi cp314 --abi abi3 --only-binary=:all: --no-deps --require-hashes -r crypto-lock.txt -d wheelhouse
+          python -B packaging/windows/review_crypto_upstream_sbom.py wheelhouse sbom-evidence
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: QryptPath-upstream-crypto-sbom-evidence
+          path: source/sbom-evidence/
+          if-no-files-found: error
+          retention-days: 14
