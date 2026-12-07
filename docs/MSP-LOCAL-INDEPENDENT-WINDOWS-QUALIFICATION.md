@@ -13,6 +13,17 @@ wheel acquisition. Confirm the Python version and architecture before starting.
 Do not use production/customer data. If a prerequisite is missing, stop;
 do not silently use a different interpreter or disable security controls.
 
+## Automated independent qualification (preferred)
+
+Download the reviewed [standalone helper](../packaging/windows/qualify_security_r1_workstation.py) from commit 6d32a38422056cbd5ef325900c20e70d4ff18088. Inspect it before running. It requires Git and CPython 3.14.10 x64 already installed and an interactive non-elevated Windows session. Choose an existing private local parent directory with reviewed ACLs; the output folder itself must not exist.
+
+```powershell
+py -3.14 .\qualify_security_r1_workstation.py
+py -3.14 .\qualify_security_r1_workstation.py --run --output "$env:LOCALAPPDATA\QryptPath-Security-R1-qualification"
+```
+
+The first command is a read-only prerequisite check. The second fetches the exact source, installs only hash-locked wheels into a fresh virtual environment, builds the original local test application, checks the native window and synthetic diagnostic, and saves `qualification.json` plus the file inventory in `build-evidence/build-evidence.json` under the chosen directory. No administrator elevation, global package installation, service installation, deletion of existing folders or publication. Stop on any failure; preserve partial evidence and choose a new directory for any explicitly authorized retry. The helper is published but has not yet executed on an independent Windows computer. It does not qualify the trimmed public ZIP or replace the manual GUI checks below.
+
 ## Build from the verified security refresh source
 
 Cryptography 51.0.1 / OpenSSL 4.1.1 was qualified in run 47909232113. The separate cross-version recovery test 47909527743 passed using Cryptography 46.0.4 and 51.0.1 on hosted Windows. These do not establish compatibility on this independent workstation.
