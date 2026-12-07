@@ -64,6 +64,14 @@ The Windows pilot is a portable, unsigned, single-operator evaluation release. V
 
 **Research and evaluation only:** use fictional data. QryptPath does not automatically migrate live systems, certify compliance or guarantee security. No independent audit, production approval, physical TPM qualification, physical power-loss guarantee or complete rollback protection is established. The default branch preserves the historical portable core; advanced releases and pinned candidate source are separate.
 
+## Evaluate with your team
+
+Start with the published Windows pilot and fictional inventory. Identify the assessment decision you want to improve, review the resulting report, and tell us which workflow is missing. We welcome feedback from MSPs, infrastructure and security teams.
+
+[Share evaluation feedback (EN/FR)](https://github.com/mmxb88/QryptPath/issues/new?template=msp-evaluation.yml) · [Evaluation guide](docs/WINDOWS-PILOT-EVALUATION.md).
+
+Feedback is public. Do not submit client data, credentials, real infrastructure details or personal contact information. For vulnerability reports, follow [SECURITY.md](SECURITY.md). Professional services are being explored; no paid plan or service-level agreement is currently offered. The MIT source license remains unchanged.
+
 ## Technical reference
 
 [Capability map and qualification evidence](docs/CAPABILITIES.md) · [Research methodology](docs/RESEARCH.md) · [Security policy](SECURITY.md) · [All releases](https://github.com/mmxb88/QryptPath/releases).
