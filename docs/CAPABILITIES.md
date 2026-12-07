@@ -17,8 +17,6 @@ This document separates published software from experimental source and qualifie
 
 [Research protocol](RESEARCH.md). The confidentiality margin is C + M − Q, where C is the supplied confidentiality lifetime, M is the migration completion estimate and Q is a hypothetical quantum-capability horizon. A positive margin flags timing exposure, not a probability of compromise. Signature lifetimes require a separate model. Evidence and approved alternatives are supplied inputs, not authenticated by the planning solver.
 
-## Qualification records
-
 ## Engineering evidence
 
 ### Windows service — native execution, not a browser simulation
@@ -42,6 +40,8 @@ Alpha 18 records 1,684 successful executions of 1,698 scheduled (14 expected ski
 [Global qualification](https://github.com/mmxb88/QryptPath/actions/runs/47595726144) · [Exact report](https://github.com/mmxb88/QryptPath/blob/v0.1.0-alpha.18/docs/ALPHA18-GLOBAL-QUALIFICATION.md) · [Freshness scope](https://github.com/mmxb88/QryptPath/blob/v0.1.0-alpha.18/docs/ALPHA18-FRESHNESS-SCOPE.md).
 
 ### Published desktop binary
+
+The published desktop pilot supports local inventory assessment, revision comparison, reporting and encrypted workspace evaluation. The release records native SQLCipher, DPAPI, backup/restore, locking and read-only certificate collection; the source guide also describes separate source-only features. The dependency-only completion estimate is not a resource-constrained schedule, and assessment order is not automatic remediation. [Release scope](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-msp-pilot.1-win-lts) · [Source workflow guide](https://github.com/mmxb88/QryptPath/blob/v0.1.0-msp-pilot.1-win-lts/docs/MSP-PILOT-QUICKSTART.md).
 
 [Native admission: 61 tests](https://github.com/mmxb88/QryptPath/actions/runs/47605084849) · [Frozen executable: 61 tests](https://github.com/mmxb88/QryptPath/actions/runs/47605889930) · [Archive preflight](https://github.com/mmxb88/QryptPath/actions/runs/47605972980) · [Wheel provenance](https://github.com/mmxb88/QryptPath/actions/runs/47606149752). These are separate campaigns, not additional unique test counts.
 

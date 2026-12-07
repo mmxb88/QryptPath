@@ -4,7 +4,7 @@
 
 <p align="center"><a href="https://mmxb88.github.io/QryptPath/">Website</a> · <a href="https://mmxb88.github.io/QryptPath/fr.html">Français</a> · <a href="#get-qryptpath">Get QryptPath</a> · <a href="docs/CAPABILITIES.md">Technical reference</a> · <a href="LICENSE">MIT</a></p>
 
-**QryptPath is an open-source cryptographic migration and assurance project designed for managed service providers, infrastructure architects and cybersecurity teams.** It connects cryptographic evidence, migration decisions and protected assessment history in a local-first research platform.
+**QryptPath is an open-source decision-support platform for cryptographic and post-quantum migration, designed for managed service providers, infrastructure architects and security teams.** It connects inventory evidence, dependency-aware assessment and protected local assessment history. Advanced planning, interoperability and assurance mechanisms extend this foundation in separate research profiles.
 
 The post-quantum transition requires more than identifying classical algorithms. Teams must understand which services depend on them, when sensitive data may be exposed, which replacements are compatible, what resources are available and how to preserve a trustworthy record of decisions.
 
@@ -22,6 +22,16 @@ QryptPath addresses those questions through four complementary capabilities.
 | **Assessment assurance** | Protect local portfolios and assessment history through encrypted storage, key separation, authenticated audit receipts, checkpoint comparison and controlled recovery research. |
 
 The desktop preview delivers local inventory, basic dependency-aware assessment, reporting and encrypted workspace controls. Advanced scheduling, interoperability, service and audit mechanisms exist in separate experimental source profiles; they are not all integrated into the downloadable desktop binary.
+
+## What can you do with the published pilot today?
+
+- Import a fictional CSV or JSON inventory describing cryptographic roles, algorithms, dependencies, criticality and confidentiality lifetimes.
+- Review classifications, dependency-based completion estimates and timing exposure under an explicitly chosen hypothetical quantum horizon. The critical path is a lower bound, not a staffed schedule; the review order is not an executable migration plan.
+- Generate local assessment reports, compare saved inventory revisions and evaluate encrypted workspace, backup and restore controls. Read-only Windows certificate collection is included in the qualified frozen executable.
+
+No automatic replacement of algorithms, network-wide discovery or multi-user service is provided by this desktop preview. Inputs and exported reports may remain plaintext; use fictional data only.
+
+[Published pilot scope and evidence](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-msp-pilot.1-win-lts) · [Source workflow guide (also describes source-only features)](https://github.com/mmxb88/QryptPath/blob/v0.1.0-msp-pilot.1-win-lts/docs/MSP-PILOT-QUICKSTART.md).
 
 ## What makes the approach distinctive?
 
@@ -60,7 +70,7 @@ The Windows pilot is a portable, unsigned, single-operator evaluation release. V
 
 ## Français
 
-QryptPath vise à transformer l’incertitude cryptographique en stratégie de migration. Il associe inventaire, analyse des dépendances, scénarios de transition post-quantique, recherche d’interopérabilité et conservation protégée des preuves. Le pilote Windows est disponible pour évaluation locale; les mécanismes avancés restent des profils de recherche distincts. [Découvrir QryptPath en français](https://mmxb88.github.io/QryptPath/fr.html).
+QryptPath est une plateforme open source d’aide à la décision pour la migration cryptographique et post-quantique. Il associe inventaire, analyse des dépendances, scénarios de transition post-quantique, recherche d’interopérabilité et conservation protégée des preuves. Le pilote Windows est disponible pour évaluation locale; les mécanismes avancés restent des profils de recherche distincts. [Découvrir QryptPath en français](https://mmxb88.github.io/QryptPath/fr.html).
 
 ## Authorship
 
