@@ -120,11 +120,42 @@ class Tests(base.Tests):
         with self.assertRaises(PermissionError):self.activate(authorized=False)
         self.assertTrue(self.verify()['prepared'])
 
+    def test_unclaimed_rollback_refused(self):
+        self.ready()
+        journal=Path(str(self.dst)+'-journal')
+        journal.write_bytes(b'not a trusted rollback journal')
+        with self.assertRaisesRegex(ValueError,'archive sidecar refused'):self.activate()
+        self.assertEqual(journal.read_bytes(),b'not a trusted rollback journal')
+        with self.j.connection() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM sqlite_master WHERE name='activation_claim'").fetchone(),(0,))
+
+    def test_claimed_wal_refused(self):
+        self.ready();self.activate()
+        wal=Path(str(self.dst)+'-wal')
+        wal.write_bytes(b'unexpected wal')
+        with self.assertRaisesRegex(ValueError,'archive sidecar refused'):self.activate()
+        self.assertEqual(wal.read_bytes(),b'unexpected wal')
+
+    def test_claimed_linked_rollback_refused(self):
+        self.ready();self.activate()
+        target=self.root/'unrelated.bin'
+        target.write_bytes(b'preserve')
+        journal=Path(str(self.dst)+'-journal')
+        os.link(target,journal)
+        with self.assertRaisesRegex(ValueError,'single-link'):self.activate()
+        self.assertEqual(target.read_bytes(),b'preserve')
+        self.assertEqual(journal.read_bytes(),b'preserve')
+
     def crash(self,mode):
         self.inputs();self.retire()
         p=subprocess.run([sys.executable,__file__,'child',str(self.root),mode],timeout=40)
         self.assertEqual(p.returncode,71)
+        journal=Path(str(self.dst)+'-journal')
+        if mode=='transaction':
+            self.assertTrue(journal.is_file(),'real rollback journal required')
+            print('AUDIT_ACTIVATION_ROLLBACK_PRESENT true',flush=True)
         active=self.activate()
+        self.assertFalse(journal.exists())
         self.assertEqual(active.verify()['events'],0)
         active.append('f'*32,'clients','intent')
         active.append('f'*32,'clients','success')
