@@ -1,0 +1,183 @@
+name: MSP alpha5.17 system runtime native SCM lifecycle
+on:
+  push:
+    branches: [msp-pilot-v0.1-candidate]
+    paths: ['.github/workflows/msp-v8-alpha5-system-lifecycle.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 24
+    env:
+      STAGER: 392dfb290add21d9ccdb8b7616684e5fca592167
+      BUILDER: 55769331458c1770386841288623095eb42094e7
+      ASSEMBLER: 8c35918e9545ae31638f577d87fd63e6215c3c4e
+      BASE: ceb4df085d28572859039fb3003364a175bd8a97
+      LAB: 99c674a4cfd40ed18911e1d990443cf050685c41
+      DOC: a4df7834d8823b792e74c080fb84de5251a0948d
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.14.10'
+          architecture: x64
+      - name: Assemble exact trusted source preview
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init source
+          for target in "$STAGER" "$BUILDER" "$ASSEMBLER" "$BASE" "$LAB" "$DOC"; do
+            git -C source fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$target"
+            test "$(git -C source rev-parse FETCH_HEAD)" = "$target"
+          done
+          git -C source show "$ASSEMBLER:packaging/windows/alpha5-source-preview/assemble.py" > assemble.py
+          git -C source show "$BUILDER:packaging/windows/alpha5-source-preview/local_build.py" > local_build.py
+          git -C source fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
+          test "$(git -C source rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+          for name in stage_local_build ntfs_streams paired_build paired_client_launcher system_runtime_pair test_system_runtime_pair system_runtime_stage test_system_runtime_stage frozen_lab_admission system_runtime_lab; do
+            git -C source show "$GITHUB_SHA:packaging/windows/alpha5-source-preview/$name.py" > "$name.py"
+          done
+          git -C source show "$GITHUB_SHA:tests/windows_alpha513_frozen_gui_lab.py" > frozen_gui_lab.py
+          git init client-source
+          git -C client-source fetch --depth=1 https://github.com/mmxb88/QryptPath.git 450055e5adfb555719323d968edd7e868e276418
+          git -C client-source checkout --detach FETCH_HEAD
+          test "$(git -C client-source rev-parse HEAD)" = 450055e5adfb555719323d968edd7e868e276418
+          python assemble.py build --repo source --output preview.zip
+          python assemble.py verify preview.zip --sha256 4ba33d5c021ae027fbc6b717a9c9af9fab7a381c4c9ee4af47e09006a036e1a1
+      - name: Acquire and authenticate exact wheels, test refusal, then build locally
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python local_build.py acquire wheels
+          if ($LASTEXITCODE -ne 0) { throw 'Acquisition refused' }
+          $digest=(Get-FileHash -LiteralPath wheels/wheel-lock.json -Algorithm SHA256).Hash.ToLowerInvariant()
+          python local_build.py verify-wheels wheels --lock-sha256 ('0'*64)
+          if ($LASTEXITCODE -eq 0) { throw 'Wrong digest accepted' }
+          $wheel=Get-ChildItem -LiteralPath wheels -Filter '*.whl' | Select-Object -First 1
+          $original=[IO.File]::ReadAllBytes($wheel.FullName)
+          $changed=[byte[]]$original.Clone()
+          $changed[0]=$changed[0] -bxor 1
+          try {
+              [IO.File]::WriteAllBytes($wheel.FullName,$changed)
+              python local_build.py verify-wheels wheels --lock-sha256 $digest
+              if ($LASTEXITCODE -eq 0) { throw 'Tampered wheel accepted' }
+          } finally { [IO.File]::WriteAllBytes($wheel.FullName,$original) }
+          if ($digest -cne 'ca946bdcae05bca0b3fbc6959a93f0f86c63e9b2421819a50885e1c7353b7a6f') { throw 'Previously qualified wheel lock mismatch' }
+          python local_build.py build preview.zip wheels --lock-sha256 $digest --output local
+          if ($LASTEXITCODE -ne 0) { throw 'Local wheel-locked build refused' }
+          New-Item -ItemType Directory -Path proof | Out-Null
+          Copy-Item -LiteralPath wheels/wheel-lock.json,local/build-receipt.json,local/requirements-locked.txt -Destination proof
+          Write-Output 'ALPHA54_NATIVE_BUILD_ACCEPTED wheel_count=8 wrong_lock_refused=true tampered_wheel_refused=true binaries_uploaded=false'
+      - name: Native paired build and manifest admission
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if ((Get-Volume -DriveLetter $env:SystemDrive.TrimEnd(':')).FileSystem -ne 'NTFS') { throw 'NTFS required' }
+          $receipt=(Get-FileHash -LiteralPath local/build-receipt.json -Algorithm SHA256).Hash.ToLowerInvariant()
+          python -B paired_build.py build local/source/dist/QryptPath-MSP-Server local/build-receipt.json client-source local/build-env/Scripts/python.exe paired paired_client_launcher.py --server-sha256 $receipt
+          if ($LASTEXITCODE -ne 0) { throw 'Paired build failed' }
+          $digest=(Get-FileHash -LiteralPath paired/pair-manifest.json -Algorithm SHA256).Hash.ToLowerInvariant()
+          python -B paired_build.py verify paired/pair paired/pair-manifest.json local/build-receipt.json --pair-sha256 $digest --server-sha256 $receipt
+          if ($LASTEXITCODE -ne 0) { throw 'Pair verification failed' }
+          Copy-Item -LiteralPath paired/pair-manifest.json -Destination proof
+          Get-FileHash -LiteralPath proof/pair-manifest.json -Algorithm SHA256
+      - name: Derive exact system-runtime profile and execute minimal help
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python -B test_system_runtime_pair.py
+          if ($LASTEXITCODE -ne 0) { throw 'System runtime policy tests failed' }
+          $receipt=(Get-FileHash -LiteralPath local/build-receipt.json -Algorithm SHA256).Hash.ToLowerInvariant()
+          $digest=(Get-FileHash -LiteralPath paired/pair-manifest.json -Algorithm SHA256).Hash.ToLowerInvariant()
+          python -B system_runtime_pair.py paired/pair paired/pair-manifest.json local/build-receipt.json system-pair --pair-sha256 $digest --server-sha256 $receipt --hosted-smoke
+          if ($LASTEXITCODE -ne 0) { throw 'System runtime derivative refused' }
+      - name: Freeze separate laboratory client with exact source and wheel lock
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $py=(Resolve-Path local/build-env/Scripts/python.exe).Path
+          $src=(Resolve-Path client-source).Path
+          $launcher=(Resolve-Path frozen_gui_lab.py).Path
+          $fixture=(Resolve-Path local/source/examples/synthetic.json).Path
+          & $py -I -m PyInstaller --noconfirm --clean --onedir --console --noupx --name QryptPath-MSP-FrozenLab --paths $src --exclude-module sqlcipher3 --add-data "${fixture}:." --distpath frozen-dist --workpath frozen-work --specpath frozen-work $launcher
+          if ($LASTEXITCODE -ne 0) { throw 'Frozen lab client build failed' }
+          python -B frozen_lab_admission.py seal frozen-dist/QryptPath-MSP-FrozenLab proof/frozen-lab-manifest.json
+          if ($LASTEXITCODE -ne 0) { throw 'Frozen lab inventory failed' }
+      - name: Exercise actual frozen widgets through native transactional SCM
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if ((Get-Volume -DriveLetter $env:SystemDrive.TrimEnd(':')).FileSystem -ne 'NTFS') { throw 'NTFS required' }
+          python -B test_system_runtime_stage.py
+          if ($LASTEXITCODE -ne 0) { throw 'Derivative staging tests failed' }
+          $receipt=(Get-FileHash -LiteralPath local/build-receipt.json -Algorithm SHA256).Hash.ToLowerInvariant()
+          $pairDigest=(Get-FileHash -LiteralPath paired/pair-manifest.json -Algorithm SHA256).Hash.ToLowerInvariant()
+          $derivationDigest=(Get-FileHash -LiteralPath system-pair/derivation.json -Algorithm SHA256).Hash.ToLowerInvariant()
+          $labDigest=(Get-FileHash -LiteralPath proof/frozen-lab-manifest.json -Algorithm SHA256).Hash.ToLowerInvariant()
+          python -B system_runtime_lab.py frozen-dist/QryptPath-MSP-FrozenLab proof/frozen-lab-manifest.json system-lab proof/lab-derivation.json --digest $labDigest
+          if ($LASTEXITCODE -ne 0) { throw 'Frozen laboratory derivative refused' }
+          python -B frozen_lab_admission.py seal system-lab proof/system-lab-manifest.json
+          if ($LASTEXITCODE -ne 0) { throw 'Derived laboratory inventory refused' }
+          Copy-Item -LiteralPath system-pair/derivation.json -Destination proof
+          $wheels=(Resolve-Path wheels).Path
+          python -I -m pip --isolated --disable-pip-version-check install --no-index --find-links $wheels --only-binary=:all: --require-hashes --no-deps -r local/source/requirements-sqlcipher-lts-win-cp314-x64.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Inspector dependency refused' }
+          $env:QP_ORIGINAL=(Resolve-Path paired/pair).Path
+          $env:QP_PAIR_MANIFEST=(Resolve-Path paired/pair-manifest.json).Path
+          $env:QP_PAIR_DIGEST=$pairDigest
+          $env:QP_STAGE_RECEIPT=(Resolve-Path local/build-receipt.json).Path
+          $env:QP_STAGE_DIGEST=$receipt
+          $env:QP_DERIVATIVE=(Resolve-Path system-pair/pair).Path
+          $env:QP_DERIVATION=(Resolve-Path system-pair/derivation.json).Path
+          $env:QP_DERIVATION_DIGEST=$derivationDigest
+          $env:QP_STAGE_TOOL=(Resolve-Path system_runtime_stage.py).Path
+          $env:QP_LAB_ROOT=(Resolve-Path system-lab).Path
+          $env:QP_LAB_MANIFEST=(Resolve-Path proof/system-lab-manifest.json).Path
+          $env:QP_LAB_DIGEST=(Get-FileHash -LiteralPath $env:QP_LAB_MANIFEST -Algorithm SHA256).Hash.ToLowerInvariant()
+          $env:QP_LAB_TOOL=(Resolve-Path frozen_lab_admission.py).Path
+          $harness='local/source/tests/windows_alpha5_install_lab.ps1'
+          $raw=[IO.File]::ReadAllText((Resolve-Path $harness).Path)
+          $old='    Copy-Item -LiteralPath dist/QryptPath-MSP-Server -Destination "$base/server" -Recurse'
+          if (!$raw.Contains($old)) { throw 'Qualified staging anchor missing' }
+          $new=@'
+              python $env:QP_STAGE_TOOL stage $env:QP_ORIGINAL $env:QP_PAIR_MANIFEST $env:QP_STAGE_RECEIPT $env:QP_DERIVATIVE $env:QP_DERIVATION --pair-sha256 $env:QP_PAIR_DIGEST --server-sha256 $env:QP_STAGE_DIGEST --derivation-sha256 $env:QP_DERIVATION_DIGEST --role QryptPath-MSP-Server --destination "$base/server" --synthetic-only
+              if ($LASTEXITCODE -ne 0) { throw 'SCM server staging refused' }
+              python $env:QP_LAB_TOOL stage $env:QP_LAB_ROOT $env:QP_LAB_MANIFEST --digest $env:QP_LAB_DIGEST --destination "$base/frozen-lab"
+              if ($LASTEXITCODE -ne 0) { throw 'Frozen lab client staging refused' }
+          '@
+          $raw=$raw.Replace($old,$new)
+          $oldArgs="@('-I','-B','-u','windows_alpha5_service_client_lab.py',"
+          if (!$raw.Contains($oldArgs)) { throw 'Client argument anchor missing' }
+          $raw=$raw.Replace($oldArgs,'@(')
+          $oldExe='$exe="$base/python/python.exe"'
+          if (!$raw.Contains($oldExe)) { throw 'Client executable anchor missing' }
+          $raw=$raw.Replace($oldExe,'$exe="$base/frozen-lab/QryptPath-MSP-FrozenLab.exe"')
+          $oldCwd='-WorkingDirectory $base -Credential'
+          if (!$raw.Contains($oldCwd)) { throw 'Client working directory anchor missing' }
+          $raw=$raw.Replace($oldCwd,'-WorkingDirectory "$base/frozen-lab" -Credential')
+          $oldCheck='    Write-Output $out'
+          if (!$raw.Contains($oldCheck)) { throw 'Client output anchor missing' }
+          $newCheck=@'
+              Write-Output $out
+              if ($out -notmatch 'frozen_client=true') { throw 'Frozen client proof missing' }
+              python $env:QP_LAB_TOOL verify "$base/frozen-lab" $env:QP_LAB_MANIFEST --digest $env:QP_LAB_DIGEST
+              if ($LASTEXITCODE -ne 0) { throw 'Frozen installed payload changed' }
+          '@
+          $raw=$raw.Replace($oldCheck,$newCheck)
+          [IO.File]::WriteAllText((Resolve-Path $harness).Path,$raw)
+          Push-Location local/source
+          try { ./tests/windows_alpha5_install_lab.ps1 } finally { Pop-Location }
+          python $env:QP_STAGE_TOOL verify $env:QP_ORIGINAL $env:QP_PAIR_MANIFEST $env:QP_STAGE_RECEIPT $env:QP_DERIVATIVE $env:QP_DERIVATION --pair-sha256 $env:QP_PAIR_DIGEST --server-sha256 $env:QP_STAGE_DIGEST --derivation-sha256 $env:QP_DERIVATION_DIGEST
+          if ($LASTEXITCODE -ne 0) { throw 'Server payload changed' }
+          python $env:QP_LAB_TOOL verify $env:QP_LAB_ROOT $env:QP_LAB_MANIFEST --digest $env:QP_LAB_DIGEST
+          if ($LASTEXITCODE -ne 0) { throw 'Frozen lab source changed' }
+          Write-Output 'ALPHA517_SYSTEM_RUNTIME_SCM_ACCEPTED cycles=2 test_only_client=true binaries_uploaded=false'
+      - name: Retain manifests only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: QryptPath-Alpha5.17-system-lifecycle-evidence
+          path: proof/
+          if-no-files-found: error
+          retention-days: 14
