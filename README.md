@@ -31,7 +31,7 @@ The desktop preview delivers local inventory, basic dependency-aware assessment,
 
 No automatic replacement of algorithms, network-wide discovery or multi-user service is provided by this desktop preview. Inputs and exported reports may remain plaintext; use fictional data only.
 
-[Published pilot scope and evidence](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-msp-pilot.1-win-lts) · [Source workflow guide (also describes source-only features)](https://github.com/mmxb88/QryptPath/blob/v0.1.0-msp-pilot.1-win-lts/docs/MSP-PILOT-QUICKSTART.md).
+[Windows evaluation guide (EN/FR)](docs/WINDOWS-PILOT-EVALUATION.md) · [Published pilot scope and evidence](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-msp-pilot.1-win-lts) · [Source workflow guide (also describes source-only features)](https://github.com/mmxb88/QryptPath/blob/v0.1.0-msp-pilot.1-win-lts/docs/MSP-PILOT-QUICKSTART.md).
 
 ## What makes the approach distinctive?
 
