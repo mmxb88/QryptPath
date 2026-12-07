@@ -105,7 +105,17 @@ def main():
     import argparse
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--synthetic-only",action="store_true",required=True)
-    p.parse_args()
+    p.add_argument("--diagnostics",action="store_true",help="run isolated synthetic runtime diagnostic")
+    args=p.parse_args()
+    if args.diagnostics:
+        import json
+        from .msp_local_runtime_diagnostic import run
+        try:result=run()
+        except Exception:
+            print("Runtime diagnostic refused")
+            raise SystemExit(2)
+        print(json.dumps(result,sort_keys=True))
+        return
     root=tk.Tk()
     LocalSuite(root)
     root.mainloop()
