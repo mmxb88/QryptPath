@@ -123,14 +123,14 @@ class Client:
         if token is not None:self.call('logout',token=token)
 
 class Desktop:
-    def __init__(self,root,client):
+    def __init__(self,root,client,*,local_profile=False):
         self.root=root;self.client=client;self.pending=False;self.closed=False;self.closing=False
         self.results=queue.Queue()
         root.title('QryptPath MSP — client expérimental')
         root.geometry('1020x720')
         frame=ttk.Frame(root,padding=16);frame.pack(fill='both',expand=True)
         ttk.Label(frame,text='QryptPath | Centre de migration postquantique',font=('TkDefaultFont',14,'bold')).pack(anchor='w')
-        ttk.Label(frame,text='Laboratoire uniquement — données fictives. Aucun accès direct aux clés ou bases.').pack(anchor='w',pady=(4,12))
+        ttk.Label(frame,text=('Laboratoire local — opérateur de confiance, bases et clés dans ce processus, sans service.' if local_profile else 'Laboratoire uniquement — données fictives. Aucun accès direct aux clés ou bases.')).pack(anchor='w',pady=(4,12))
         form=ttk.Frame(frame);form.pack(fill='x')
         ttk.Label(form,text='Utilisateur').grid(row=0,column=0,sticky='w')
         self.user=ttk.Entry(form);self.user.grid(row=0,column=1,sticky='ew',padx=8)
