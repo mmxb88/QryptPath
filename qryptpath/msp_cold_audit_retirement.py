@@ -33,6 +33,19 @@ def recover_second_retirement(legacy,source,successor,new_key,entries,archives,c
         raise ValueError('independent recovery identity mismatch')
     if type(expected_successor_sha256) is not str or not hmac.compare_digest(fingerprint(dst),expected_successor_sha256):
         raise ValueError('independent sealed candidate digest mismatch')
+    j=_second_authority(oldpath,src,entries,archives,stream,generation_ids,expected_legacy_identity,expected_active_identity)
+    proof=retire_active_generation(j,dst,new_key,entries,archives,catalog_key,stream,
+        expected_segments=expected_segments,expected_tip=expected_tip,
+        generation_ids=generation_ids,successor_id=successor_id,authorized=True)
+    if proof['successor_sha256']!=expected_successor_sha256:
+        raise ValueError('recovered candidate differs from retained digest')
+    return dict(proof,cold_recovery=True,live_writer_returned=False)
+
+def _second_authority(oldpath,src,entries,archives,stream,generation_ids,expected_legacy_identity,expected_active_identity):
+    if len(entries)!=2 or len(archives)!=2 or len(generation_ids)!=1:
+        raise ValueError('second generation authority only')
+    if _identity(oldpath)!=expected_legacy_identity or _identity(src)!=expected_active_identity:
+        raise ValueError('independent recovery identity mismatch')
     _no_sidecars(oldpath)
     oldkey=archives[0][1];sourcekey=archives[1][1]
     sourcefields=_fields(entries[:1],stream,generation_ids[0])
@@ -68,10 +81,5 @@ def recover_second_retirement(legacy,source,successor,new_key,entries,archives,c
                 raise ValueError('legacy physical claim refused')
     # Only now is the source's physical claim authenticated. The native
     # retirement helper can recover an ordinary bounded DELETE journal.
-    j=ActiveJournal(src,sourcekey,sourcefields,genesis,digest,expected_active_identity,authority=authority)
-    proof=retire_active_generation(j,dst,new_key,entries,archives,catalog_key,stream,
-        expected_segments=expected_segments,expected_tip=expected_tip,
-        generation_ids=generation_ids,successor_id=successor_id,authorized=True)
-    if proof['successor_sha256']!=expected_successor_sha256:
-        raise ValueError('recovered candidate differs from retained digest')
-    return dict(proof,cold_recovery=True,live_writer_returned=False)
+    return ActiveJournal(src,sourcekey,sourcefields,genesis,digest,expected_active_identity,authority=authority)
+
