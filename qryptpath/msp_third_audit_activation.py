@@ -17,8 +17,9 @@ from .msp_audit_archive import ordinary,parent_check
 
 def activate_third_generation(legacy,source,successor,new_key,entries,archives,catalog_key,stream,*,
         expected_segments,expected_tip,generation_ids,successor_id,expected_legacy_identity,
-        expected_active_identity,expected_successor_identity,expected_successor_sha256,authorized=False):
+        expected_active_identity,expected_successor_identity,expected_successor_sha256,authorized=False,reopen_only=False):
     if authorized is not True:raise PermissionError('explicit third generation activation required')
+    if type(reopen_only) is not bool:raise ValueError('explicit reopen policy required')
     if expected_segments!=2:raise ValueError('third generation activation only')
     fields=mixed_context(entries,archives,catalog_key,stream,expected_segments=expected_segments,
         expected_tip=expected_tip,generation_ids=generation_ids,successor_id=successor_id)
@@ -40,13 +41,15 @@ def activate_third_generation(legacy,source,successor,new_key,entries,archives,c
     inspector=RetiredInspector(source_journal,fields,count,head,genesis,digest)
     claim=_tag(source_journal._key,b' active authority',fields,genesis,digest,identity)
     with source_journal.connection() as old:
-        old.execute('BEGIN IMMEDIATE')
+        old.execute('BEGIN' if reopen_only else 'BEGIN IMMEDIATE')
         # Full source history, original activation authority, retirement
         # winner and all fences are verified before any claim can be created.
         inspector.verify(old)
-        old.execute('CREATE TABLE IF NOT EXISTS activation_claim(singleton INTEGER PRIMARY KEY CHECK(singleton=1),identity TEXT NOT NULL,mac BLOB NOT NULL)')
+        if not reopen_only:
+            old.execute('CREATE TABLE IF NOT EXISTS activation_claim(singleton INTEGER PRIMARY KEY CHECK(singleton=1),identity TEXT NOT NULL,mac BLOB NOT NULL)')
         rows=old.execute('SELECT singleton,identity,mac FROM activation_claim LIMIT 2').fetchall()
         if not rows:
+            if reopen_only:raise ValueError('existing activation claim required')
             if not hmac.compare_digest(fingerprint(dst),digest):
                 raise ValueError('selected sealed bytes required')
             Prepared(dst,new_key).verify(fields)
@@ -70,9 +73,10 @@ def activate_third_generation(legacy,source,successor,new_key,entries,archives,c
                 raise ValueError('third generation physical claim refused')
     active=ActiveJournal(dst,new_key,fields,genesis,digest,identity,authority=authority)
     with active.connection() as db:
-        db.execute('BEGIN IMMEDIATE')
+        db.execute('BEGIN' if reopen_only else 'BEGIN IMMEDIATE')
         version=db.execute('PRAGMA user_version').fetchone()
         if version==(SEALED,):
+            if reopen_only:raise ValueError('already active journal required')
             if _identity(dst)!=identity or not hmac.compare_digest(_fingerprint(dst,rollback_recovery=True),digest):
                 raise ValueError('selected sealed bytes required')
             if db.execute('SELECT singleton,'+','.join(FIELDS)+',mac FROM predecessor LIMIT 2').fetchall()!=[(1,*fields,mac)] or db.execute('SELECT singleton,seq,mac FROM head LIMIT 2').fetchall()!=[(1,0,seed)] or db.execute('SELECT COUNT(*) FROM audit').fetchone()!=(0,):
