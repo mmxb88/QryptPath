@@ -46,6 +46,12 @@ class Assistant(ttk.Frame):
         self.status=tk.StringVar(value='Select a local build and its trusted receipt.')
         ttk.Label(self,textvariable=self.status,wraplength=560).grid(row=13,column=0,columnspan=3,sticky='w',pady=(10,0))
         self.columnconfigure(0,weight=1)
+        for value in self.fields.values():
+            value.trace_add('write',self.inputs_changed)
+
+    def inputs_changed(self,*_):
+        if not self.busy:
+            self.status.set('Inputs changed. Verify the selected package again.')
 
     def browse(self,key):
         if key=='package':
@@ -60,6 +66,8 @@ class Assistant(ttk.Frame):
 
     def start(self,action):
         if self.busy:return
+        if action not in ('verify','stage'):
+            raise ValueError('unsupported package operation')
         data={k:v.get().strip() for k,v in self.fields.items()}
         if not data['package'] or not data['receipt'] or not HEX.fullmatch(data['digest']):
             messagebox.showerror('Missing inputs','Select a package, receipt and trusted lowercase SHA-256.',parent=self.root)
@@ -73,7 +81,11 @@ class Assistant(ttk.Frame):
         for c in self.controls:c.configure(state='disabled')
         self.status.set('Verifying package. No service changes are being made.')
         self.progress.start(12)
-        threading.Thread(target=self.worker,args=(action,data),daemon=True).start()
+        try:
+            threading.Thread(target=self.worker,args=(action,data),daemon=True).start()
+        except Exception:
+            self.finish(False,'Operation could not start. No worker was admitted.')
+            return
         self.after(80,self.poll)
 
     def worker(self,action,data):
@@ -81,19 +93,25 @@ class Assistant(ttk.Frame):
             if action=='verify':
                 n=len(verify(data['package'],data['receipt'],data['digest']))
                 result=f'Verified {n} files. Package was not modified.'
-            else:
+            elif action=='stage':
                 proof=stage(data['package'],data['receipt'],data['digest'],data['destination'],authorized=True)
                 result=f"Staged and reverified {proof['files']} files. No service installed."
+            else:
+                raise ValueError('unsupported package operation')
             self.results.put((True,result))
         except Exception as exc:
             # Do not expose filesystem paths or credentials through unexpected exceptions.
             reason=str(exc) if type(exc) is ValueError else type(exc).__name__
-            self.results.put((False,'Operation refused: '+reason+'. Any partial staging folder was retained.'))
+            suffix=' Any partial staging folder was retained.' if action=='stage' else ''
+            self.results.put((False,'Operation refused: '+reason+'.'+suffix))
 
     def poll(self):
         try:ok,message=self.results.get_nowait()
         except queue.Empty:
             self.after(80,self.poll);return
+        self.finish(ok,message)
+
+    def finish(self,ok,message):
         self.progress.stop()
         self.busy=False
         for c in self.controls:c.configure(state='normal')
