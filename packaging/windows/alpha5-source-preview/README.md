@@ -11,8 +11,13 @@ and receipt verification. This source preview is not a signed binary release.
 Use a disposable Windows VM and CPython 3.14.10 x64. The preview contains only
 QryptPath source, the exact SQLCipher requirement, and build/test instructions.
 No third-party wheels, DLLs, executable, databases, credentials, keys, or
-service state are included. Verify MANIFEST.json using the included verifier,
-with the ZIP SHA-256 retained independently from the download.
+service state are included. Verify the ZIP using the verifier from the trusted repository commit, before
+extraction. Compare its SHA-256 against the independently retained value:
+
+`python assemble.py verify QryptPath-Alpha5.3-source-preview.zip --sha256 <expected-64-hex-digest>`
+
+The archive contains MANIFEST.json with each source file's SHA-256 and source
+commit. The verifier itself is available next to this README in GitHub.
 
 From the extracted source directory, in a normal non-administrator PowerShell:
 ```powershell
@@ -42,7 +47,13 @@ Do not remove their guards, elevate the build, or run the service on real data.
 - Alpha 5.2 evidence: https://github.com/mmxb88/QryptPath/actions/runs/47753586685
 - CPython, PyInstaller bootloader, Python wrapper, statically linked SQLCipher
   and OpenSSL, and all other bundled components require exact-version notice
-  inventory before binary redistribution.
+  inventory before binary redistribution. Preliminary upstream references:
+  - Python: https://docs.python.org/3/license.html
+  - Wrapper: https://github.com/rotki/pysqlcipher3 (exact wheel 2026.12.1; source attestation in pinned requirement)
+  - SQLCipher Community: https://github.com/sqlcipher/sqlcipher/blob/master/LICENSE.md
+  - OpenSSL 3.x: https://www.openssl-library.org/source/license/
+  - PyInstaller: https://github.com/pyinstaller/pyinstaller/blob/develop/COPYING.txt
+  These links are not an exact binary notice inventory or legal clearance.
 - Operational keys are ACL-protected raw files in this pilot; DPAPI protects
   the installation recovery key only.
 - Account/ACL provisioning, general-purpose installation, signing and
