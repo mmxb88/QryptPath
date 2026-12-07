@@ -30,7 +30,7 @@ def assemble(package,runtime,lock,security,rust,supplement_folder,destination,re
         with path.open("xb") as f:f.write(raw)
     with (destination/"THIRD-PARTY-NOTICES"/"ATTRIBUTION.txt").open("xb") as f:f.write(index)
     with (destination/"LICENSE").open("xb") as f:f.write(notices["repository/repo-LICENSE"])
-    text=("QryptPath MSP Local Security R1 — synthetic evaluation candidate\n"
+    text=("QryptPath MSP Local Security R2 — synthetic evaluation candidate\n"
           "Not approved for redistribution or production. Unsigned.\n"
           "Windows x64, compatible Microsoft Visual C++ v14 x64 system runtime required.\n"
           "Keep _internal beside the executable. Use only fictional data, a trusted operator, private ACLs and exclusive access.\n"
@@ -51,9 +51,10 @@ def assemble(package,runtime,lock,security,rust,supplement_folder,destination,re
     require(rows["THIRD-PARTY-NOTICES/ATTRIBUTION.txt"]==dict(size=len(index),sha256=sha(index)),"attribution mismatch")
     result=dict(schema="qryptpath-notice-assembly-evidence-2",source=SOURCE,
        diagnostic=new["diagnostic"],retained=rows,notices=115,original_files=48,
+       attribution_sha256=sha(index),index_references=refs,
        generated_differences=sorted(changed),license_review_complete=False,redistribution_authorized=False)
     with report.open("x",encoding="utf-8") as f:json.dump(result,f,sort_keys=True,indent=2)
-    print("NOTICE_ASSEMBLY_OK files="+str(len(rows))+" notices=113 unchanged_runtime="+str(48-len(changed))+" redistribution_authorized=false")
+    print("NOTICE_ASSEMBLY_OK files="+str(len(rows))+" notices=115 unchanged_runtime="+str(48-len(changed))+" redistribution_authorized=false")
 
 
 if __name__=="__main__":assemble(*sys.argv[1:])
