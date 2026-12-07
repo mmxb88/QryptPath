@@ -9,7 +9,7 @@ from pathlib import Path,PurePosixPath
 
 BASE='ceb4df085d28572859039fb3003364a175bd8a97'
 LAB='99c674a4cfd40ed18911e1d990443cf050685c41'
-DOC='44ed17c8d20a03c9f950f0fc74e1494a7aa4074d'
+DOC='a4df7834d8823b792e74c080fb84de5251a0948d'
 DOC_PATH='packaging/windows/alpha5-source-preview/README.md'
 OVERLAY=tuple('qryptpath/'+n+'.py' for n in (
     'msp_save_receipts','msp_service_audit','msp_receipt_rpc','msp_windows_service',
