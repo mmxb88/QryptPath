@@ -87,7 +87,7 @@ class LocalSuite:
         self.client=c
         try:
             w=self.acquire()
-            self.view=Desktop(w,c)
+            self.view=Desktop(w,c,local_profile=True)
             w.title("QryptPath MSP — portefeuille local de confiance (sans service)")
         except Exception:
             c.close()
