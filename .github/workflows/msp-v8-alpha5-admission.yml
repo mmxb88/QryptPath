@@ -1,0 +1,36 @@
+name: MSP alpha5.7 native package admission
+on:
+  push:
+    branches: [msp-pilot-v0.1-candidate]
+    paths: ['.github/workflows/msp-v8-alpha5-admission.yml']
+permissions:
+  contents: read
+jobs:
+  admission:
+    runs-on: windows-latest
+    timeout-minutes: 6
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.14.10'
+          architecture: x64
+      - name: Fetch exact candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
+          test "$(git -C source rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+          git -C source checkout --detach FETCH_HEAD
+      - name: Native NTFS stream admission and regression widgets
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if ((Get-Volume -DriveLetter $env:SystemDrive.TrimEnd(':')).FileSystem -ne 'NTFS') { throw 'NTFS required' }
+          Set-Location source/packaging/windows/alpha5-source-preview
+          python -B test_ntfs_admission.py
+          if ($LASTEXITCODE -ne 0) { throw 'NTFS admission failed' }
+          python -B test_package_assistant.py
+          if ($LASTEXITCODE -ne 0) { throw 'GUI regression failed' }
