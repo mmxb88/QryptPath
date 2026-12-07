@@ -1,6 +1,6 @@
 # QryptPath MSP Local — Windows Preview evaluation guide
 
-**Candidate documentation — no new downloadable binary is announced here.**
+**Security R2 — private evaluation guide.** The exact qualified ZIP has been delivered to the owner. It is not a public release.
 The local preview is a synthetic-data evaluation of cryptographic inventory,
 post-quantum migration planning, revision tracking and offline recovery.
 It is not a managed service, production deployment, compliance certification
@@ -15,13 +15,20 @@ or automatic migration engine.
 - Four existing, empty, non-nested directories, each with operator-reviewed
   private ACLs. Keep the raw recovery key on separately protected offline storage.
 - Synthetic inventories only. Never import real credentials or customer data.
-- Use only a specifically approved published archive, when available; compare
-  its SHA-256 with the hash for that exact release. Do not use older build hashes.
-  This candidate has not been signed or approved for redistribution.
+- Use the owner-delivered `QryptPath-MSP-Local-Security-R2-notice-candidate.zip` (20,043,876 bytes). Verify the exact SHA-256 below before extraction. No public redistribution or signature approval. Do not bypass Windows security warnings or policies.
 
 ## Start and verify
 
-After a future approved archive is extracted intact, open PowerShell in the
+In PowerShell, from the download directory, verify the exact owner-delivered archive before extraction:
+
+```powershell
+$zip = '.\QryptPath-MSP-Local-Security-R2-notice-candidate.zip'
+$expected = 'e1b322adf7477db0097301afe6a21efd7153f8eed83f19750459eda4542fa719'
+if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw 'Archive SHA-256 mismatch' }
+if ((Get-Item -LiteralPath $zip).Length -ne 20043876) { throw 'Archive size mismatch' }
+```
+
+Extract the complete archive into a new local directory. Open PowerShell in the
 extracted folder. Do not move the executable away from its `_internal` directory.
 
 ```powershell
@@ -87,5 +94,7 @@ and protection against whole-state rollback remain unqualified.
 - [Frozen runtime diagnostic](https://github.com/mmxb88/QryptPath/actions/runs/47883369050)
 - [Native recovery interface](https://github.com/mmxb88/QryptPath/actions/runs/47879453077)
 
-The exact ZIP bytes from the laboratory build were not retained. No new
-download, purchase or production use is authorized by this guide.
+- [Security R2 exact ZIP qualification](https://github.com/mmxb88/QryptPath/actions/runs/47922042520)
+- [R2 retained archive evidence](evidence/msp-local-suite-sealed-review-r2-2026-12-07.md)
+
+The exact R2 ZIP was retained encrypted and delivered to the owner. The hosted Windows Server 2022 diagnostic and native window smoke passed; an independent Windows 10 and manual GUI evaluation remain outstanding. No public download, purchase or production use is authorized by this guide.
