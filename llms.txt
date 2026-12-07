@@ -8,6 +8,7 @@ QryptPath helps MSPs, infrastructure teams and security architects assess declar
 - [English website](https://mmxb88.github.io/QryptPath/)
 - [French website](https://mmxb88.github.io/QryptPath/fr.html)
 - [Worked fictional assessment](https://github.com/mmxb88/QryptPath/blob/main/docs/FIRST-MIGRATION-ASSESSMENT.md)
+- [Public Python planning core quickstart](https://github.com/mmxb88/QryptPath/blob/main/docs/QUICKSTART-CLI.md): no third-party Python dependencies; verified Linux execution; not the desktop or advanced research profiles.
 - [Public Windows evaluation guide](https://github.com/mmxb88/QryptPath/blob/main/docs/WINDOWS-PILOT-EVALUATION.md)
 - [Published releases](https://github.com/mmxb88/QryptPath/releases)
 - [Technical capability map](https://github.com/mmxb88/QryptPath/blob/main/docs/CAPABILITIES.md)
