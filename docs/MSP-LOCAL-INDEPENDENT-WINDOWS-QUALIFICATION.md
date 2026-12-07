@@ -1,7 +1,7 @@
 # Independent Windows workstation qualification — source build
 
 This procedure evaluates the exact previously qualified source revision
-`2195eb00055c92a767103f9afbdebc830c19c841` on an independent workstation.
+`c78f3c0aaa89136de55a70b22ec264bbe13de1af` on an independent workstation.
 It does not install a Windows service, change system security settings,
 publish binaries, or imply commercial distribution approval.
 
@@ -13,7 +13,9 @@ wheel acquisition. Confirm the Python version and architecture before starting.
 Do not use production/customer data. If a prerequisite is missing, stop;
 do not silently use a different interpreter or disable security controls.
 
-## Build from the verified source
+## Build from the verified security refresh source
+
+Cryptography 51.0.1 / OpenSSL 4.1.1 was qualified in run 47909232113. The separate cross-version recovery test 47909527743 passed using Cryptography 46.0.4 and 51.0.1 on hosted Windows. These do not establish compatibility on this independent workstation.
 
 Run in PowerShell from a new working directory. The commands stop on explicit
 native command failure; do not proceed after an error.
@@ -26,21 +28,21 @@ function Check-Native {
 git clone https://github.com/mmxb88/QryptPath.git QryptPath-local-qualification
 Check-Native
 Set-Location QryptPath-local-qualification
-git checkout --detach 2195eb00055c92a767103f9afbdebc830c19c841
+git checkout --detach c78f3c0aaa89136de55a70b22ec264bbe13de1af
 Check-Native
-if ((git rev-parse HEAD) -ne '2195eb00055c92a767103f9afbdebc830c19c841') {
+if ((git rev-parse HEAD) -ne 'c78f3c0aaa89136de55a70b22ec264bbe13de1af') {
     throw 'Source revision mismatch'
 }
 py -3.14 -c "import sys,sysconfig; assert sys.version_info[:3]==(3,14,10) and sysconfig.get_platform()=='win-amd64'"
 Check-Native
 $env:PIP_CONFIG_FILE = 'NUL'
-py -3.14 -I -m pip --isolated --disable-pip-version-check download --index-url https://pypi.org/simple --only-binary=:all: --no-deps --require-hashes -r packaging/windows/local-suite-requirements-locked.txt -d wheelhouse
+py -3.14 -I -m pip --isolated --disable-pip-version-check download --index-url https://pypi.org/simple --only-binary=:all: --no-deps --require-hashes -r packaging/windows/local-suite-requirements-security-r1.txt -d wheelhouse
 Check-Native
 if (@(Get-ChildItem wheelhouse -File).Count -ne 11) { throw 'Wheel count mismatch' }
 py -3.14 -m venv build-env
 Check-Native
 $python = '.\build-env\Scripts\python.exe'
-& $python -I -m pip --isolated --disable-pip-version-check install --no-index --find-links wheelhouse --only-binary=:all: --no-deps --require-hashes -r packaging/windows/local-suite-requirements-locked.txt
+& $python -I -m pip --isolated --disable-pip-version-check install --no-index --find-links wheelhouse --only-binary=:all: --no-deps --require-hashes -r packaging/windows/local-suite-requirements-security-r1.txt
 Check-Native
 & $python -m pip check
 Check-Native
@@ -48,7 +50,7 @@ Check-Native
 Check-Native
 & $python -B tests/windows_frozen_local_suite_smoke.py dist/QryptPath-MSP-Local/QryptPath-MSP-Local.exe
 Check-Native
-& $python -B tests/windows_frozen_local_suite_diagnostic.py dist/QryptPath-MSP-Local build-evidence '2195eb00055c92a767103f9afbdebc830c19c841'
+& $python -B tests/windows_frozen_local_suite_diagnostic.py dist/QryptPath-MSP-Local build-evidence 'c78f3c0aaa89136de55a70b22ec264bbe13de1af'
 Check-Native
 Get-FileHash -Algorithm SHA256 dist/QryptPath-MSP-Local/QryptPath-MSP-Local.exe
 ```
