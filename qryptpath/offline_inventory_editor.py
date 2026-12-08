@@ -105,6 +105,8 @@ def build_editor(window,on_saved=None):
             self.tls_button.pack(side="left",padx=5)
             self.batch_button=ttk.Button(top,text="Liste TLS…",command=self.open_batch)
             self.batch_button.pack(side="left",padx=5)
+            self.public_cert_button=ttk.Button(top,text="Certificats / Linux…",command=self.open_public_certificates)
+            self.public_cert_button.pack(side="left",padx=5)
             scope=ttk.Frame(outer);scope.pack(fill="x",pady=(4,0))
             ttk.Label(scope,text="Périmètre").pack(side="left",padx=(0,4))
             self.tenant=tk.StringVar(master=window,value="inventory")
@@ -162,12 +164,17 @@ def build_editor(window,on_saved=None):
         def open_batch(self,collector=None):
             self.open_acquisition(collector,batch=True)
 
-        def open_acquisition(self,collector=None,*,tls=False,batch=False):
+        def open_public_certificates(self):
+            self.open_acquisition(public_certificates=True)
+
+        def open_acquisition(self,collector=None,*,tls=False,batch=False,public_certificates=False):
             if self.revoked:return
             if self.acquisition_window is not None:
                 self.acquisition_window.lift();return
             if not self.discard_form_ok():return
-            if batch:
+            if public_certificates:
+                from .offline_public_certificates import build_public_acquisition as build_acquisition
+            elif batch:
                 from .offline_tls_batch import build_batch_acquisition as build_acquisition
             elif tls:
                 from .offline_tls_acquisition import build_tls_acquisition as build_acquisition
