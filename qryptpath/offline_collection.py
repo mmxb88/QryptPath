@@ -4,6 +4,7 @@ import getpass
 import json
 import os
 import sys
+import warnings
 from pathlib import Path
 from .__main__ import unique_pairs
 from .core import identifier
@@ -90,14 +91,16 @@ def main(argv=None):
         raw=read_selected_file(a.manifest,limit=MAX_MANIFEST)
         parse_manifest(raw)
         if not sys.stdin.isatty():raise ValueError("interactive terminal required")
-        password=getpass.getpass("Register passphrase (minimum 16 characters): ")
-        confirm=getpass.getpass("Confirm passphrase: ")
+        with warnings.catch_warnings():
+            warnings.simplefilter("error",getpass.GetPassWarning)
+            password=getpass.getpass("Register passphrase (minimum 16 characters): ")
+            confirm=getpass.getpass("Confirm passphrase: ")
         if password!=confirm:raise ValueError("passphrase mismatch")
         try:r=run(raw,a.output,password,authorized=True)
         finally:password=confirm=None
         print("Collection complete: sources="+str(r["sources"])+" observations="+str(r["observations"]))
         return 0
-    except (OSError,ValueError,TypeError,ImportError,RecursionError,EOFError,KeyboardInterrupt):
+    except (OSError,ValueError,TypeError,ImportError,RecursionError,EOFError,KeyboardInterrupt,getpass.GetPassWarning):
         print("Collection refused or incomplete; verify manifest, permissions, platform, passphrase and output.")
         return 2
 
