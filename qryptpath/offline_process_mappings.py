@@ -13,6 +13,7 @@ from pathlib import Path
 from .core import identifier
 from .__main__ import unique_pairs
 from .msp_report_publish import publish_report
+from .offline_windows_mappings import SCHEMA as WINDOWS_SCHEMA, LIBRARY as WINDOWS_LIBRARY, collect_windows
 
 SCHEMA="qryptpath-process-crypto-mappings-1"
 LIMIT=2_000_000
@@ -70,12 +71,16 @@ def collect(pid,alias,*,authorized=False):
 def parse_snapshot(raw):
     if type(raw) is not bytes or not 1<=len(raw)<=LIMIT:raise ValueError("invalid snapshot size")
     d=json.loads(raw.decode("utf-8-sig"),object_pairs_hook=unique_pairs)
-    if type(d) is not dict or set(d)!={"schema","application","total","rows"} or d["schema"]!=SCHEMA:raise ValueError("invalid mapping snapshot")
+    if type(d) is not dict or set(d)!={"schema","application","total","rows"} or d["schema"] not in (SCHEMA,WINDOWS_SCHEMA):raise ValueError("invalid mapping snapshot")
     identifier(d["application"])
     if type(d["total"]) is not int or not 0<=d["total"]<=MAX_ROWS or type(d["rows"]) is not list or len(d["rows"])!=d["total"]:raise ValueError("invalid count")
     keys=set()
+    windows=d["schema"]==WINDOWS_SCHEMA
     for r in d["rows"]:
-        if type(r) is not dict or set(r)!={"library","deleted"} or type(r["library"]) is not str or len(r["library"])>128 or not LIBRARY.fullmatch(r["library"]) or type(r["deleted"]) is not bool:raise ValueError("invalid mapping row")
+        if type(r) is not dict or set(r)!={"library","deleted"} or type(r["library"]) is not str or len(r["library"])>128:raise ValueError("invalid mapping row")
+        if windows:
+            if not WINDOWS_LIBRARY.fullmatch(r["library"]) or r["deleted"] is not None:raise ValueError("invalid Windows mapping row")
+        elif not LIBRARY.fullmatch(r["library"]) or type(r["deleted"]) is not bool:raise ValueError("invalid Linux mapping row")
         key=(r["library"],r["deleted"])
         if key in keys:raise ValueError("duplicate mapping row")
         keys.add(key)
@@ -90,21 +95,21 @@ def main(argv=None):
     a=p.parse_args(argv)
     try:
         if a.output.suffix.lower()!=".json" or os.path.lexists(a.output):raise ValueError("new JSON output required")
-        d=collect(a.pid,a.alias,authorized=a.authorized)
+        d=(collect_windows if sys.platform=="win32" else collect)(a.pid,a.alias,authorized=a.authorized)
         raw=(json.dumps(d,sort_keys=True,indent=2)+"\n").encode()
         parse_snapshot(raw)
         publish_report(a.output,raw)
         print("Mapped crypto-related library names:",d["total"])
         return 0
     except (OSError,ValueError,TypeError,RecursionError):
-        print("Collection refused: verify selected same-user Linux process, consent and stable mappings.")
+        print("Collection refused: verify selected same-user Windows/Linux process, consent and stable mappings.")
         return 2
 
 
 
 def build_mapping_view(window,on_draft=None,*,collector=None):
     import tkinter as tk
-    from tkinter import ttk,filedialog
+    from tkinter import ttk,filedialog,messagebox
     from .offline_planner import read_selected_file
     class View:
         def __init__(self):
@@ -113,11 +118,22 @@ def build_mapping_view(window,on_draft=None,*,collector=None):
             window.geometry("940x600");window.minsize(760,480)
             outer=ttk.Frame(window,padding=14);outer.pack(fill="both",expand=True)
             ttk.Label(outer,text="Bibliothèques mappées par un processus",font=("TkDefaultFont",16,"bold")).pack(anchor="w")
-            ttk.Label(outer,text="Import d’une observation Linux autorisée. Une bibliothèque mappée n’est pas une preuve d’opération cryptographique, de version ou de conformité.",wraplength=700).pack(anchor="w",pady=6)
+            ttk.Label(outer,text="Observation locale Windows/Linux ou import d’un instantané autorisé. Une bibliothèque mappée n’est pas une preuve d’opération cryptographique, de version ou de conformité.",wraplength=700).pack(anchor="w",pady=6)
             self.consent=tk.BooleanVar(master=window,value=False)
             ttk.Checkbutton(outer,text="Je suis autorisé à traiter cet instantané.",variable=self.consent).pack(anchor="w")
-            self.import_button=ttk.Button(outer,text="Importer observation JSON…",command=self.load);self.import_button.pack(anchor="w",pady=6)
-            self.status=tk.StringVar(master=window,value="Sélectionnez une observation issue du collecteur Linux.")
+            bar=ttk.Frame(outer);bar.pack(fill="x",pady=6)
+            self.import_button=ttk.Button(bar,text="Importer observation JSON…",command=self.load);self.import_button.pack(side="left")
+            self.export_button=ttk.Button(bar,text="Exporter JSON…",command=self.export,state="disabled");self.export_button.pack(side="right")
+            local=ttk.Frame(outer);local.pack(fill="x",pady=3)
+            self.pid=tk.StringVar(master=window)
+            self.alias=tk.StringVar(master=window)
+            ttk.Label(local,text="PID").pack(side="left")
+            ttk.Entry(local,textvariable=self.pid,width=10).pack(side="left",padx=4)
+            ttk.Label(local,text="Alias").pack(side="left",padx=4)
+            ttk.Entry(local,textvariable=self.alias,width=20).pack(side="left")
+            self.collect_button=ttk.Button(local,text="Observer ce processus",command=self.local,state="normal" if sys.platform in ("win32","linux") else "disabled")
+            self.collect_button.pack(side="left",padx=5)
+            self.status=tk.StringVar(master=window,value="Sélectionnez un processus du même utilisateur ou un instantané.")
             ttk.Label(outer,textvariable=self.status,wraplength=700).pack(anchor="w",pady=4)
             pane=ttk.Frame(outer);pane.pack(fill="both",expand=True)
             pane.columnconfigure(0,weight=1);pane.rowconfigure(0,weight=1)
@@ -130,12 +146,18 @@ def build_mapping_view(window,on_draft=None,*,collector=None):
             ttk.Label(outer,text="Les adresses mémoire, PID, chemins complets et secrets ne sont pas exportés. Aucun actif de migration n’est créé automatiquement.",wraplength=700).pack(anchor="w",pady=6)
             ttk.Button(outer,text="Fermer",command=self.close).pack(anchor="e")
             self.consent.trace_add("write",self.invalidate)
+            for v in (self.pid,self.alias):v.trace_add("write",self.scope_changed)
             window.protocol("WM_DELETE_WINDOW",self.close)
         def invalidate(self,*_):
             if self.revoked:return
             self.generation+=1;self.report=None
             self.tree.delete(*self.tree.get_children())
-            self.status.set("Nouvelle importation requise.")
+            self.export_button.configure(state="disabled")
+            self.status.set("Nouvelle observation requise.")
+        def scope_changed(self,*_):
+            if self.revoked:return
+            self.consent.set(False)
+            self.invalidate()
         def load(self):
             if self.revoked or not self.consent.get():return
             g=self.generation
@@ -145,12 +167,41 @@ def build_mapping_view(window,on_draft=None,*,collector=None):
             try:self.report=parse_snapshot(read_selected_file(p,limit=LIMIT))
             except (OSError,ValueError,TypeError,RecursionError):
                 self.status.set("Instantané de cartographie refusé.");return
+            self.show()
+        def show(self):
             r=self.report
             for row in r["rows"]:
-                self.tree.insert("","end",values=(r["application"],row["library"],"Supprimé" if row["deleted"] else "Mappé"))
+                state="Suppression non observée" if row["deleted"] is None else "Supprimé" if row["deleted"] else "Mappé"
+                self.tree.insert("","end",values=(r["application"],row["library"],state))
+            self.export_button.configure(state="normal")
             self.status.set(f"{r['total']} noms de bibliothèques observés. Provenance non vérifiée ; couverture partielle.")
+        def local(self):
+            if self.revoked or not self.consent.get():return
+            self.invalidate()
+            try:
+                p=self.pid.get()
+                if not re.fullmatch("[0-9]{1,10}",p):raise ValueError("invalid PID")
+                fn=collector if collector is not None else (collect_windows if sys.platform=="win32" else collect)
+                d=fn(int(p),self.alias.get(),authorized=True)
+                self.report=parse_snapshot(json.dumps(d,sort_keys=True).encode())
+            except (OSError,ValueError,TypeError,RecursionError):
+                self.status.set("Observation refusée : PID, droits ou stabilité du processus.");return
+            self.show()
+        def export(self):
+            if self.revoked or self.report is None:return
+            g=self.generation
+            if not messagebox.askyesno("Export en clair","Confirmez un emplacement privé autorisé.",parent=window):return
+            if self.revoked or g!=self.generation:return
+            p=filedialog.asksaveasfilename(parent=window,defaultextension=".json",filetypes=[("JSON","*.json")])
+            if not p or self.revoked or g!=self.generation:return
+            try:
+                if Path(p).suffix.lower()!=".json":raise ValueError("JSON required")
+                d={k:self.report[k] for k in ("schema","application","total","rows")}
+                publish_report(Path(p),(json.dumps(d,sort_keys=True,indent=2)+"\n").encode())
+            except (OSError,ValueError):self.status.set("Export refusé : nouveau fichier JSON requis.")
+            else:self.status.set("Observation enregistrée.")
         def revoke(self):
-            self.invalidate();self.revoked=True;self.consent.set(False)
+            self.invalidate();self.revoked=True;self.consent.set(False);self.pid.set("");self.alias.set("")
         def close(self):
             self.revoke();window.destroy()
     return View()
