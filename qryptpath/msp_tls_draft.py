@@ -4,7 +4,7 @@ from .core import identifier,integer
 from .msp_pilot import assess,read_inventory
 from .msp_client_import import prepare,MAX_IMPORT_BYTES
 from .msp_tls_discovery import validate_endpoint
-from .tls_evidence import CLASSICAL,HYBRID
+from .tls_evidence import CLASSICAL,HYBRID,NAME
 
 def append_tls_draft(observation,base,fmt,tenant,revision,horizon,source_sha256,*,
                      asset_id,duration,criticality,confidentiality,dependencies,confirmed=False):
@@ -29,7 +29,7 @@ def append_tls_draft(observation,base,fmt,tenant,revision,horizon,source_sha256,
     if type(fingerprint) is not str or not re.fullmatch('[0-9a-f]{64}',fingerprint):raise ValueError('invalid fingerprint')
     version=observation.get('protocol');group=observation.get('negotiated_key_exchange')
     category=observation.get('key_exchange_classification')
-    if version not in ('TLSv1.2','TLSv1.3') or type(group) is not str:raise ValueError('invalid TLS metadata')
+    if version not in ('TLSv1.2','TLSv1.3') or type(group) is not str or not NAME.fullmatch(group):raise ValueError('invalid TLS metadata')
     expected='unknown'
     if version=='TLSv1.3':
         if group in CLASSICAL:expected='classical-group-observed'
