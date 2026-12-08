@@ -6,10 +6,12 @@ verify evidence, authorize migration, encrypt exports or certify production use.
 import copy
 import csv
 import json
+import io
+import re
 import os
 import stat
 from pathlib import Path
-from .msp_pilot import assess, render_html, LABELS, MAX_BYTES
+from .msp_pilot import assess, render_html, LABELS, MAX_BYTES, FIELDS
 from .msp_report_publish import publish_report
 
 TEMPLATE = (
@@ -68,6 +70,59 @@ def read_selected_file(path):
             os.close(other)
     return raw
 
+def csv_separator(raw):
+    text = raw.decode("utf-8-sig")
+    matches = []
+    for delimiter in (",", ";"):
+        try:
+            header = next(csv.reader(io.StringIO(text, newline=""), delimiter=delimiter, strict=True))
+        except (StopIteration, csv.Error):
+            continue
+        if len(header) == len(FIELDS) and set(header) == set(FIELDS):
+            matches.append(delimiter)
+    if len(matches) != 1:
+        raise ValueError("invalid CSV columns")
+    return matches[0]
+
+
+def input_guidance(exc):
+    # Do not echo arbitrary inventory values, paths or parser exception text.
+    message = str(exc)
+    if isinstance(exc, UnicodeError):
+        return "Encodage invalide : enregistrez le fichier en UTF-8."
+    if isinstance(exc, json.JSONDecodeError):
+        return f"JSON invalide : ligne {exc.lineno}, colonne {exc.colno}."
+    if isinstance(exc, csv.Error):
+        return "CSV mal formé : vérifiez les guillemets et le séparateur."
+    match = re.fullmatch(r"invalid CSV integer at line ([0-9]+): (duration_months|confidentiality_months|criticality)", message)
+    if match:
+        return f"Ligne {match[1]} : {match[2]} doit être un entier valide."
+    match = re.fullmatch(r"invalid CSV row at line ([0-9]+)", message)
+    if match:
+        return f"Ligne {match[1]} : nombre de colonnes incorrect ou limite d’actifs atteinte."
+    return {
+        "invalid CSV columns": "En-têtes CSV incorrects. Utilisez le modèle fourni (virgule ou point-virgule).",
+        "CSV requires explicit tenant": "Saisissez un identifiant de périmètre pour le CSV.",
+        "JSON already declares tenant": "Le JSON contient déjà son périmètre ; laissez le champ CSV vide.",
+        "duplicate asset": "Deux actifs ont le même identifiant. Chaque identifiant doit être unique.",
+        "duplicate dependency": "Une dépendance est répétée dans un actif.",
+        "missing dependency": "Une dépendance référence un actif absent de l’inventaire.",
+        "cyclic dependency; manual review required": "Les dépendances forment un cycle. Corrigez-les avant l’analyse.",
+        "invalid identifier": "Identifiant invalide : 1 à 100 lettres ASCII, chiffres, points, tirets ou underscores.",
+        "invalid role": "Rôle invalide : key-establishment, signature, symmetric ou unknown.",
+        "invalid asset fields": "Un actif ne possède pas exactement les champs requis.",
+        "duplicate JSON key": "Le JSON contient un champ en double.",
+        "expected tenant and assets": "Le JSON doit contenir tenant et assets.",
+        "empty inventory refused": "Ajoutez au moins un actif.",
+        "invalid horizon order": "L’horizon minimum ne peut pas dépasser le maximum.",
+        "expected integer in [1, 1200]": "L’horizon doit être compris entre 1 et 1200 mois.",
+        "expected integer in [0, 1200]": "La durée ou confidentialité doit être comprise entre 0 et 1200 mois.",
+        "expected integer in [1, 5]": "La criticité doit être comprise entre 1 et 5.",
+        "ordinary nonempty inventory within size limit required": "Sélectionnez un fichier local ordinaire, non vide, de 4 Mo maximum.",
+        "CSV or JSON required": "Sélectionnez un fichier CSV ou JSON."
+    }.get(message, "Inventaire ou hypothèses invalides. Vérifiez le modèle et les limites de saisie.")
+
+
 class PlanningSession:
     def __init__(self):
         self._report = None
@@ -84,7 +139,8 @@ class PlanningSession:
         if fmt not in ("csv", "json"):
             raise ValueError("CSV or JSON required")
         raw = read_selected_file(path)
-        report = assess(raw, fmt, horizon, tenant)
+        delimiter = csv_separator(raw) if fmt == "csv" else ","
+        report = assess(raw, fmt, horizon, tenant, csv_delimiter=delimiter)
         if not report["inventory_size"]:
             raise ValueError("empty inventory refused")
         self._report = report
@@ -209,10 +265,16 @@ def build_desktop(root):
         def analyze(self):
             self.invalidate()
             try:
+                if not all(re.fullmatch(r"[0-9]{1,4}",v) for v in (self.low.get(),self.high.get())):
+                    self.status.set("Saisissez deux horizons entiers entre 1 et 1200 mois.")
+                    return
                 h=[int(self.low.get()),int(self.high.get())]
+                if not 1 <= h[0] <= h[1] <= 1200:
+                    self.status.set("Horizons invalides : 1 à 1200 mois, minimum ≤ maximum.")
+                    return
                 r=self.session.analyze(self.file.get(),h,self.tenant.get() or None,authorized=self.authorized.get())
             except PermissionError:self.status.set("Autorisation requise ou accès refusé.")
-            except (ValueError,TypeError,RecursionError,csv.Error):self.status.set("Inventaire ou hypothèses invalides : vérifiez les colonnes, identifiants, durées et dépendances.")
+            except (ValueError,TypeError,RecursionError,csv.Error) as exc:self.status.set(input_guidance(exc))
             except OSError:self.status.set("Lecture impossible : vérifiez le fichier et les permissions.")
             else:
                 by={a["id"]:a for a in r["analysis"]["assets"]}
