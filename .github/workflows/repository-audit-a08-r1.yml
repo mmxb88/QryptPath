@@ -1,0 +1,49 @@
+name: Repository audit A08 authenticated audit history
+on:
+  push:
+    branches: [audit/consolidation-a08-r1]
+    paths:
+      - '.github/workflows/repository-audit-a08-r1.yml'
+      - 'qryptpath/msp_service_audit.py'
+      - 'tests/sqlcipher_a08_audit_read_lab.py'
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONPATH: tests:.
+    steps:
+      - name: Fetch exact audit candidate
+        run: |
+          set -euo pipefail
+          git init .
+          git config core.autocrlf false
+          git fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Install existing Linux laboratory dependencies
+        run: |
+          python3.12 -m venv .venv
+          .venv/bin/pip install --only-binary=:all: --require-hashes --no-deps -r requirements-sqlcipher-lab.txt
+          .venv/bin/pip install --only-binary=:all: -r requirements-backup-lab.txt
+          .venv/bin/pip check
+      - name: Qualify authenticated history and local service regression
+        run: |
+          .venv/bin/python - <<'PY'
+          import unittest
+          from contextlib import closing
+          from sqlcipher3 import dbapi2
+          with closing(dbapi2.connect(':memory:')) as db:
+              version=db.execute('PRAGMA cipher_version').fetchone()[0]
+              print('A08_SQLCIPHER',version)
+              assert version.startswith('4.20.0')
+          total=0
+          for pattern,n in [('sqlcipher_a08_audit_read_lab.py',6),('msp_service_audit_lab.py',7),('msp_coordinated_backup_lab.py',16)]:
+              suite=unittest.defaultTestLoader.discover('tests',pattern=pattern)
+              result=unittest.TextTestRunner(verbosity=2).run(suite)
+              assert result.wasSuccessful() and result.testsRun==n and not result.skipped
+              total+=result.testsRun
+          print('A08_COMPLETE',total)
+          PY
