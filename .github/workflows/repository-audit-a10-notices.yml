@@ -27,7 +27,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          for pair in '16142508333 a10-evidence.zip' '16098233526 security-evidence.zip' '16100238419 rust-evidence.zip'; do
+          for pair in '16182003046 a10-evidence.zip' '16098233526 security-evidence.zip' '16100238419 rust-evidence.zip'; do
             read -r id name <<< "$pair"
             curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" --output "$name" "https://api.github.com/repos/mmxb88/QryptPath/actions/artifacts/$id/zip"
           done
@@ -38,7 +38,7 @@ jobs:
           python -B packaging/windows/review_a10_notice_continuity.py a10-evidence.zip security-evidence.zip rust-evidence.zip packaging/windows/local-suite-notice-review a10-notice-review
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: QryptPath-A10-notice-continuity-evidence
+          name: QryptPath-A10-extended-notice-continuity-evidence
           path: source/a10-notice-review/
           if-no-files-found: error
           retention-days: 14
