@@ -72,13 +72,34 @@ def qualify(git,output,source):
     vpy=src/"build-env/Scripts/python.exe"
     command([vpy,"-I","-m","pip","--isolated","--disable-pip-version-check","install","--no-index","--find-links","wheelhouse","--only-binary=:all:","--no-deps","--require-hashes","-r",LOCK],src)
     command([vpy,"-m","pip","check"],src)
+    # Source-side regression includes the native RPM interface and consent checks.
+    # Only execute a reviewed candidate that is explicitly authorized by the operator.
+    tests=command([vpy,"-B","-m","unittest","discover","-s","tests","-p","test_offline_planner.py","-v"],src,timeout=180,capture=True)
+    transcript=tests.stdout+"\n"+tests.stderr
+    counts=re.findall(r"Ran (\d+) tests? in [0-9.]+s",transcript)
+    require(counts==["49"] and re.search(r"(?m)^OK\s*$",transcript) is not None,
+            "expected 49 successful native regression tests")
+    require("OFFLINE_RPM_GUI_OK consent=true export=true invalid_clears=true lock_revoked=true" in transcript,
+            "native RPM GUI qualification absent")
+    require(not re.search(r"invalid command name|Exception in Tkinter callback|Traceback",transcript),
+            "unexpected Tk or Python diagnostic")
+    # Keep only a digest, not potentially workstation-specific test output.
+    regression=dict(count=49,passed=True,transcript_sha256=hashlib.sha256(transcript.encode("utf-8")).hexdigest(),
+                    rpm_gui_qualified=True,raw_transcript_retained=False)
+
     args=[vpy,"-I","-m","PyInstaller","--noconfirm","--clean","--onedir","--windowed","--noupx","--name","QryptPath","--paths","."]
     for script in SCRIPTS:args+=["--add-data","collectors/"+script+":collectors"]
     command(args+["packaging/windows/offline_planner_launcher.py"],src)
     package=src/"dist/QryptPath"
     before=inventory(package)
+    collectors={}
     for script in SCRIPTS:
-        require("_internal/collectors/"+script in before,"bundled collector missing")
+        name="_internal/collectors/"+script
+        require(name in before,"bundled collector missing")
+        raw=(src/"collectors"/script).read_bytes()
+        require((package/name).read_bytes()==raw and before[name]==dict(size=len(raw),sha256=hashlib.sha256(raw).hexdigest()),
+                "bundled collector differs from source")
+        collectors[script]=before[name]
     exe=package/"QryptPath.exe"
     diagnostic=root/"diagnostic.json"
     command([exe,"--synthetic-diagnostic",diagnostic],package,timeout=120)
@@ -87,11 +108,11 @@ def qualify(git,output,source):
     require(result==REQUIRED,"frozen synthetic diagnostic mismatch")
     require(inventory(package)==before,"runtime changed during diagnostic")
     portable=qualify_portable(package,before,root,result)
-    receipt=dict(schema="qryptpath-standalone-independent-source-qualification-2",source=source,
+    receipt=dict(schema="qryptpath-standalone-independent-source-qualification-3",source=source,
                  architecture=platform.machine(),windows_version=platform.version(),python=platform.python_version(),
                  executable_sha256=before[exe.name]["sha256"],file_count=len(before),files=before,
                  diagnostic_sha256=hashlib.sha256(raw).hexdigest(),diagnostic=result,
-                 independent_source_build=True,portable_runtime=portable,manual_gui_evaluation_complete=False,
+                 independent_source_build=True,source_regression=regression,embedded_collectors=collectors,portable_runtime=portable,manual_gui_evaluation_complete=False,
                  clean_workstation_verified=False,license_review_complete=False,redistribution_authorized=False)
     with (root/"qualification.json").open("x",encoding="utf-8") as f:json.dump(receipt,f,sort_keys=True,indent=2)
     print("Independent synthetic full and portable builds passed. Review qualification.json and perform manual GUI evaluation. No binary distribution authorized.")
