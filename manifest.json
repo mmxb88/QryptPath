@@ -1,0 +1,26 @@
+{
+  "archives": {
+    "16098233526": {
+      "bytes": 130353,
+      "entries": 53,
+      "sha256": "921370dfa409bb62033383e44db99b19890a902645da9a0c4627bd0123ab92f2"
+    },
+    "16100238419": {
+      "bytes": 165625,
+      "entries": 69,
+      "sha256": "e844f0a6ef5b51cf1633d7ba0c8f789e0cd79649e253096aad9a02319a2e0984"
+    },
+    "16213831234": {
+      "bytes": 255361,
+      "entries": 63,
+      "sha256": "b8de5eef541629be3f067b351e0bf22c12933ed566921ae1e99be7d423ed32fd"
+    },
+    "16214743167": {
+      "bytes": 427315,
+      "entries": 67,
+      "sha256": "8a6cef3d4878fa1dd926ef6909fcaae6dfdd19560f7e00b87cfc39412bd2c8ec"
+    }
+  },
+  "redistribution_authorized": false,
+  "schema": "qryptpath-evidence-preservation-1"
+}
