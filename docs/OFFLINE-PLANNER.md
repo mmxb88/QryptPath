@@ -133,7 +133,19 @@ python -B -m qryptpath.offline_collection manifest.json --authorized --output se
 
 Enter and confirm a passphrase in the interactive terminal. The collector publishes a new encrypted register only after all selected collectors succeed. It does not produce intermediate plaintext snapshot files or retain credentials. A failed task aborts publication rather than silently claiming completeness. The manifest itself remains plaintext and needs appropriate access protection. Use unique, operator-assigned aliases and the same tenant alias for machines belonging to one inventory.
 
-In the editor, open **Registre des observations… → Fusionner un registre chiffré…**. Confirm authorization, choose a collected QPR and enter its passphrase. The original register is unchanged on authentication, validation or size failure. Exact duplicate sources are ignored; distinct machine aliases are preserved. Save the merged register as a new QPR. The existing per-register limits still apply. This is a one-shot collector, not a continuously running managed agent or remote deployment system. Native qualification is pending.
+In the editor, open **Registre des observations… → Fusionner un registre chiffré…**. Confirm authorization, choose a collected QPR and enter its passphrase. The original register is unchanged on authentication, validation or size failure. Exact duplicate sources are ignored; distinct machine aliases are preserved. Save the merged register as a new QPR. The existing per-register limits still apply. This is a one-shot collector, not a continuously running managed agent or remote deployment system. The one-shot collector and encrypted merge passed [Windows qualification 48145605529](https://github.com/mmxb88/QryptPath/actions/runs/48145605529) with 41 tests.
+
+## Extended Windows PKI metadata
+
+The local Windows certificate collector has an opt-in extended schema with public RSA/EC key size when supported, validity dates in UTC, the Basic Constraints CA flag and the declared Key Usage bit mask. Missing or unsupported values remain null. It does not establish trust, actual usage, certificate revocation, issuing CA identity or enrollment policy. No private key access is required.
+
+For an authorized local store:
+
+```powershell
+python -B -m qryptpath.offline_pki --location LocalMachine --store Root --authorized --output pki.json
+```
+
+Import the JSON into **Registre des observations…** or include `{"kind":"windows-pki","location":"LocalMachine","store":"Root"}` in a one-shot manifest for direct encrypted output. The older certificate collector retains its original schema. Active Directory directory queries and enterprise AD CS enrollment templates are not part of this adapter. Qualification of this extension is pending.
 
 ## CSV fields
 
