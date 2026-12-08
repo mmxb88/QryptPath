@@ -1,0 +1,228 @@
+"""Standalone offline inventory planning; no vault, service or live discovery.
+
+This profile accepts explicitly authorized supplied inventories. It does not
+verify evidence, authorize migration, encrypt exports or certify production use.
+"""
+import copy
+import csv
+import json
+import os
+import stat
+from pathlib import Path
+from .msp_pilot import assess, render_html, LABELS, MAX_BYTES
+from .msp_report_publish import publish_report
+
+TEMPLATE = (
+    "id,role,algorithm,duration_months,confidentiality_months,criticality,depends_on,evidence\n"
+    "ca,signature,RSA,8,,5,,synthetic-ca\n"
+    "gateway,key-establishment,ECDH,4,120,5,ca,synthetic-tls\n"
+    "legacy-vpn,unknown,unknown,6,,4,gateway,synthetic-unknown\n"
+    "storage,symmetric,AES-256,0,120,4,,synthetic-storage\n"
+    "lab-kem,key-establishment,ML-KEM-768,0,12,1,,synthetic-kem\n"
+)
+
+def read_selected_file(path):
+    """Bound reads to an ordinary file; reject observed replacements/changes.
+
+    Not a security boundary against hostile same-account writers, parent
+    directory substitution, or a remote/mapped filesystem.
+    """
+    path = Path(path)
+    def ordinary(s):
+        return stat.S_ISREG(s.st_mode) and not (
+            getattr(s, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+        )
+    def fingerprint(s):
+        return (s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+    first = path.lstat()
+    if not ordinary(first) or not 0 < first.st_size <= MAX_BYTES:
+        raise ValueError("ordinary nonempty inventory within size limit required")
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(path, flags)
+    with os.fdopen(fd, "rb") as stream:
+        before = os.fstat(stream.fileno())
+        if not ordinary(before) or fingerprint(first) != fingerprint(before):
+            raise ValueError("inventory changed before read")
+        raw = stream.read(MAX_BYTES + 1)
+        after = os.fstat(stream.fileno())
+        final = path.lstat()
+        if not ordinary(final) or fingerprint(before) != fingerprint(after) or fingerprint(after) != fingerprint(final) or len(raw) != before.st_size or len(raw) > MAX_BYTES:
+            raise ValueError("inventory changed during read")
+    return raw
+
+class PlanningSession:
+    def __init__(self):
+        self._report = None
+
+    def clear(self):
+        self._report = None
+
+    def analyze(self, path, horizon, tenant=None, *, authorized=False):
+        self.clear()
+        if authorized is not True:
+            raise PermissionError("explicit authorization required")
+        path = Path(path)
+        fmt = path.suffix.lower().lstrip(".")
+        if fmt not in ("csv", "json"):
+            raise ValueError("CSV or JSON required")
+        raw = read_selected_file(path)
+        report = assess(raw, fmt, horizon, tenant)
+        if not report["inventory_size"]:
+            raise ValueError("empty inventory refused")
+        self._report = report
+        return copy.deepcopy(report)
+
+    def export(self, path, *, plaintext_confirmed=False):
+        if self._report is None:
+            raise ValueError("fresh analysis required")
+        if plaintext_confirmed is not True:
+            raise PermissionError("explicit plaintext export confirmation required")
+        path = Path(path)
+        if path.suffix.lower() == ".html":
+            data = render_html(self._report, "fr").encode("utf-8")
+        elif path.suffix.lower() == ".json":
+            data = (json.dumps(self._report, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
+        else:
+            raise ValueError("HTML or JSON required")
+        publish_report(path, data)
+
+def write_template(path):
+    path = Path(path)
+    if path.suffix.lower() != ".csv":
+        raise ValueError("CSV required")
+    publish_report(path, TEMPLATE.encode("utf-8"))
+
+def run_desktop():
+    import tkinter as tk
+    from tkinter import ttk, filedialog, messagebox
+
+    class Planner:
+        def __init__(self, root):
+            self.root, self.session = root, PlanningSession()
+            root.title("QryptPath — Planification cryptographique hors ligne")
+            root.geometry("1160x740")
+            root.minsize(850, 600)
+            self.file = tk.StringVar()
+            self.tenant = tk.StringVar()
+            self.low, self.high = tk.StringVar(value="60"), tk.StringVar(value="180")
+            self.authorized = tk.BooleanVar(value=False)
+            self.status = tk.StringVar(value="Choisissez un inventaire CSV ou JSON, ou créez le modèle fictif.")
+            self.summary = tk.StringVar(value="Aucun inventaire analysé.")
+            outer = ttk.Frame(root, padding=20)
+            outer.pack(fill="both", expand=True)
+            ttk.Label(outer, text="QryptPath", font=("TkDefaultFont", 22, "bold")).pack(anchor="w")
+            ttk.Label(outer, text="Planificateur autonome · Inventaire fourni · Aucune action sur les systèmes").pack(anchor="w", pady=(0,12))
+            controls = ttk.LabelFrame(outer, text="1. Inventaire et hypothèses", padding=10)
+            controls.pack(fill="x")
+            controls.columnconfigure(1, weight=1)
+            ttk.Label(controls, text="Inventaire").grid(row=0,column=0,sticky="w")
+            ttk.Entry(controls,textvariable=self.file,state="readonly").grid(row=0,column=1,sticky="ew",padx=6)
+            ttk.Button(controls,text="Parcourir…",command=self.choose).grid(row=0,column=2,padx=3)
+            ttk.Button(controls,text="Modèle CSV fictif",command=self.template).grid(row=0,column=3,padx=3)
+            ttk.Label(controls,text="Client / périmètre (CSV)").grid(row=1,column=0,sticky="w",pady=5)
+            self.tenant_entry=ttk.Entry(controls,textvariable=self.tenant)
+            self.tenant_entry.grid(row=1,column=1,sticky="ew",padx=6,pady=5)
+            scenario=ttk.Frame(controls)
+            scenario.grid(row=2,column=0,columnspan=4,sticky="w",pady=5)
+            ttk.Label(scenario,text="Horizons hypothétiques (mois)").pack(side="left")
+            ttk.Entry(scenario,textvariable=self.low,width=7).pack(side="left",padx=5)
+            ttk.Label(scenario,text="à").pack(side="left")
+            ttk.Entry(scenario,textvariable=self.high,width=7).pack(side="left",padx=5)
+            ttk.Checkbutton(controls,text="Je suis autorisé à traiter cet inventaire dans cet environnement.",variable=self.authorized).grid(row=3,column=0,columnspan=4,sticky="w",pady=5)
+            actions=ttk.Frame(outer)
+            actions.pack(fill="x",pady=10)
+            self.analyze_button=ttk.Button(actions,text="Analyser",command=self.analyze)
+            self.analyze_button.pack(side="left")
+            self.export_button=ttk.Button(actions,text="Exporter le rapport…",command=self.export,state="disabled")
+            self.export_button.pack(side="left",padx=8)
+            ttk.Button(actions,text="Effacer la session",command=self.reset).pack(side="left")
+            ttk.Label(outer,textvariable=self.summary,font=("TkDefaultFont",12,"bold"),wraplength=1000).pack(anchor="w",pady=(0,8))
+            panel=ttk.LabelFrame(outer,text="2. Priorités de revue",padding=5)
+            panel.pack(fill="both",expand=True)
+            panel.rowconfigure(0,weight=1)
+            panel.columnconfigure(0,weight=1)
+            cols=("asset","algorithm","class","criticality","finish","margin","dependencies")
+            self.tree=ttk.Treeview(panel,columns=cols,show="headings",selectmode="browse")
+            for c,label,width in zip(cols,("Actif","Algorithme","Classification","Criticité","Fin (mois)","Marge (mois)","Dépendances"),(130,110,220,70,95,115,170)):
+                self.tree.heading(c,text=label)
+                self.tree.column(c,width=width,minwidth=60)
+            y=ttk.Scrollbar(panel,orient="vertical",command=self.tree.yview)
+            x=ttk.Scrollbar(panel,orient="horizontal",command=self.tree.xview)
+            self.tree.configure(yscrollcommand=y.set,xscrollcommand=x.set)
+            self.tree.grid(row=0,column=0,sticky="nsew")
+            y.grid(row=0,column=1,sticky="ns")
+            x.grid(row=1,column=0,sticky="ew")
+            ttk.Label(outer,text="Inventaire non vérifié. Les horizons sont des scénarios, la durée est une borne selon les dépendances. Les exports sont en clair.",wraplength=1000).pack(anchor="w",pady=(10,4))
+            ttk.Label(outer,textvariable=self.status,wraplength=1000).pack(anchor="w")
+            for var in (self.file,self.tenant,self.low,self.high,self.authorized):
+                var.trace_add("write",self.invalidate)
+            root.protocol("WM_DELETE_WINDOW",self.close)
+
+        def invalidate(self,*_):
+            self.session.clear()
+            children=self.tree.get_children()
+            if children:self.tree.delete(*children)
+            self.summary.set("Aucun résultat valide pour les paramètres actuels.")
+            self.export_button.configure(state="disabled")
+            self.status.set("Analyse requise.")
+        
+        def choose(self):
+            p=filedialog.askopenfilename(parent=self.root,filetypes=[("Inventaires CSV ou JSON","*.csv *.json")])
+            if p:
+                self.authorized.set(False)
+                self.tenant.set("")
+                self.file.set(p)
+                self.tenant_entry.configure(state="normal" if Path(p).suffix.lower()==".csv" else "disabled")
+
+        def template(self):
+            p=filedialog.asksaveasfilename(parent=self.root,defaultextension=".csv",filetypes=[("CSV","*.csv")])
+            if not p:return
+            try:write_template(p)
+            except (OSError,ValueError):self.status.set("Création refusée : choisissez un nouveau fichier accessible.")
+            else:self.status.set("Modèle fictif créé. Importez-le et utilisez le client demo-only.")
+
+        def analyze(self):
+            self.invalidate()
+            try:
+                h=[int(self.low.get()),int(self.high.get())]
+                r=self.session.analyze(self.file.get(),h,self.tenant.get() or None,authorized=self.authorized.get())
+            except PermissionError:self.status.set("Autorisation requise ou accès refusé.")
+            except (ValueError,TypeError,RecursionError,csv.Error):self.status.set("Inventaire ou hypothèses invalides : vérifiez les colonnes, identifiants, durées et dépendances.")
+            except OSError:self.status.set("Lecture impossible : vérifiez le fichier et les permissions.")
+            else:
+                by={a["id"]:a for a in r["analysis"]["assets"]}
+                for key in r["review_order"]:
+                    a=by[key];m=a["margin_months"]
+                    self.tree.insert("","end",values=(key,a["algorithm"],LABELS[a["classification"]][0],a["criticality"],a["earliest_finish_months"]," / ".join(map(str,m)) if m is not None else "—"," | ".join(a["depends_on"])))
+                self.summary.set(f"{r['inventory_size']} actifs · {r['counts']['quantum-vulnerable']} vulnérables au quantique · {r['counts']['unknown-review-required']} inconnus · {r['critical_path_months']} mois")
+                self.export_button.configure(state="normal")
+                self.status.set("Analyse terminée. Aucun rapport écrit automatiquement.")
+
+        def export(self):
+            if not messagebox.askyesno("Rapport en clair","Le rapport contient des données d'inventaire non chiffrées. Confirmez un emplacement privé autorisé. Continuer ?",parent=self.root):return
+            p=filedialog.asksaveasfilename(parent=self.root,defaultextension=".html",filetypes=[("Rapport HTML","*.html"),("Rapport JSON","*.json")])
+            if not p:return
+            try:self.session.export(p,plaintext_confirmed=True)
+            except (OSError,ValueError):self.status.set("Export refusé : nouveau fichier et dossier compatible requis.")
+            else:self.status.set("Rapport enregistré. Protégez son accès.")
+
+        def reset(self):
+            self.file.set("")
+            self.tenant.set("")
+            self.authorized.set(False)
+            self.low.set("60")
+            self.high.set("180")
+            self.tenant_entry.configure(state="normal")
+            self.invalidate()
+            self.status.set("Session effacée de l'interface ; aucun fichier supprimé.")
+
+        def close(self):
+            self.reset()
+            self.root.destroy()
+
+    root=tk.Tk()
+    Planner(root)
+    root.mainloop()
+
+if __name__ == "__main__":
+    run_desktop()
