@@ -24,6 +24,7 @@ on:
       - 'qryptpath/offline_pki.py'
       - 'qryptpath/offline_observation_review.py'
       - 'qryptpath/offline_correlation.py'
+      - 'qryptpath/offline_cbom.py'
       - 'qryptpath/offline_adcs.py'
       - 'collectors/adcs_template_metadata.ps1'
       - 'collectors/adcs_templates_readonly.ps1'
