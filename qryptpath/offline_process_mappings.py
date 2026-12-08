@@ -18,14 +18,21 @@ from .offline_windows_mappings import SCHEMA as WINDOWS_SCHEMA, LIBRARY as WINDO
 SCHEMA="qryptpath-process-crypto-mappings-1"
 LIMIT=2_000_000
 MAX_ROWS=256
-LIBRARY=re.compile(r"(?:lib(?:ssl|crypto|gnutls|gcrypt|sodium|nettle|hogweed|nss3|oqs|mbedtls|mbedcrypto|mbedx509|wolfssl)\.so(?:\.[0-9A-Za-z_-]+)*|lib(?:ssl|crypto)[0-9]+\.so(?:\.[0-9A-Za-z_-]+)*)",re.ASCII)
+LIBRARY=re.compile(r"(?:lib(?:ssl|crypto|gnutls|gcrypt|sodium|nettle|hogweed|nss3|oqs|mbedtls|mbedcrypto|mbedx509|wolfssl|softokn3|freebl3|freeblpriv3|smime3|ssl3|sunec|botan(?:-[0-9]+)?)\.so(?:\.[0-9A-Za-z_-]+)*|lib(?:ssl|crypto)[0-9]+\.so(?:\.[0-9A-Za-z_-]+)*)",re.ASCII)
 
 def parse_maps(raw):
     if type(raw) is not bytes or not 0<len(raw)<=LIMIT:raise ValueError("invalid mapping size")
     result=set()
     for line in raw.splitlines():
         fields=line.split(None,5)
-        if len(fields)<5:raise ValueError("invalid mapping row")
+        if (len(fields)<5 or not re.fullmatch(rb"[0-9a-f]+-[0-9a-f]+",fields[0])
+                or not re.fullmatch(rb"[r-][w-][x-][ps]",fields[1])
+                or not re.fullmatch(rb"[0-9a-f]+",fields[2])
+                or not re.fullmatch(rb"[0-9a-f]+:[0-9a-f]+",fields[3])
+                or not re.fullmatch(rb"[0-9]+",fields[4])):
+            raise ValueError("invalid mapping row")
+        start,end=(int(x,16) for x in fields[0].split(b"-"))
+        if start>=end:raise ValueError("invalid mapping range")
         if len(fields)!=6 or not fields[5].startswith(b"/") or fields[4]==b"0":continue
         path=fields[5]
         deleted=path.endswith(b" (deleted)")
