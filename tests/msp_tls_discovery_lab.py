@@ -50,6 +50,10 @@ class LoopbackTLS:
         self.context=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.context.minimum_version=ssl.TLSVersion.TLSv1_2
         self.context.load_cert_chain(cert,key)
+        # The observer sends no application data and closes immediately.
+        # Disable TLS 1.3 post-handshake session tickets in this test server
+        # to avoid a Windows reset while writing tickets to a closed peer.
+        self.context.num_tickets=0
         self.listener=socket.socket()
         self.listener.bind(('127.0.0.1',0))
         self.listener.listen(1)
@@ -57,6 +61,8 @@ class LoopbackTLS:
         self.port=self.listener.getsockname()[1]
         self.thread=threading.Thread(target=self.serve,daemon=True)
         self.received=None
+        self.handshake_completed=False
+        self.error=None
 
     def serve(self):
         try:
@@ -65,9 +71,10 @@ class LoopbackTLS:
                 with conn:
                     conn.settimeout(5)
                     with self.context.wrap_socket(conn,server_side=True) as tls:
+                        self.handshake_completed=True
                         self.received=tls.recv(1)
-        except (OSError,ssl.SSLError):
-            pass
+        except (OSError,ssl.SSLError) as exc:
+            self.error=type(exc).__name__
 
     def __enter__(self):
         self.thread.start()
