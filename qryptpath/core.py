@@ -13,6 +13,9 @@ PQC = {'key-establishment': {'ML-KEM-512','ML-KEM-768','ML-KEM-1024'},
                      'SLH-DSA-SHA2-128S','SLH-DSA-SHA2-128F','SLH-DSA-SHA2-192S','SLH-DSA-SHA2-192F','SLH-DSA-SHA2-256S','SLH-DSA-SHA2-256F',
                      'SLH-DSA-SHAKE-128S','SLH-DSA-SHAKE-128F','SLH-DSA-SHAKE-192S','SLH-DSA-SHAKE-192F','SLH-DSA-SHAKE-256S','SLH-DSA-SHAKE-256F'}}
 ID = re.compile(r'[A-Za-z0-9_.-]{1,100}\Z')
+# Bound aggregate references for the direct Python API, independently of CLI bytes.
+MAX_ASSETS = 10000
+MAX_DEPENDENCY_REFERENCES = 100000
 
 @dataclass(frozen=True)
 class Asset:
@@ -40,9 +43,10 @@ def parse(doc):
     if not isinstance(doc, dict) or set(doc) != {'tenant','assets'}:
         raise ValueError('expected tenant and assets')
     tenant = identifier(doc['tenant'])
-    if not isinstance(doc['assets'], list) or len(doc['assets']) > 10000:
+    if not isinstance(doc['assets'], list) or len(doc['assets']) > MAX_ASSETS:
         raise ValueError('invalid inventory size')
     assets = {}
+    dependency_references = 0
     required = {'id','role','algorithm','duration_months','confidentiality_months','criticality','depends_on','evidence'}
     for row in doc['assets']:
         if not isinstance(row, dict) or set(row) != required:
@@ -55,6 +59,9 @@ def parse(doc):
         alg = identifier(row['algorithm']).upper()
         ev = identifier(row['evidence'])
         if not isinstance(row['depends_on'], list): raise ValueError('invalid dependencies')
+        dependency_references += len(row['depends_on'])
+        if dependency_references > MAX_DEPENDENCY_REFERENCES:
+            raise ValueError('dependency reference limit')
         deps = tuple(sorted(identifier(x) for x in row['depends_on']))
         if len(set(deps)) != len(deps): raise ValueError('duplicate dependency')
         c = row['confidentiality_months']
