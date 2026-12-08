@@ -128,12 +128,23 @@ class Client:
         token=self.token;self.token=None;self.tenants={}
         if token is not None:self.call('logout',token=token)
 
+def scrollable_widget(parent, factory, **options):
+    """Keep native widgets and add keyboard/mouse-accessible vertical scrolling."""
+    container=ttk.Frame(parent)
+    container.pack(fill='both',expand=True)
+    widget=factory(container,**options)
+    scroll=ttk.Scrollbar(container,orient='vertical',command=widget.yview)
+    widget.configure(yscrollcommand=scroll.set)
+    scroll.pack(side='right',fill='y');widget.pack(side='left',fill='both',expand=True)
+    return widget
+
 class Desktop:
     def __init__(self,root,client,*,local_profile=False):
         self.root=root;self.client=client;self.pending=False;self.closed=False;self.closing=False
         self.results=queue.Queue()
         root.title('QryptPath MSP — client expérimental')
-        root.geometry('1020x720')
+        root.geometry('1120x780')
+        root.minsize(860,600)
         frame=ttk.Frame(root,padding=16);frame.pack(fill='both',expand=True)
         ttk.Label(frame,text='QryptPath | Centre de migration postquantique',font=('TkDefaultFont',14,'bold')).pack(anchor='w')
         ttk.Label(frame,text=('Laboratoire local — opérateur de confiance, bases et clés dans ce processus, sans service.' if local_profile else 'Laboratoire uniquement — données fictives. Aucun accès direct aux clés ou bases.')).pack(anchor='w',pady=(4,12))
@@ -149,7 +160,10 @@ class Desktop:
         self.tenant=ttk.Combobox(controls,state='disabled');self.tenant.pack(side='left',fill='x',expand=True)
         self.read_button=ttk.Button(controls,text='Inventaire',command=self.read);self.read_button.pack(side='left',padx=6)
         self.export_button=ttk.Button(controls,text='Exporter HTML',command=self.export);self.export_button.pack(side='left')
+        self.scope_label=ttk.Label(frame,text='Aucune entreprise sélectionnée',wraplength=940)
+        self.scope_label.pack(anchor='w',pady=(0,6))
         self.tabs=ttk.Notebook(frame);self.tabs.pack(fill='both',expand=True)
+        self.tabs.enable_traversal()
         overview=ttk.Frame(self.tabs,padding=8);raw=ttk.Frame(self.tabs,padding=8)
         self.tabs.add(overview,text='Tableau de bord');self.tabs.add(raw,text='Rapport brut')
         track=ttk.Frame(self.tabs,padding=8);self.tabs.add(track,text='Suivi des révisions')
@@ -159,7 +173,7 @@ class Desktop:
         self.before=ttk.Combobox(toolbar,width=8,state='disabled');self.before.pack(side='left',padx=6)
         self.after=ttk.Combobox(toolbar,width=8,state='disabled');self.after.pack(side='left')
         self.compare_button=ttk.Button(toolbar,text='Comparer avant / après',command=self.compare);self.compare_button.pack(side='left',padx=6)
-        self.progress_text=tk.Text(track,wrap='word',state='disabled');self.progress_text.pack(fill='both',expand=True,pady=8)
+        self.progress_text=scrollable_widget(track,tk.Text,wrap='word',state='disabled')
         imp=ttk.Frame(self.tabs,padding=8);self.tabs.add(imp,text='Importer un inventaire')
         self.prepared=None
         ttk.Label(imp,text='CSV ou JSON synthétique. Le serveur contrôle les autorisations et la révision.',wraplength=940).pack(anchor='w',pady=8)
@@ -173,10 +187,9 @@ class Desktop:
         accounts=ttk.Frame(self.tabs,padding=8);self.tabs.add(accounts,text='Administration')
         self.account_rows={}
         self.account_load=ttk.Button(accounts,text='Charger les utilisateurs (admin)',command=self.load_accounts);self.account_load.pack(anchor='w')
-        self.account_tree=ttk.Treeview(accounts,columns=('user','role','tenant','active'),show='headings',height=8,selectmode='browse')
+        self.account_tree=scrollable_widget(accounts,ttk.Treeview,columns=('user','role','tenant','active'),show='headings',height=8,selectmode='browse')
         for k,h in zip(('user','role','tenant','active'),('Utilisateur','Rôle','Entreprise','État')):
             self.account_tree.heading(k,text=h);self.account_tree.column(k,width=170)
-        self.account_tree.pack(fill='both',expand=True,pady=8)
         self.account_tree.bind('<<TreeviewSelect>>',lambda e:self.sync())
         entry=ttk.Frame(accounts);entry.pack(fill='x')
         self.account_fields={}
@@ -202,10 +215,9 @@ class Desktop:
         self.discovery_store.set('My');self.discovery_store.pack(side='left',padx=6)
         self.discovery_button=ttk.Button(scopes,text='Observer les certificats',command=self.collect_discovery);self.discovery_button.pack(side='left')
         self.discovery_summary=ttk.Label(discovery,text='',wraplength=940);self.discovery_summary.pack(anchor='w',pady=8)
-        self.discovery_tree=ttk.Treeview(discovery,columns=('fingerprint','key','signature'),show='headings')
+        self.discovery_tree=scrollable_widget(discovery,ttk.Treeview,columns=('fingerprint','key','signature'),show='headings')
         for k,h,w in (('fingerprint','SHA-256 du certificat',440),('key','Clé publique',150),('signature','Signature',150)):
             self.discovery_tree.heading(k,text=h);self.discovery_tree.column(k,width=w)
-        self.discovery_tree.pack(fill='both',expand=True)
         self.discovery_tree.configure(selectmode='browse')
         self.discovery_tree.bind('<<TreeviewSelect>>',lambda e:self.sync())
         self.discovery_draft=ttk.Button(discovery,text='Préparer un actif à partir de la sélection',command=self.draft_discovery);self.discovery_draft.pack(anchor='w',pady=6)
@@ -219,21 +231,20 @@ class Desktop:
         self.tls_port=ttk.Entry(tls_controls,width=7);self.tls_port.insert(0,'443');self.tls_port.pack(side='left',padx=6)
         self.tls_button=ttk.Button(tls_controls,text='Observer TLS',command=self.collect_tls);self.tls_button.pack(side='left')
         self.tls_draft=ttk.Button(tls,text='Préparer un actif TLS',command=self.draft_tls);self.tls_draft.pack(anchor='w',pady=6)
-        self.tls_text=tk.Text(tls,wrap='word',state='disabled');self.tls_text.pack(fill='both',expand=True,pady=8)
+        self.tls_text=scrollable_widget(tls,tk.Text,wrap='word',state='disabled')
         self.discovery_location.bind('<<ComboboxSelected>>',self.discovery_scope_changed)
         self.discovery_store.bind('<<ComboboxSelected>>',self.discovery_scope_changed)
         self.tenant.bind('<<ComboboxSelected>>',self.tenant_changed)
         self.metrics=ttk.Label(overview,text='',wraplength=940);self.metrics.pack(anchor='w',pady=4)
         self.limits=ttk.Label(overview,text='Inventaire déclaré, non vérifié. Horizon hypothétique. Calendrier minimal sans contrainte de ressources.',wraplength=940);self.limits.pack(anchor='w',pady=4)
         columns=('asset','algorithm','classification','criticality','finish')
-        self.tree=ttk.Treeview(overview,columns=columns,show='headings',height=10)
+        self.tree=scrollable_widget(overview,ttk.Treeview,columns=columns,show='headings',height=10)
         for k,h,w in zip(columns,('Actif','Algorithme','Classification','Criticité','Fin (mois)'),(140,140,270,70,90)):
             self.tree.heading(k,text=h);self.tree.column(k,width=w,stretch=True)
-        self.tree.pack(fill='both',expand=True)
         self.detail=ttk.Label(overview,text='',wraplength=940);self.detail.pack(anchor='w',pady=6)
         self.rows={}
         self.tree.bind('<<TreeviewSelect>>',self.select_asset)
-        self.report=tk.Text(raw,wrap='word',state='disabled');self.report.pack(fill='both',expand=True)
+        self.report=scrollable_widget(raw,tk.Text,wrap='word',state='disabled')
         self.status=ttk.Label(frame,text='Déconnecté');self.status.pack(anchor='w',pady=8)
         root.protocol('WM_DELETE_WINDOW',self.close)
         self.timer=None
@@ -244,6 +255,9 @@ class Desktop:
             self.root.after_cancel(self.timer);self.timer=None
     def sync(self):
         active=self.client.token is not None
+        tenant=self.tenant.get()
+        revision=self.client.tenants.get(tenant) if active else None
+        self.scope_label.configure(text=f'Entreprise : {tenant}  |  Révision sélectionnée : {revision}' if revision is not None else 'Aucune entreprise sélectionnée')
         self.connect.configure(state='normal' if not active and not self.pending else 'disabled')
         self.disconnect.configure(state='normal' if active and not self.pending else 'disabled')
         self.read_button.configure(state='normal' if active and not self.pending and self.tenant.get() in self.client.tenants else 'disabled')
@@ -508,6 +522,7 @@ class Desktop:
         self.detail.configure(text='' if row is None else row['action']+' | Dépendances : '+(', '.join(row['dependencies']) or 'aucune')+' | Marge scénario : '+str(row['margin']))
     def present(self,value,tenant):
         model=dashboard(value,tenant)
+        self.display('')
         self.metrics.configure(text=f"{model['tenant']} — {model['size']} actifs | Horizon {model['horizon'][0]}–{model['horizon'][1]} mois | Chemin critique minimal : {model['critical_path']} mois\n"+' · '.join(f"{LABELS[k][0]} : {n}" for k,n in model['counts'].items()))
         for row in model['rows']:
             item=self.tree.insert('','end',values=(row['id'],row['algorithm'],row['label'],row['criticality'],row['finish']))
