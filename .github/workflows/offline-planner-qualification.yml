@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/offline-planner-qualification.yml'
       - 'qryptpath/offline_planner.py'
+      - 'qryptpath/msp_pilot.py'
       - 'tests/test_offline_planner.py'
 permissions:
   contents: read
@@ -36,4 +37,4 @@ jobs:
           $ErrorActionPreference='Stop'
           python -B -m unittest discover -s tests -p test_offline_planner.py -v
           if ($LASTEXITCODE -ne 0) { throw 'offline planner tests failed' }
-          Write-Output 'OFFLINE_PLANNER_QUALIFICATION_OK tests=5 native_tk=true no_service=true no_external_data=true'
+          Write-Output 'OFFLINE_PLANNER_QUALIFICATION_OK tests=7 native_tk=true no_service=true no_external_data=true'
