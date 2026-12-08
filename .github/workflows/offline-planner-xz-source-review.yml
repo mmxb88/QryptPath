@@ -1,0 +1,86 @@
+name: Review exact CPython XZ source configuration
+on:
+  push:
+    branches: [product/offline-planner-r1]
+    paths: ['.github/workflows/offline-planner-xz-source-review.yml']
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Retrieve pinned upstream source snapshots
+        shell: bash
+        run: |
+          set -euo pipefail
+          python_commit=b703b2c5e704341d61e367b9b940b77ed11dded0
+          xz_commit=c6bc0c612605622aaef101a33a751f9de2ecc193
+          git init python-source
+          git -C python-source fetch --depth=1 https://github.com/python/cpython.git "$python_commit"
+          test "$(git -C python-source rev-parse FETCH_HEAD)" = "$python_commit"
+          git init xz-source
+          git -C xz-source fetch --depth=1 https://github.com/python/cpython-source-deps.git "$xz_commit"
+          test "$(git -C xz-source rev-parse FETCH_HEAD)" = "$xz_commit"
+      - name: Inventory declared XZ translation units and headers
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import collections, hashlib, json, pathlib, re, subprocess, xml.etree.ElementTree as ET
+          PYTHON='b703b2c5e704341d61e367b9b940b77ed11dded0'
+          XZ='c6bc0c612605622aaef101a33a751f9de2ecc193'
+          def read(repo, rev, path):
+              data=subprocess.check_output(['git','-C',repo,'show',rev+':'+path])
+              if len(data)>8*1024*1024: raise ValueError('source capacity')
+              return data
+          def blob(data):
+              return hashlib.sha1(b'blob '+str(len(data)).encode()+bytes([0])+data).hexdigest()
+          project=read('python-source',PYTHON,'PCbuild/liblzma.vcxproj')
+          assert blob(project)=='9793869232849596ef99413d7737ac8a73549d12'
+          root=ET.fromstring(project)
+          ns={'m':'http://schemas.microsoft.com/developer/msbuild/2003'}
+          files=[]
+          for kind in ('ClCompile','ClInclude'):
+              for node in root.findall('.//m:'+kind,ns):
+                  raw=node.get('Include')
+                  if not raw: continue
+                  if not raw.startswith('$(lzmaDir)'): raise ValueError('unexpected project path')
+                  path=raw[len('$(lzmaDir)'):].replace(chr(92),'/')
+                  posix=pathlib.PurePosixPath(path)
+                  if posix.is_absolute() or '..' in posix.parts: raise ValueError('path')
+                  files.append((kind,path))
+          assert len(files)==len(set(files))
+          assert sum(k=='ClCompile' for k,p in files)==73
+          copying=read('xz-source',XZ,'COPYING')
+          assert blob(copying)=='20e60d5b2427334e1fec6701e7c5ad0da0bc8a5d'
+          records=[]
+          for kind,path in files:
+              data=read('xz-source',XZ,path)
+              # Read source text only; do not compile, execute or import upstream code.
+              s=data.decode('utf-8',errors='replace')
+              lead=s[:12000]
+              lines=lead.splitlines()[:80]
+              header=[line.strip() for line in lines if re.search(r'public domain|copyright|licen[sc]e|permission|SPDX|GNU General Public|all rights reserved|redistribut',line,re.I)]
+              if any(re.search(r'GNU (Lesser )?General Public|SPDX.*GPL',l,re.I) for l in header):
+                  classification='copyleft-reference-review'
+              elif any(re.search(r'public domain',l,re.I) for l in header):
+                  classification='explicit-public-domain-reference'
+              elif header:
+                  classification='other-license-or-copyright-reference-review'
+              else:
+                  classification='no-explicit-license-in-scanned-header-review'
+              records.append(dict(kind=kind,path=path,git_blob=blob(data),sha256=hashlib.sha256(data).hexdigest(),bytes=len(data),header_evidence=header,classification=classification))
+          counts={kind:dict(collections.Counter(r['classification'] for r in records if r['kind']==kind)) for kind in ('ClCompile','ClInclude')}
+          out=pathlib.Path('evidence');out.mkdir()
+          report=dict(schema='qryptpath-xz-source-review-1',cpython_commit=PYTHON,xz_commit=XZ,project_blob=blob(project),copying_blob=blob(copying),counts=counts,files=records,source_configuration_only=True,transitive_header_closure_verified=False,binary_build_attestation=False,license_review_complete=False,redistribution_authorized=False)
+          (out/'xz-source-review.json').write_text(json.dumps(report,sort_keys=True,indent=2)+'\n',encoding='utf-8')
+          print('XZ_SOURCE_REVIEW_OK declared_units=73 declared_headers='+str(sum(k=='ClInclude' for k,p in files))+' counts='+json.dumps(counts,sort_keys=True))
+          PY
+      - name: Retain source review metadata only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: QryptPath-xz-source-review
+          path: evidence/xz-source-review.json
+          if-no-files-found: error
+          retention-days: 14
