@@ -3,6 +3,7 @@
 Nothing is automatically persisted. Saving creates a new plaintext JSON file.
 """
 import copy
+import csv
 import json
 from pathlib import Path
 from .core import identifier, plan, MAX_ASSETS
@@ -83,6 +84,7 @@ def build_editor(window,on_saved=None):
             self.dirty=False
             self.selected=None
             self.saved_path=None
+            self.form_baseline=None
             window.title("QryptPath — Éditeur d’inventaire")
             window.geometry("1000x650")
             window.minsize(850,590)
@@ -135,24 +137,37 @@ def build_editor(window,on_saved=None):
                      "asset not found":"Sélectionnez un actif existant."}.get(str(exc),input_guidance(exc))
             self.status.set(message)
 
+        def form_changed(self):
+            return self.form_baseline is not None and self.form_baseline != {k:v.get() for k,v in self.vars.items()}
+
+        def discard_form_ok(self):
+            return not self.form_changed() or messagebox.askyesno("Fiche non validée","Abandonner les modifications non validées de la fiche actuelle ?",parent=window)
+
         def discard_ok(self):
-            return not self.dirty or messagebox.askyesno("Modifications non enregistrées","Abandonner les modifications validées en mémoire ?",parent=window)
+            return not (self.dirty or self.form_changed() or self.tenant.get()!=self.model.snapshot()["tenant"]) or messagebox.askyesno("Modifications non enregistrées","Abandonner les modifications en mémoire et les champs non validés ?",parent=window)
 
         def refresh(self):
             self.tree.delete(*self.tree.get_children())
             for a in self.model.snapshot()["assets"]:
                 self.tree.insert("","end",iid=a["id"],values=(a["id"],a["role"],a["algorithm"]))
-            self.new()
+            self.new(force=True)
 
-        def new(self):
+        def new(self,force=False):
+            if not force and not self.discard_form_ok():return
             self.selected=None
             self.id_entry.configure(state="normal")
             for k,v in self.vars.items():v.set({"role":"unknown","algorithm":"unknown","duration_months":"0","criticality":"3","evidence":"unverified"}.get(k,""))
             for i in self.tree.selection():self.tree.selection_remove(i)
+            self.form_baseline={k:v.get() for k,v in self.vars.items()}
 
         def select(self,event=None):
             ids=self.tree.selection()
             if not ids:return
+            if ids[0]==self.selected:return
+            if not self.discard_form_ok():
+                if self.selected is not None:self.tree.selection_set(self.selected)
+                else:self.tree.selection_remove(*ids)
+                return
             a=next((a for a in self.model.snapshot()["assets"] if a["id"]==ids[0]),None)
             if a is None:return
             self.selected=a["id"]
@@ -160,6 +175,7 @@ def build_editor(window,on_saved=None):
                 value=a[k]
                 v.set("|".join(value) if k=="depends_on" else "" if value is None else str(value))
             self.id_entry.configure(state="readonly")
+            self.form_baseline={k:v.get() for k,v in self.vars.items()}
 
         def set_tenant(self):
             try:self.model.set_tenant(self.tenant.get())
@@ -181,6 +197,7 @@ def build_editor(window,on_saved=None):
 
         def remove(self):
             if self.selected is None:return
+            if not self.discard_form_ok():return
             if not messagebox.askyesno("Retirer un actif","Retirer l’actif de cet inventaire en mémoire ?",parent=window):return
             try:self.model.remove(self.selected)
             except ValueError as exc:self.status_error(exc);return
@@ -198,14 +215,16 @@ def build_editor(window,on_saved=None):
             if not p:return
             if not messagebox.askyesno("Autorisation","Confirmez-vous le droit de traiter cet inventaire dans cet environnement ?",parent=window):return
             try:self.model.load(p,self.tenant.get() if Path(p).suffix.lower()==".csv" else None,authorized=True)
-            except (OSError,ValueError,TypeError,RecursionError) as exc:self.status_error(exc);return
+            except (OSError,ValueError,TypeError,RecursionError,csv.Error) as exc:self.status_error(exc);return
             self.tenant.set(self.model.snapshot()["tenant"]);self.dirty=False;self.refresh()
             self.status.set("Inventaire importé. Le fichier original n’est jamais modifié.")
 
         def save(self):
+            if self.form_changed():
+                self.status.set("Validez ou abandonnez les modifications de la fiche avant l’enregistrement.");return
             if self.tenant.get()!=self.model.snapshot()["tenant"]:
                 self.status.set("Appliquez d’abord le périmètre.");return
-            if not messagebox.askyesno("Inventaire en clair","Enregistrer les actifs validés dans un nouveau fichier privé autorisé ? Les champs non validés ne seront pas enregistrés.",parent=window):return
+            if not messagebox.askyesno("Inventaire en clair","Enregistrer les actifs validés dans un nouveau fichier privé autorisé ? ",parent=window):return
             p=filedialog.asksaveasfilename(parent=window,defaultextension=".json",filetypes=[("JSON","*.json")])
             if not p:return
             try:self.model.save(p,plaintext_confirmed=True)
