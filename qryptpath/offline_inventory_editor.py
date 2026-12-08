@@ -114,6 +114,8 @@ def build_editor(window,on_saved=None):
             self.mapping_button.pack(side="right")
             self.register_button=ttk.Button(scope,text="Registre des observations…",command=self.open_register)
             self.register_button.pack(side="right",padx=5)
+            self.ssh_button=ttk.Button(scope,text="Clés SSH…",command=self.open_ssh)
+            self.ssh_button.pack(side="right",padx=5)
             ttk.Label(scope,text="Périmètre").pack(side="left",padx=(0,4))
             self.tenant=tk.StringVar(master=window,value="inventory")
             ttk.Entry(scope,textvariable=self.tenant,width=22).pack(side="left")
@@ -184,12 +186,17 @@ def build_editor(window,on_saved=None):
                 self.status.set("Appliquez le périmètre avant d’ouvrir le registre.");return
             self.open_acquisition(register=True)
 
-        def open_acquisition(self,collector=None,*,tls=False,batch=False,public_certificates=False,components=False,mappings=False,register=False):
+        def open_ssh(self):
+            self.open_acquisition(ssh=True)
+
+        def open_acquisition(self,collector=None,*,tls=False,batch=False,public_certificates=False,components=False,mappings=False,register=False,ssh=False):
             if self.revoked:return
             if self.acquisition_window is not None:
                 self.acquisition_window.lift();return
             if not self.discard_form_ok():return
-            if register:
+            if ssh:
+                from .offline_ssh_keys import build_ssh_view as build_acquisition
+            elif register:
                 from .offline_observation_register import build_register_view as build_acquisition
             elif mappings:
                 from .offline_process_mappings import build_mapping_view as build_acquisition
