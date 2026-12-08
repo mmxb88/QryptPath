@@ -332,6 +332,12 @@ The [Windows/Linux application qualification 48181499081](https://github.com/mmx
 
 Both evidence archives were downloaded and independently CRC and SHA-256 checked. Linux [16227821121](https://github.com/mmxb88/QryptPath/actions/runs/48181499081/artifacts/16227821121), 614 bytes, SHA-256 14e9214687afa3b03233c8d0a5133600252a1ea81b0e9186220e17831383fc84; Windows [16227711299](https://github.com/mmxb88/QryptPath/actions/runs/48181499081/artifacts/16227711299), 647 bytes, SHA-256 e7c26f3c1fd4b6e4439b37ae7dc592dd55910efff73394a974690bb4c072c7e3. Each contains only mapping.json and qualification.json. Neither qualifies a production application.
 
+### Offline RPM package inventory
+
+On an authorized RPM-based host, an operator may explicitly export package metadata using `rpm -qa --qf '%{NAME}\\t%{EPOCHNUM}:%{VERSION}-%{RELEASE}\\t%{ARCH}\\n' > packages.tsv` in a private directory. QryptPath never invokes rpm itself. Import the selected TSV with `python -B -m qryptpath.offline_crypto_components --rpm-tsv packages.tsv --authorized --output rpm-components.json` or through the component inventory view. The parser accepts bounded three-column UTF-8 records, requires a final newline and validates epoch-version-release and architecture. Recognized package names are an explicit subset, not complete cryptographic inventory; multiple installed versions of the same name and architecture are refused as ambiguous in schema v1 rather than silently collapsed. Distinct architectures remain separate. The source is recorded as rpm-query. No proof of installed file contents, actual usage, vulnerability or PQC support is implied.
+
+The [two-platform qualification 48181941031](https://github.com/mmxb88/QryptPath/actions/runs/48181941031) passed at 85efaf71d76e2d981962402ae1c6c3b8574475eb. Each platform accepted four synthetic records, rejected six invalid inputs, refused missing consent and overwrite, admitted four register rows and exported four CycloneDX library components. No live RPM host was queried. Both four-file evidence ZIPs were independently CRC and SHA-256 verified: Windows 16228026450 (1,867 bytes, 93c479257626f4563b62c68ec417afb14a52f9cdad1c7ae4d225844f6a4a8af4) and Linux 16227306150 (1,833 bytes, 4c16e53921d2e3d9643e48a633b1fa7a4a18d0f78cab846c26ecf8d320c6a0e3). A separate native desktop regression exercises consent, TSV import, JSON export, invalidation on malformed input and lock revocation; its results remain to be checked.
+
 ## CSV fields
 
 | Field | Meaning |
