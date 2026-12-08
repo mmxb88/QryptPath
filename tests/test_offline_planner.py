@@ -370,6 +370,44 @@ class PlannerTests(unittest.TestCase):
             print("OFFLINE_DASHBOARD_NATIVE_OK full_inventory=5 filtered=1 full_export=5 lock_cleared=true")
         finally:root.destroy()
 
+    def test_timeline_dependency_bounds(self):
+        self.assess()
+        d=self.s.timeline()
+        self.assertEqual(d["critical_path"],18)
+        rows={r["id"]:r for r in d["rows"]}
+        for k,start,end in (("ca",0,8),("gateway",8,12),("legacy-vpn",12,18)):
+            self.assertEqual((rows[k]["start"],rows[k]["finish"],rows[k]["float_months"]),(start,end,0))
+        self.assertEqual(rows["storage"]["float_months"],18)
+        self.assertEqual(rows["lab-kem"]["duration"],0)
+        self.assertEqual(rows["gateway"]["dependencies"],["ca"])
+        self.s.clear()
+        with self.assertRaises(ValueError):self.s.timeline()
+
+    def test_timeline_native_filters_and_lock(self):
+        import tkinter as tk
+        root=tk.Tk()
+        try:
+            app=build_desktop(root)
+            app.file.set(str(self.csv));app.tenant.set("demo-only");app.authorized.set(True)
+            app.analyze_button.invoke();app.timeline_button.invoke();root.update()
+            v=app.timeline_view
+            self.assertIsNotNone(v)
+            self.assertEqual(len(v.visible),5)
+            v.critical.set(True)
+            self.assertEqual(len(v.visible),3)
+            v.query.set("gateway")
+            self.assertEqual({r["id"] for r in v.visible},{"gateway","legacy-vpn"})
+            v.select(v.visible[0])
+            self.assertIn("Dépendances",v.detail.get())
+            app.lock()
+            self.assertTrue(v.revoked)
+            self.assertIsNone(v.data)
+            self.assertEqual(v.visible,[])
+            self.assertIsNone(app.timeline_window)
+            self.assertEqual(str(app.timeline_button.cget("state")),"disabled")
+            print("OFFLINE_TIMELINE_NATIVE_OK dependency_bound=18 critical_rows=3 lock_revoked=true")
+        finally:root.destroy()
+
     def test_native_window_and_stale_export(self):
         import tkinter as tk
         root=tk.Tk()
