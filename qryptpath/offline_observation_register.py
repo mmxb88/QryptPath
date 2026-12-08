@@ -155,3 +155,107 @@ class ObservationRegister:
             if base64.b64encode(payload).decode("ascii")!=x["data"] or hashlib.sha256(payload).hexdigest()!=x["sha256"]:raise ValueError("source digest mismatch")
             if not r.add(x["machine"],payload,authorized=True):raise ValueError("duplicate source")
         return r
+
+
+def build_register_view(window,on_draft=None,*,tenant):
+    import tkinter as tk
+    from tkinter import ttk,filedialog,messagebox
+    class View:
+        def __init__(self):
+            self.model=ObservationRegister(tenant)
+            self.revoked=False;self.generation=0;self.dirty=False
+            window.title("QryptPath — Registre des observations")
+            window.geometry("1100x680");window.minsize(820,520)
+            outer=ttk.Frame(window,padding=14);outer.pack(fill="both",expand=True)
+            ttk.Label(outer,text="Centre d’acquisition multi-machines",font=("TkDefaultFont",16,"bold")).pack(anchor="w")
+            ttk.Label(outer,text="Périmètre : "+tenant+" · Sources déclarées non authentifiées · Aucun actif créé automatiquement.",wraplength=800).pack(anchor="w",pady=5)
+            bar=ttk.Frame(outer);bar.pack(fill="x",pady=5)
+            self.machine=tk.StringVar(master=window)
+            ttk.Label(bar,text="Alias machine").pack(side="left")
+            ttk.Entry(bar,textvariable=self.machine,width=20).pack(side="left",padx=4)
+            self.import_button=ttk.Button(bar,text="Ajouter une observation…",command=self.load);self.import_button.pack(side="left",padx=4)
+            self.open_button=ttk.Button(bar,text="Ouvrir registre…",command=self.restore);self.open_button.pack(side="left",padx=4)
+            self.save_button=ttk.Button(bar,text="Enregistrer registre…",command=self.save,state="disabled");self.save_button.pack(side="left",padx=4)
+            self.consent=tk.BooleanVar(master=window,value=False)
+            ttk.Checkbutton(outer,text="Je suis autorisé à importer ces observations dans ce périmètre.",variable=self.consent).pack(anchor="w")
+            self.status=tk.StringVar(master=window,value="Ajoutez les instantanés JSON des collecteurs, machine par machine.")
+            ttk.Label(outer,textvariable=self.status,wraplength=800).pack(anchor="w",pady=5)
+            pane=ttk.Frame(outer);pane.pack(fill="both",expand=True)
+            pane.columnconfigure(0,weight=1);pane.rowconfigure(0,weight=1)
+            self.tree=ttk.Treeview(pane,columns=("machine","kind","identity","sources"),show="headings",selectmode="browse")
+            for key,label,width in (("machine","Machine",140),("kind","Type",125),("identity","Observation",480),("sources","Sources",70)):
+                self.tree.heading(key,text=label);self.tree.column(key,width=width,minwidth=60)
+            self.tree.grid(row=0,column=0,sticky="nsew")
+            y=ttk.Scrollbar(pane,orient="vertical",command=self.tree.yview);y.grid(row=0,column=1,sticky="ns")
+            x=ttk.Scrollbar(pane,orient="horizontal",command=self.tree.xview);x.grid(row=1,column=0,sticky="ew")
+            self.tree.configure(yscrollcommand=y.set,xscrollcommand=x.set)
+            self.tree.bind("<<TreeviewSelect>>",self.detail)
+            self.details=tk.Text(outer,height=5,wrap="word",state="disabled");self.details.pack(fill="x",pady=5)
+            ttk.Label(outer,text="Le registre contient les sources originales encodées en base64, non chiffrées. Stockez-le dans un dossier privé. Les empreintes ne prouvent pas l’authenticité des sources.",wraplength=800).pack(anchor="w")
+            ttk.Button(outer,text="Fermer",command=self.close).pack(anchor="e",pady=4)
+            self.machine.trace_add("write",self.scope_changed)
+            self.consent.trace_add("write",self.consent_changed)
+            window.protocol("WM_DELETE_WINDOW",self.close)
+        def scope_changed(self,*_):
+            if self.revoked:return
+            self.generation+=1;self.consent.set(False)
+        def consent_changed(self,*_):
+            if not self.revoked:self.generation+=1
+        def set_detail(self,value):
+            self.details.configure(state="normal");self.details.delete("1.0","end")
+            if value:self.details.insert("1.0",value)
+            self.details.configure(state="disabled")
+        def refresh(self):
+            self.tree.delete(*self.tree.get_children());self.set_detail("")
+            r=self.model.snapshot()
+            labels={"certificate":"Certificat","component":"Composant","mapping":"Bibliothèque","tls":"TLS observé","tls-refused":"TLS refusé"}
+            for i,row in enumerate(r["rows"]):
+                self.tree.insert("","end",iid=str(i),values=(row["machine"],labels[row["kind"]],row["identity"],len(row["sources"])))
+            self.save_button.configure(state="normal" if r["sources"] else "disabled")
+            self.status.set(f"{r['sources']} sources · {len(r['rows'])} observations distinctes · {len({x['machine'] for x in r['rows']})} machines avec observations.")
+        def detail(self,event=None):
+            if self.revoked or not self.tree.selection():return
+            rows=self.model.snapshot()["rows"]
+            index=int(self.tree.selection()[0])
+            if index<len(rows):self.set_detail(json.dumps(rows[index],ensure_ascii=False,indent=2))
+        def load(self):
+            if self.revoked or not self.consent.get():return
+            try:machine=identifier(self.machine.get())
+            except ValueError:self.status.set("Alias machine invalide.");return
+            g=self.generation
+            p=filedialog.askopenfilename(parent=window,filetypes=[("JSON","*.json")])
+            if not p or self.revoked or g!=self.generation:return
+            try:added=self.model.add(machine,read_selected_file(p,limit=MAX_SOURCE),authorized=True)
+            except (OSError,ValueError,TypeError,RecursionError):
+                self.status.set("Source refusée : format, taille ou métadonnées incohérentes.");return
+            if added:self.dirty=True;self.refresh()
+            else:self.status.set("Cette source exacte existe déjà pour cet alias.")
+        def discard_ok(self):
+            return not self.revoked and (not self.dirty or messagebox.askyesno("Registre non enregistré","Abandonner les modifications non enregistrées ?",parent=window)) and not self.revoked
+        def restore(self):
+            if self.revoked or not self.consent.get():return
+            g=self.generation
+            if not self.discard_ok() or g!=self.generation:return
+            p=filedialog.askopenfilename(parent=window,filetypes=[("Registre JSON","*.json")])
+            if not p or self.revoked or g!=self.generation:return
+            try:r=ObservationRegister.restore(read_selected_file(p,limit=MAX_REGISTER),tenant,authorized=True)
+            except (OSError,ValueError,TypeError,RecursionError):
+                self.status.set("Registre refusé : périmètre différent, source altérée ou format invalide.");return
+            self.model=r;self.dirty=False;self.refresh()
+        def save(self):
+            if self.revoked or not self.model.snapshot()["sources"]:return
+            g=self.generation
+            if not messagebox.askyesno("Registre en clair","Ce fichier contient les sources originales. Confirmez un dossier privé autorisé.",parent=window):return
+            if self.revoked or g!=self.generation:return
+            p=filedialog.asksaveasfilename(parent=window,defaultextension=".json",filetypes=[("JSON","*.json")])
+            if not p or self.revoked or g!=self.generation:return
+            try:self.model.save(p,plaintext_confirmed=True)
+            except (OSError,ValueError):self.status.set("Enregistrement refusé : nouveau fichier JSON requis.");return
+            self.dirty=False;self.status.set("Registre enregistré. Protégez l’accès au fichier.")
+        def revoke(self):
+            self.revoked=True;self.generation+=1;self.dirty=False
+            self.model.clear();self.tree.delete(*self.tree.get_children());self.set_detail("")
+            self.machine.set("");self.consent.set(False)
+        def close(self):
+            if self.discard_ok():self.revoke();window.destroy()
+    return View()
