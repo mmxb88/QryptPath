@@ -33,6 +33,9 @@ def review(register,as_of,renewal_days=90):
             if "quantum-vulnerable-algorithm-reported" in classes:priority="classical-review"
             elif classes=={"pqc-algorithm-reported"}:priority="pqc-reported-review"
             else:priority="unknown-review"
+        elif kind=="adcs-template":
+            from .offline_adcs import ALGORITHMS
+            priority="classical-review" if d["asymmetric_algorithm"] in ALGORITHMS else "unknown-review"
         elif kind=="ssh-key":
             priority="classical-review" # validated classical public-key record
         elif kind=="tls":
