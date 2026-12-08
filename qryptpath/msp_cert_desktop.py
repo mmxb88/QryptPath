@@ -60,8 +60,8 @@ class CertificateSession:
             body=json.dumps(self.report,ensure_ascii=False,indent=2,sort_keys=True)
         else:
             raise ValueError('unknown output format')
-        with Path(path).open('x',encoding='utf-8',newline='\n') as f:
-            f.write(body+'\n')
+        from .msp_report_publish import publish_report
+        publish_report(path,(body+'\n').encode('utf-8'))
 
 
 def open_window(parent):
@@ -82,6 +82,7 @@ def open_window(parent):
             self.language=tk.StringVar(value='fr')
             self.status=tk.StringVar(value='Importez un rapport ou choisissez un magasin local autorisé.')
             self.busy=False
+            self.generation=0
             self.results=Queue()
             page=ttk.Frame(self.win,padding=16)
             page.pack(fill='both',expand=True)
@@ -127,6 +128,7 @@ def open_window(parent):
                 v.trace_add('write',self.invalidate)
 
         def invalidate(self,*args):
+            self.generation+=1
             self.session.clear()
             rows=self.tree.get_children()
             if rows: self.tree.delete(*rows)
@@ -158,17 +160,22 @@ def open_window(parent):
         def collect(self):
             if self.busy or sys.platform!='win32': return
             location,store=self.location.get(),self.store.get()
+            generation=self.generation
             if not messagebox.askyesno('Collecte locale',f'Autorisez-vous la lecture seule de {location} / {store} sur cet ordinateur ?',parent=self.win): return
+            if self.busy or generation!=self.generation or (location,store)!=(self.location.get(),self.store.get()):return
             self.invalidate()
+            self.collection_generation=self.generation
             self.busy=True
             for widget in (self.collect_button,self.import_button,self.loc_box,self.store_box):
                 widget.configure(state='disabled')
             self.status.set('Collecte locale en cours…')
             def worker():
                 try: self.results.put((True,collect_windows(location,store)))
-                except (ValueError,TypeError,OSError,subprocess.SubprocessError,RecursionError):
+                except Exception:
                     self.results.put((False,None))
-            Thread(target=worker,daemon=True).start()
+            try:Thread(target=worker,daemon=True).start()
+            except Exception:
+                self.results.put((False,None))
             self.win.after(100,self.poll)
 
         def poll(self):
@@ -181,13 +188,15 @@ def open_window(parent):
             self.import_button.configure(state='normal')
             self.loc_box.configure(state='readonly')
             self.store_box.configure(state='readonly')
-            if ok: self.show(r)
+            if ok and self.collection_generation==self.generation: self.show(r)
             else: self.status.set('Collecte refusée ou indisponible. Vérifiez les droits et la politique PowerShell.')
 
         def save(self,fmt):
             if self.busy or self.session.report is None: return
+            generation=self.generation
+            report=self.session.report
             path=filedialog.asksaveasfilename(parent=self.win,defaultextension='.'+fmt,filetypes=[(fmt.upper(),'*.'+fmt)])
-            if not path: return
+            if not path or self.busy or generation!=self.generation or report is not self.session.report:return
             try: self.session.export(path,fmt,self.language.get())
             except (OSError,ValueError):
                 messagebox.showerror('Export refusé','Choisissez un nouveau fichier accessible.',parent=self.win)
