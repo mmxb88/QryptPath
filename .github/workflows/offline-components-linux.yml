@@ -1,0 +1,41 @@
+name: QryptPath Linux crypto component inventory
+on:
+  push:
+    branches: [product/offline-planner-r1]
+    paths: ['.github/workflows/offline-components-linux.yml','qryptpath/offline_crypto_components.py']
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.14.10'
+      - name: Fetch exact source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Read actual Debian package metadata and independently compare installed versions
+        shell: bash
+        working-directory: source
+        run: |
+          set -euo pipefail
+          python -B -m qryptpath.offline_crypto_components --dpkg-status /var/lib/dpkg/status --authorized --output components.json
+          python -B - <<'PY'
+          import subprocess
+          from pathlib import Path
+          from qryptpath.offline_crypto_components import parse_snapshot
+          r=parse_snapshot(Path('components.json').read_bytes())
+          assert r['total']>0 and not r['usage_verified'] and not r['vulnerability_assessed']
+          for row in r['rows']:
+              result=subprocess.run(['/usr/bin/dpkg-query','-W','-f=${Status}|${Version}|${Architecture}',row['name']+':'+row['architecture']],check=True,capture_output=True,text=True,timeout=10)
+              assert result.stdout=='install ok installed|'+row['version']+'|'+row['architecture'], 'package metadata mismatch'
+          print('OFFLINE_LINUX_COMPONENTS_OK count='+str(r['total'])+' independent_dpkg_version_match=true usage_unverified=true')
+          PY
+          rm components.json
