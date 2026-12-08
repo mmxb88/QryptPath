@@ -32,7 +32,7 @@ The result is an observation queue of certificate SHA-256 fingerprints and two r
 
 Select an observation, choose the role that you have independently confirmed (unknown if uncertain), and prefill a draft. Explicitly enter a migration duration and criticality, review dependencies and confidentiality lifetime, then validate the asset. Do not assume a certificate is a distinct application asset. Repeat for the relevant assets; the editor refuses an existing generated identifier rather than replacing it. Save the inventory as a new JSON file, authorize processing and analyze. The observation JSON export is separate, plaintext and is not directly a migration inventory. Use only an approved private directory.
 
-Acquisition is newly integrated on the candidate branch, with real local Windows collector qualification and synthetic graphical handoff tests in CI. No Linux, network-wide, Active Directory, SSH or automatic application mapping coverage is asserted. The standalone profile still does not acquire inventories automatically without an explicit operator action.
+Acquisition is newly integrated on the candidate branch, with real local Windows collector qualification and synthetic graphical handoff tests in CI. No network-wide, Active Directory, SSH or automatic application discovery coverage is asserted. The standalone profile still does not acquire inventories automatically without an explicit operator action.
 
 ## Acquiring a TLS endpoint observation
 
@@ -84,7 +84,11 @@ python -B -m qryptpath.offline_process_mappings --pid PID --alias app-a --author
 
 Replace PID with the selected process ID. Import the metadata file using **Cartographie applicative…** in the editor. The collector reads only bounded procfs metadata (status, stat and maps), not process memory, environment, command line or private keys. It refuses unstable mappings, changed process identity or mismatched user IDs. Only allowlisted shared-library basenames and the deleted-file indicator are exported, together with the operator's alias. Paths and memory addresses are omitted. A filename does not establish a loaded library's exact version, provenance, cryptographic operations or security. Statically linked and non-allowlisted libraries are outside coverage. A mapping to a deleted file requires review. Imported observations are unverified and do not create planning assets automatically.
 
-This new candidate feature requires real Linux and native Windows import qualification.
+The Linux mapping collector passed [run 48136242883](https://github.com/mmxb88/QryptPath/actions/runs/48136242883): libssl and libcrypto were actually mapped in an owned laboratory process. The graphical import passed [run 48136265610](https://github.com/mmxb88/QryptPath/actions/runs/48136265610), 32 tests.
+
+### Windows process mapping
+
+The same CLI command selects the Windows backend automatically on Windows. The **Cartographie applicative…** window also accepts an explicit PID and operator-defined alias, with consent reset whenever either changes. Windows uses Tool Help module snapshots and compares process user SIDs using read-only token queries. It requests limited process query and synchronization rights, not VM read access or debug privileges. Two snapshots must agree and the original process must still be running. No arbitrary memory, module contents, full paths, token values or PID are exported. Recognized DLL basenames include CNG/CryptoAPI, Schannel and selected OpenSSL-family libraries. Windows cannot establish the deleted-file state using this adapter, so it is represented as null. Protected, inaccessible, cross-user or unstable processes are refused. This new backend awaits native qualification; it is not proof that a mapped module performs a cryptographic operation.
 
 ## CSV fields
 
