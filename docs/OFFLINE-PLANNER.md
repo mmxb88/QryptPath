@@ -145,7 +145,13 @@ For an authorized local store:
 python -B -m qryptpath.offline_pki --location LocalMachine --store Root --authorized --output pki.json
 ```
 
-Import the JSON into **Registre des observations…** or include `{"kind":"windows-pki","location":"LocalMachine","store":"Root"}` in a one-shot manifest for direct encrypted output. The older certificate collector retains its original schema. Active Directory directory queries and enterprise AD CS enrollment templates are not part of this adapter. Qualification of this extension is pending.
+Import the JSON into **Registre des observations…** or include `{"kind":"windows-pki","location":"LocalMachine","store":"Root"}` in a one-shot manifest for direct encrypted output. The older certificate collector retains its original schema. Active Directory directory queries and enterprise AD CS enrollment templates are not part of this adapter. The extension passed [Windows qualification 48146478153](https://github.com/mmxb88/QryptPath/actions/runs/48146478153): 555 certificates observed, 548 reported public key sizes, and 42 tests. Unsupported sizes remain null.
+
+## Certificate renewal and cryptographic review
+
+The observation register now offers filters for expired certificates, certificates whose declared validity ends within 90 days, certificates not yet valid, unknown validity, classical algorithms, reported PQC and unknown algorithms. Refresh evaluates the declared validity interval against the local clock converted to UTC; the selected row details include the exact reference time. Expiration is strictly after the declared end instant. Certificates with unknown validity are not assumed valid. The review does not verify a chain, revocation, current deployment or ownership.
+
+The classical review flag is independent of expiration. One reported classical public-key or certificate-signature algorithm is sufficient to request review; reported PQC alone is not a compliance or migration assurance. Counts represent normalized observations, including separate machines and stores, not unique application assets. Filtered views do not change the encrypted register or exclude observations from saving. The new review layer awaits native qualification.
 
 ## CSV fields
 
