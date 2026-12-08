@@ -8,13 +8,15 @@ on:
       - 'qryptpath/msp_pilot.py'
       - 'qryptpath/offline_inventory_editor.py'
       - 'qryptpath/offline_scenario.py'
+      - 'qryptpath/offline_project.py'
+      - 'packaging/windows/offline-planner-crypto-locked.txt'
       - 'tests/test_offline_planner.py'
 permissions:
   contents: read
 jobs:
   native:
     runs-on: windows-2022
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - name: Retrieve exact candidate
         shell: pwsh
@@ -32,6 +34,17 @@ jobs:
         with:
           python-version: '3.14.10'
           architecture: x64
+      - name: Install exact locked crypto wheels
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          python -m pip download --only-binary=:all: --require-hashes -r packaging/windows/offline-planner-crypto-locked.txt -d wheelhouse
+          if ($LASTEXITCODE -ne 0) { throw 'locked wheel acquisition refused' }
+          python -m pip install --no-index --find-links wheelhouse --require-hashes -r packaging/windows/offline-planner-crypto-locked.txt
+          if ($LASTEXITCODE -ne 0) { throw 'locked wheel installation refused' }
+          python -c "import cryptography; assert cryptography.__version__=='51.0.1'; print('OFFLINE_PROJECT_CRYPTO_OK',cryptography.__version__)"
+          if ($LASTEXITCODE -ne 0) { throw 'crypto version mismatch' }
       - name: Run standalone planning and native Tk tests
         shell: pwsh
         working-directory: source
