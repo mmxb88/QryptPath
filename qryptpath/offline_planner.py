@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 from .msp_pilot import assess, render_html, LABELS, MAX_BYTES, FIELDS
 from .msp_report_publish import publish_report
+from .msp_dashboard import dashboard
 
 TEMPLATE = (
     "id,role,algorithm,duration_months,confidentiality_months,criticality,depends_on,evidence\n"
@@ -215,8 +216,8 @@ def build_desktop(root):
         def __init__(self, root):
             self.root, self.session = root, PlanningSession()
             root.title("QryptPath — Planification cryptographique hors ligne")
-            root.geometry("1160x740")
-            root.minsize(850, 600)
+            root.geometry("1200x800")
+            root.minsize(900, 670)
             self.file = tk.StringVar()
             self.tenant = tk.StringVar()
             self.low, self.high = tk.StringVar(value="60"), tk.StringVar(value="180")
@@ -231,12 +232,17 @@ def build_desktop(root):
             self.idle_seconds = 300
             self.last_activity = time.monotonic()
             self.timer = None
+            self.dashboard_data = None
             self.status = tk.StringVar(value="Choisissez un inventaire CSV ou JSON, ou créez le modèle fictif.")
             self.summary = tk.StringVar(value="Aucun inventaire analysé.")
             outer = ttk.Frame(root, padding=20)
             outer.pack(fill="both", expand=True)
-            ttk.Label(outer, text="QryptPath", font=("TkDefaultFont", 22, "bold")).pack(anchor="w")
-            ttk.Label(outer, text="Planificateur autonome · Inventaire fourni · Aucune action sur les systèmes").pack(anchor="w", pady=(0,12))
+            header=tk.Frame(outer,bg="#172d40",padx=16,pady=12)
+            header.pack(fill="x",pady=(0,10))
+            tk.Label(header,text="QryptPath  /  Migration Intelligence",font=("TkDefaultFont",18,"bold"),bg="#172d40",fg="#ffffff").pack(anchor="w")
+            tk.Label(header,text="Analyse locale · Inventaire fourni · Aucune action sur les systèmes",bg="#172d40",fg="#d7e4ec").pack(anchor="w")
+            self.scope=tk.StringVar(master=root,value="Aucun périmètre actif")
+            ttk.Label(outer,textvariable=self.scope).pack(anchor="w",pady=(0,4))
             controls = ttk.LabelFrame(outer, text="1. Inventaire et hypothèses", padding=10)
             controls.pack(fill="x")
             controls.columnconfigure(1, weight=1)
@@ -274,7 +280,30 @@ def build_desktop(root):
             self.lock_button=ttk.Button(actions,text="Verrouiller",command=self.lock)
             self.lock_button.pack(side="left")
             ttk.Label(outer,textvariable=self.summary,font=("TkDefaultFont",12,"bold"),wraplength=1000).pack(anchor="w",pady=(0,8))
-            panel=ttk.LabelFrame(outer,text="2. Priorités de revue",padding=5)
+            metrics=ttk.Frame(outer)
+            metrics.pack(fill="x",pady=(0,6))
+            self.metrics={}
+            for i,(key,label) in enumerate((("size","Actifs"),("quantum-vulnerable","Vulnérables"),("unknown-review-required","Inconnus"),("symmetric-policy-review","Symétriques"),("pqc-algorithm-reported","PQC déclarés"),("critical_path","Chemin (mois)"))):
+                metrics.columnconfigure(i,weight=1,uniform="kpi")
+                tile=ttk.LabelFrame(metrics,text=label,padding=(8,4))
+                tile.grid(row=0,column=i,sticky="nsew",padx=(0,4))
+                var=tk.StringVar(master=root,value="—")
+                self.metrics[key]=var
+                ttk.Label(tile,textvariable=var,font=("TkDefaultFont",16,"bold")).pack(anchor="w")
+            self.distribution=tk.Canvas(outer,height=20,highlightthickness=0,bg="#e2e8f0")
+            self.distribution.pack(fill="x",pady=(0,5))
+            self.distribution.bind("<Configure>",self.draw_distribution,add="+")
+            filterbar=ttk.Frame(outer)
+            filterbar.pack(fill="x",pady=(0,5))
+            ttk.Label(filterbar,text="Rechercher").pack(side="left")
+            self.search=tk.StringVar(master=root)
+            ttk.Entry(filterbar,textvariable=self.search,width=24).pack(side="left",padx=5)
+            self.filter_labels={"Toutes les classifications":None,**{v[0]:k for k,v in LABELS.items()}}
+            self.class_filter=tk.StringVar(master=root,value="Toutes les classifications")
+            ttk.Combobox(filterbar,textvariable=self.class_filter,values=tuple(self.filter_labels),state="readonly",width=30).pack(side="left",padx=5)
+            self.visible_count=tk.StringVar(master=root,value="0 actif affiché")
+            ttk.Label(filterbar,textvariable=self.visible_count).pack(side="right")
+            panel=ttk.LabelFrame(outer,text="2. Priorités de revue — filtres de consultation",padding=5)
             panel.pack(fill="both",expand=True)
             panel.rowconfigure(0,weight=1)
             panel.columnconfigure(0,weight=1)
@@ -287,6 +316,10 @@ def build_desktop(root):
             x=ttk.Scrollbar(panel,orient="horizontal",command=self.tree.xview)
             self.tree.configure(yscrollcommand=y.set,xscrollcommand=x.set)
             self.tree.grid(row=0,column=0,sticky="nsew")
+            for k,color in (("quantum-vulnerable","#9b2424"),("unknown-review-required","#805b14"),("symmetric-policy-review","#435468"),("pqc-algorithm-reported","#185c65")):
+                self.tree.tag_configure(k,foreground=color)
+            self.search.trace_add("write",self.refresh_rows)
+            self.class_filter.trace_add("write",self.refresh_rows)
             y.grid(row=0,column=1,sticky="ns")
             x.grid(row=1,column=0,sticky="ew")
             ttk.Label(outer,text="Inventaire non vérifié. Les horizons sont des scénarios, la durée est une borne selon les dépendances. Les exports sont en clair.",wraplength=1000).pack(anchor="w",pady=(10,4))
@@ -336,6 +369,13 @@ def build_desktop(root):
             if self.restoring:return
             self.generation += 1
             self.session.clear()
+            self.dashboard_data=None
+            self.search.set("")
+            self.class_filter.set("Toutes les classifications")
+            self.scope.set("Aucun périmètre actif")
+            for value in self.metrics.values():value.set("—")
+            self.draw_distribution()
+            self.visible_count.set("0 actif affiché")
             children=self.tree.get_children()
             if children:self.tree.delete(*children)
             self.summary.set("Aucun résultat valide pour les paramètres actuels.")
@@ -470,16 +510,54 @@ def build_desktop(root):
             except OSError:self.status.set("Lecture impossible : vérifiez le fichier et les permissions.")
             else:self.show_report(r)
 
+        def draw_distribution(self,event=None):
+            self.distribution.delete("all")
+            d=self.dashboard_data
+            if not d or not d["size"]:return
+            width=max(1,self.distribution.winfo_width())
+            start=0
+            total=0
+            for key,color in (("quantum-vulnerable","#9b2424"),("unknown-review-required","#ad791e"),("symmetric-policy-review","#64748b"),("pqc-algorithm-reported","#257580")):
+                count=d["counts"][key]
+                total+=count
+                end=width*total/d["size"]
+                if count:
+                    self.distribution.create_rectangle(start,0,end,20,fill=color,outline="",tags=(key,))
+                start=end
+
+        def refresh_rows(self,*_):
+            self.tree.delete(*self.tree.get_children())
+            d=self.dashboard_data
+            if not d:
+                self.visible_count.set("0 actif affiché")
+                return
+            q=self.search.get().casefold().strip()
+            chosen=self.filter_labels.get(self.class_filter.get())
+            count=0
+            for a in d["rows"]:
+                if chosen and a["classification"]!=chosen:continue
+                if q and not any(q in str(v).casefold() for v in (a["id"],a["algorithm"],*a["dependencies"])):continue
+                m=a["margin"]
+                self.tree.insert("","end",values=(a["id"],a["algorithm"],a["label"],a["criticality"],a["finish"]," / ".join(map(str,m)) if m is not None else "—"," | ".join(a["dependencies"])),tags=(a["classification"],))
+                count+=1
+            self.visible_count.set(f"{count} / {d['size']} actifs affichés")
+
         def show_report(self,r):
-            by={a["id"]:a for a in r["analysis"]["assets"]}
-            for key in r["review_order"]:
-                a=by[key];m=a["margin_months"]
-                self.tree.insert("","end",values=(key,a["algorithm"],LABELS[a["classification"]][0],a["criticality"],a["earliest_finish_months"]," / ".join(map(str,m)) if m is not None else "—"," | ".join(a["depends_on"])))
+            try:d=dashboard(r,r["analysis"]["tenant"])
+            except (ValueError,TypeError,KeyError):
+                self.invalidate()
+                self.status.set("Résultat incohérent : analyse refusée.")
+                return
+            self.dashboard_data=d
+            self.scope.set(f"Périmètre : {d['tenant']}  |  Horizons hypothétiques : {d['horizon'][0]}–{d['horizon'][1]} mois")
+            for key,value in self.metrics.items():value.set(str(d[key] if key in ("size","critical_path") else d["counts"][key]))
+            self.draw_distribution()
+            self.refresh_rows()
             self.summary.set(f"{r['inventory_size']} actifs · {r['counts']['quantum-vulnerable']} vulnérables au quantique · {r['counts']['unknown-review-required']} inconnus · {r['critical_path_months']} mois")
             self.export_button.configure(state="normal")
             self.compare_button.configure(state="normal")
             self.save_project_button.configure(state="normal")
-            self.status.set("Analyse terminée. Aucun rapport écrit automatiquement.")
+            self.status.set("Analyse terminée. Les filtres modifient uniquement l’affichage ; les exports couvrent l’inventaire complet.")
 
         def export(self):
             generation, language = self.generation, self.language.get()
