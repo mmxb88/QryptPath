@@ -40,7 +40,13 @@ Open **Éditer un inventaire… → Observer TLS…**, enter a single authorized
 
 The observation displays the negotiated protocol, cipher suite and certificate fingerprint. Key exchange group and handshake signature are reported only when the runtime exposes them. A single successful connection cannot demonstrate all server capabilities, certificate revocation status or post-quantum assurance. The draft retains a pseudonymous endpoint ID and a hash of the observation; a hybrid group remains review-required in the current planning engine. The operator must supply migration duration, criticality, confidentiality horizon when relevant, and dependencies.
 
-The TLS desktop acquisition is a new candidate feature; real loopback and graphical lifecycle qualification are required before distribution.
+The single-endpoint TLS acquisition passed the real loopback and native graphical qualification on Windows ([run 48126647483](https://github.com/mmxb88/QryptPath/actions/runs/48126647483)). TLS 1.3 negotiated, no application payload was received, and an untrusted certificate and wrong hostname were rejected. This runtime did not expose the negotiated group.
+
+## Acquiring observations from an explicit TLS endpoint list
+
+In the editor, select **Liste TLS…** and import a UTF-8 CSV with exactly the columns `host,port` (comma or semicolon). The list is limited to 32 distinct, explicitly named endpoints; IP ranges, wildcard names and URLs are refused. Review every address and port before confirming authorization. Collection is sequential, with no range expansion or retries. Failures remain visible and do not imply absence of encryption. Use Arrêter to prevent subsequent connections; an already-started connection may complete but its result is discarded.
+
+Select an observed row, supply migration duration and criticality explicitly, and review optional confidentiality lifetime and dependencies before validating the planning asset. Multiple reviewed rows can be added to the editor without repeating connections. The observation JSON export remains separate from the planning inventory and contains sensitive endpoint metadata in plaintext. The editor remains unsaved until the operator explicitly saves it. Newly added batch acquisition requires native qualification.
 
 ## CSV fields
 
