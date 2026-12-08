@@ -535,6 +535,20 @@ class PlannerTests(unittest.TestCase):
         p=self.base/"tls-observation.json"
         m.export(p,plaintext_confirmed=True)
         with self.assertRaises(FileExistsError):m.export(p,plaintext_confirmed=True)
+        from qryptpath.offline_observation_register import ObservationRegister,encode
+        register=ObservationRegister("lab")
+        register.add("machine-a",p.read_bytes(),authorized=True)
+        batch=dict(schema="qryptpath-tls-list-observations-1",requested=2,attempted=2,completed=2,complete=True,
+                   migration_authorized=False,coverage="explicit-list-only",rows=[
+                       dict(host=r["host"],port=r["port"],status="observed",observation=r,draft=d),
+                       dict(host="unavailable.test",port=443,status="refused",observation=None,draft=None)])
+        register.add("machine-a",encode(batch),authorized=True)
+        rows=register.snapshot()["rows"]
+        self.assertEqual(len(rows),2)
+        self.assertEqual({x["kind"] for x in rows},{"tls","tls-refused"})
+        self.assertEqual(len(next(x for x in rows if x["kind"]=="tls")["sources"]),2)
+        batch["rows"][0]["draft"]["duration_months"]="12"
+        with self.assertRaises(ValueError):register.add("machine-a",encode(batch),authorized=True)
         with LoopbackTLS(cp,kp) as server:
             with self.assertRaises(ssl.SSLCertVerificationError):
                 m.collect("127.0.0.1",server.port,authorized=True)
