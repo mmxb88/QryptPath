@@ -1,0 +1,37 @@
+name: QryptPath Linux public certificate acquisition
+on:
+  push:
+    branches: [product/offline-planner-r1]
+    paths: ['.github/workflows/offline-public-cert-linux.yml','qryptpath/offline_public_certificates.py']
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.14.10'
+      - name: Fetch exact source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Use distribution public CA bundle with existing runtime
+        shell: bash
+        working-directory: source
+        run: |
+          set -euo pipefail
+          python -m venv venv
+          venv/bin/python -I -m pip --isolated --disable-pip-version-check install --only-binary=:all: 'cryptography==51.0.1'
+          bundle=/etc/ssl/certs/ca-certificates.crt
+          test -f "$bundle"
+          test ! -L "$bundle"
+          venv/bin/python -B -m qryptpath.offline_public_certificates "$bundle" --authorized --output snapshot.json
+          venv/bin/python -B -c "from pathlib import Path; from qryptpath.offline_public_certificates import parse_snapshot; r=parse_snapshot(Path('snapshot.json').read_bytes()); assert r['total']>0 and r['evidence_verified'] is False and r['migration_authorized'] is False; print('OFFLINE_LINUX_PUBLIC_CERT_OK count='+str(r['total'])+' metadata_only=true no_network_collection=true')"
+          rm snapshot.json
+          echo 'No certificate identifiers retained.'
