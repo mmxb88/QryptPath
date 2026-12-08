@@ -112,6 +112,8 @@ def build_editor(window,on_saved=None):
             scope=ttk.Frame(outer);scope.pack(fill="x",pady=(4,0))
             self.mapping_button=ttk.Button(scope,text="Cartographie applicative…",command=self.open_mappings)
             self.mapping_button.pack(side="right")
+            self.register_button=ttk.Button(scope,text="Registre des observations…",command=self.open_register)
+            self.register_button.pack(side="right",padx=5)
             ttk.Label(scope,text="Périmètre").pack(side="left",padx=(0,4))
             self.tenant=tk.StringVar(master=window,value="inventory")
             ttk.Entry(scope,textvariable=self.tenant,width=22).pack(side="left")
@@ -177,12 +179,19 @@ def build_editor(window,on_saved=None):
         def open_mappings(self):
             self.open_acquisition(mappings=True)
 
-        def open_acquisition(self,collector=None,*,tls=False,batch=False,public_certificates=False,components=False,mappings=False):
+        def open_register(self):
+            if self.tenant.get()!=self.model.snapshot()["tenant"]:
+                self.status.set("Appliquez le périmètre avant d’ouvrir le registre.");return
+            self.open_acquisition(register=True)
+
+        def open_acquisition(self,collector=None,*,tls=False,batch=False,public_certificates=False,components=False,mappings=False,register=False):
             if self.revoked:return
             if self.acquisition_window is not None:
                 self.acquisition_window.lift();return
             if not self.discard_form_ok():return
-            if mappings:
+            if register:
+                from .offline_observation_register import build_register_view as build_acquisition
+            elif mappings:
                 from .offline_process_mappings import build_mapping_view as build_acquisition
             elif components:
                 from .offline_crypto_components import build_component_acquisition as build_acquisition
@@ -226,6 +235,7 @@ def build_editor(window,on_saved=None):
                 return True
             options={} if collector is None else {"collector":collector}
             if batch:options["on_reviewed"]=reviewed
+            if register:options["tenant"]=self.model.snapshot()["tenant"]
             try:self.acquisition=build_acquisition(w,draft,**options)
             except Exception:
                 w.destroy();self.status.set("Acquisition indisponible.");return
