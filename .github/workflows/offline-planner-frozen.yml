@@ -2,9 +2,10 @@ name: QryptPath standalone frozen Windows qualification
 on:
   push:
     branches: [product/offline-planner-r1]
-    paths: ['.github/workflows/offline-planner-frozen.yml','packaging/windows/offline_planner_launcher.py','packaging/windows/offline-planner-build-locked.txt','packaging/windows/qryptpath-offline-planner-lab.iss','qryptpath/offline_gallery_capture.py','packaging/windows/review_local_suite_distribution.py','packaging/windows/derive_offline_planner_runtime.py']
+    paths: ['.github/workflows/offline-planner-frozen.yml','packaging/windows/offline_planner_launcher.py','packaging/windows/offline-planner-build-locked.txt','packaging/windows/qryptpath-offline-planner-lab.iss','qryptpath/offline_gallery_capture.py','packaging/windows/review_local_suite_distribution.py','packaging/windows/derive_offline_planner_runtime.py','packaging/windows/review_offline_planner_notice_continuity.py','packaging/windows/qualify_offline_planner_notice_zip.py']
 permissions:
   contents: read
+  actions: read
 jobs:
   frozen:
     runs-on: windows-2022
@@ -97,6 +98,29 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Portable derivative qualification failed' }
           $r=Get-Content evidence/portable-runtime.json -Raw | ConvertFrom-Json
           if ($r.source -ne $env:GITHUB_SHA -or @($r.retained.PSObject.Properties).Count -ne 38 -or @($r.omitted.PSObject.Properties).Count -ne 45 -or $r.system_path_only -ne $true -or $r.redistribution_authorized -ne $false) { throw 'Portable evidence mismatch' }
+      - name: Retrieve immutable historical nonbinary notice evidence
+        shell: bash
+        working-directory: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for pair in '16213831234 standalone-evidence.zip' '16098233526 security-evidence.zip' '16100238419 rust-evidence.zip'; do
+            read -r id name <<< "$pair"
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" --output "$name" "https://api.github.com/repos/mmxb88/QryptPath/actions/artifacts/$id/zip"
+          done
+      - name: Assemble and exercise notice-bearing portable laboratory ZIP
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          & build-env/Scripts/python.exe -B packaging/windows/qualify_offline_planner_notice_zip.py portable-runtime evidence/portable-runtime.json evidence/distribution-review/redistribution-review.json standalone-evidence.zip security-evidence.zip rust-evidence.zip packaging/windows/local-suite-notice-review notice-zip-lab
+          if ($LASTEXITCODE -ne 0) { throw 'Notice ZIP qualification failed' }
+          $r=Get-Content notice-zip-lab/zip-receipt.json -Raw | ConvertFrom-Json
+          if ($r.source -ne $env:GITHUB_SHA -or $r.runtime_files -ne 38 -or $r.notice_count -ne 114 -or @($r.files.PSObject.Properties).Count -ne 155 -or $r.redistribution_authorized -ne $false -or $r.binaries_uploaded -ne $false) { throw 'Notice ZIP receipt mismatch' }
+          Copy-Item notice-zip-lab/zip-receipt.json evidence/notice-zip-receipt.json
+          Copy-Item notice-zip-lab/extracted-diagnostic.json evidence/notice-zip-diagnostic.json
+          Copy-Item notice-zip-lab/historical-review evidence/notice-review -Recurse
       - name: Compile and qualify per-user installer
         shell: pwsh
         working-directory: source
