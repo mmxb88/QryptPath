@@ -1,0 +1,108 @@
+name: Repository audit A10 local installer laboratory
+on:
+  push:
+    branches: [audit/consolidation-a10-r1]
+    paths: ['.github/workflows/repository-audit-a10-installer.yml','packaging/windows/qryptpath-local-a10-lab.iss']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.14.10'
+          architecture: x64
+      - name: Fetch exact candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source config core.autocrlf false
+          git -C source fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Validate consolidated Python sources
+        shell: pwsh
+        working-directory: source
+        run: |
+          python -B -c "import ast,pathlib; files=sorted(set(pathlib.Path('qryptpath').rglob('*.py')) | set(pathlib.Path('tests').rglob('*.py')) | set(pathlib.Path('packaging').rglob('*.py'))); assert files; [ast.parse(p.read_bytes(),filename=str(p)) for p in files]; print('A10_SYNTAX_OK',len(files))"
+          if ($LASTEXITCODE -ne 0) { throw 'Source syntax check failed' }
+      - name: Acquire hash-locked wheelhouse and install offline in fresh environment
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:PIP_CONFIG_FILE='NUL'
+          python -I -m pip --isolated --disable-pip-version-check download --index-url https://pypi.org/simple --only-binary=:all: --no-deps --require-hashes -r packaging/windows/local-suite-requirements-security-r1.txt -d wheelhouse
+          if ($LASTEXITCODE -ne 0) { throw 'Hash locked download refused' }
+          if (@(Get-ChildItem wheelhouse -File).Count -ne 11) { throw 'Unexpected wheelhouse count' }
+          python -m venv build-env
+          if ($LASTEXITCODE -ne 0) { throw 'Fresh environment refused' }
+          & build-env/Scripts/python.exe -I -m pip --isolated --disable-pip-version-check install --no-index --find-links wheelhouse --only-binary=:all: --no-deps --require-hashes -r packaging/windows/local-suite-requirements-security-r1.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Offline wheel installation refused' }
+          & build-env/Scripts/python.exe -m pip check
+          if ($LASTEXITCODE -ne 0) { throw 'Dependency check failed' }
+          Write-Output 'LOCAL_LOCKED_WHEELS_INSTALLED_OK wheels=11'
+      - name: Verify refreshed cryptographic runtime and recovery regression
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          foreach ($pattern in @('test_msp_security_refresh.py','test_msp_initial_key_recovery.py','test_msp_active_portfolio_recovery.py','test_msp_first_run.py')) {
+            & build-env/Scripts/python.exe -B -m unittest discover -s tests -p $pattern -v
+            if ($LASTEXITCODE -ne 0) { throw "Security refresh regression failed: $pattern" }
+          }
+      - name: Build actual frozen application
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          & build-env/Scripts/python.exe -I -m PyInstaller --noconfirm --clean --onedir --console --noupx --name QryptPath-MSP-Local --paths . --collect-all sqlcipher3 --copy-metadata rotki-pysqlcipher3 --add-data "collectors/msp_windows_certificates_v2.ps1:collectors" packaging/windows/msp_local_suite_launcher.py
+          if ($LASTEXITCODE -ne 0) { throw 'Frozen build failed' }
+      - name: Compile and exercise per-user local installer
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+          if (-not (Test-Path -LiteralPath $iscc -PathType Leaf)) { throw 'Preinstalled Inno Setup 6 required' }
+          & $iscc packaging/windows/qryptpath-local-a10-lab.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
+          $setup = (Resolve-Path 'installer-out/QryptPath-MSP-Local-A10-Lab-Setup.exe').Path
+          $scratch = Join-Path $env:RUNNER_TEMP ('qryptpath-install-' + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $scratch | Out-Null
+          $app = Join-Path $scratch 'app'
+          $data = Join-Path $scratch 'external-data'
+          New-Item -ItemType Directory -Path $data | Out-Null
+          $marker = Join-Path $data 'preserve.txt'
+          [IO.File]::WriteAllText($marker,'synthetic external data')
+          $before = (Get-FileHash -LiteralPath $marker -Algorithm SHA256).Hash
+          $p = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOICONS',('/DIR="'+$app+'"')) -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Install failed: $($p.ExitCode)" }
+          $exe = Join-Path $app 'QryptPath-MSP-Local.exe'
+          if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Installed executable missing' }
+          $source = (Resolve-Path 'dist/QryptPath-MSP-Local').Path
+          $files = @(Get-ChildItem -LiteralPath $source -File -Recurse)
+          foreach ($file in $files) {
+            $relative = [IO.Path]::GetRelativePath($source,$file.FullName)
+            $installed = Join-Path $app $relative
+            if ((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $installed -Algorithm SHA256).Hash) { throw 'Installed file mismatch' }
+          }
+          & $exe --synthetic-only --diagnostics
+          if ($LASTEXITCODE -ne 0) { throw 'Installed diagnostic failed' }
+          $inside = Join-Path $app 'operator-created.txt'
+          [IO.File]::WriteAllText($inside,'synthetic untracked file')
+          $uninstaller = @(Get-ChildItem -LiteralPath $app -Filter 'unins*.exe' -File)
+          if ($uninstaller.Count -ne 1) { throw 'Unexpected uninstaller count' }
+          $p = Start-Process -FilePath $uninstaller[0].FullName -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Uninstall failed: $($p.ExitCode)" }
+          if (Test-Path -LiteralPath $exe) { throw 'Executable not removed' }
+          if ((Get-FileHash -LiteralPath $marker -Algorithm SHA256).Hash -ne $before -or [IO.File]::ReadAllText($inside) -ne 'synthetic untracked file') { throw 'Operator data changed' }
+          foreach ($file in $files) {
+            $relative = [IO.Path]::GetRelativePath($source,$file.FullName)
+            if (Test-Path -LiteralPath (Join-Path $app $relative)) { throw 'Installed payload not removed' }
+          }
+          Write-Output "A10_INSTALLER_LAB_OK files=$($files.Count) external_data_preserved=true untracked_data_preserved=true service_installed=false redistribution_authorized=false"
+          Write-Output "A10_INSTALLER_SHA256 $((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash)"
