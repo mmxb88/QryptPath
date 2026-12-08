@@ -23,12 +23,14 @@ TEMPLATE = (
     "lab-kem,key-establishment,ML-KEM-768,0,12,1,,synthetic-kem\n"
 )
 
-def read_selected_file(path):
+def read_selected_file(path, *, limit=MAX_BYTES):
     """Bound reads to an ordinary file; reject observed replacements/changes.
 
     Not a security boundary against hostile same-account writers, parent
     directory substitution, or a remote/mapped filesystem.
     """
+    if type(limit) is not int or not 1 <= limit <= 6_000_000:
+        raise ValueError('invalid read limit')
     path = Path(path)
     def ordinary(s):
         return stat.S_ISREG(s.st_mode) and not (
@@ -37,7 +39,7 @@ def read_selected_file(path):
     def fingerprint(s):
         return (s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
     first = path.lstat()
-    if not ordinary(first) or not 0 < first.st_size <= MAX_BYTES:
+    if not ordinary(first) or not 0 < first.st_size <= limit:
         raise ValueError("ordinary nonempty inventory within size limit required")
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     fd = os.open(path, flags)
@@ -47,10 +49,10 @@ def read_selected_file(path):
             raise ValueError("inventory changed before read")
         if os.name != "nt" and fingerprint(first) != fingerprint(before):
             raise ValueError("inventory changed before read")
-        raw = stream.read(MAX_BYTES + 1)
+        raw = stream.read(limit + 1)
         after = os.fstat(stream.fileno())
         final = path.lstat()
-        if not ordinary(final) or final.st_size != after.st_size or fingerprint(before) != fingerprint(after) or len(raw) != before.st_size or len(raw) > MAX_BYTES:
+        if not ordinary(final) or final.st_size != after.st_size or fingerprint(before) != fingerprint(after) or len(raw) != before.st_size or len(raw) > limit:
             raise ValueError("inventory changed during read")
         # Windows path metadata and descriptor metadata can differ (including
         # on newly published hardlinks). Compare independently opened handles,
@@ -149,6 +151,24 @@ class PlanningSession:
         self._source = (raw, fmt, tenant, tuple(horizon), delimiter)
         return copy.deepcopy(report)
 
+    def save_project(self, path, password):
+        if self._source is None or self._report is None:
+            raise ValueError("fresh analysis required")
+        from .offline_project import save_project
+        save_project(path,self._source,password)
+
+    def open_project(self,path,password,*,authorized=False):
+        self.clear()
+        if authorized is not True:
+            raise PermissionError("explicit authorization required")
+        from .offline_project import open_project, MAX_PROJECT_BYTES
+        path=Path(path)
+        if path.suffix.lower()!=".qpp":raise ValueError("QPP extension required")
+        source,report=open_project(read_selected_file(path,limit=MAX_PROJECT_BYTES),password)
+        self._source=source
+        self._report=report
+        return copy.deepcopy(report)
+
     def comparison_assets(self):
         if self._source is None or self._report is None:
             raise ValueError('fresh analysis required')
@@ -188,7 +208,7 @@ def write_template(path):
 
 def build_desktop(root):
     import tkinter as tk
-    from tkinter import ttk, filedialog, messagebox
+    from tkinter import ttk, filedialog, messagebox, simpledialog
 
     class Planner:
         def __init__(self, root):
@@ -202,6 +222,7 @@ def build_desktop(root):
             self.authorized = tk.BooleanVar(master=root,value=False)
             self.language = tk.StringVar(master=root,value="fr")
             self.generation = 0
+            self.restoring = False
             self.editor_window = None
             self.comparison_window = None
             self.status = tk.StringVar(value="Choisissez un inventaire CSV ou JSON, ou créez le modèle fictif.")
@@ -219,6 +240,11 @@ def build_desktop(root):
             ttk.Button(controls,text="Modèle CSV fictif",command=self.template).grid(row=0,column=3,padx=3)
             self.editor_button=ttk.Button(controls,text="Éditer un inventaire…",command=self.open_editor)
             self.editor_button.grid(row=1,column=2,columnspan=2,sticky="e",padx=3)
+            projects=ttk.Frame(controls)
+            projects.grid(row=4,column=0,columnspan=4,sticky="w",pady=4)
+            ttk.Button(projects,text="Ouvrir projet chiffré…",command=self.open_project).pack(side="left")
+            self.save_project_button=ttk.Button(projects,text="Enregistrer projet chiffré…",command=self.save_project,state="disabled")
+            self.save_project_button.pack(side="left",padx=6)
             ttk.Label(controls,text="Client / périmètre (CSV)").grid(row=1,column=0,sticky="w",pady=5)
             self.tenant_entry=ttk.Entry(controls,textvariable=self.tenant)
             self.tenant_entry.grid(row=1,column=1,sticky="ew",padx=6,pady=5)
@@ -263,6 +289,7 @@ def build_desktop(root):
             root.protocol("WM_DELETE_WINDOW",self.close)
 
         def invalidate(self,*_):
+            if self.restoring:return
             self.generation += 1
             self.session.clear()
             children=self.tree.get_children()
@@ -270,6 +297,7 @@ def build_desktop(root):
             self.summary.set("Aucun résultat valide pour les paramètres actuels.")
             self.export_button.configure(state="disabled")
             self.compare_button.configure(state="disabled")
+            self.save_project_button.configure(state="disabled")
             self.status.set("Analyse requise.")
         
         def choose(self):
@@ -279,6 +307,51 @@ def build_desktop(root):
                 self.tenant.set("")
                 self.file.set(p)
                 self.tenant_entry.configure(state="normal" if Path(p).suffix.lower()==".csv" else "disabled")
+
+        def save_project(self):
+            generation=self.generation
+            p=filedialog.asksaveasfilename(parent=self.root,defaultextension=".qpp",filetypes=[("Projet QryptPath chiffré","*.qpp")])
+            if not p:return
+            password=simpledialog.askstring("Protection du projet","Phrase secrète (16 caractères minimum). Conservez-la hors ligne : aucune récupération possible.",show="*",parent=self.root)
+            if password is None:return
+            repeated=simpledialog.askstring("Confirmation","Confirmez la phrase secrète.",show="*",parent=self.root)
+            if repeated is None:return
+            if generation!=self.generation or password!=repeated:
+                self.status.set("Enregistrement refusé : confirmation ou session modifiée.");return
+            try:self.session.save_project(p,password)
+            except (ImportError,ValueError,TypeError,OSError):self.status.set("Projet non enregistré : chiffrement disponible, phrase secrète valide et nouveau fichier requis.")
+            else:self.status.set("Projet chiffré enregistré. Conservez la phrase secrète séparément.")
+            finally:password=repeated=None
+
+        def open_project(self):
+            if self.editor_window is not None or self.comparison_window is not None:return
+            p=filedialog.askopenfilename(parent=self.root,filetypes=[("Projet QryptPath chiffré","*.qpp")])
+            if not p:return
+            if not messagebox.askyesno("Autorisation","Confirmez-vous le droit de traiter cet inventaire dans cet environnement ?",parent=self.root):return
+            generation=self.generation
+            password=simpledialog.askstring("Ouvrir le projet","Phrase secrète du projet.",show="*",parent=self.root)
+            if password is None:return
+            if generation!=self.generation:return
+            self.reset()
+            self.file.set(p)
+            self.tenant_entry.configure(state="disabled")
+            try:
+                r=self.session.open_project(p,password,authorized=True)
+                # Set visible scope before restoring the analyzed snapshot. Tk
+                # traces invalidate ordinary input changes, so suspend only
+                # these traces during the controlled restoration.
+                self.restoring=True
+                try:
+                    self.low.set(str(r["analysis"]["horizon_months"][0]))
+                    self.high.set(str(r["analysis"]["horizon_months"][1]))
+                    self.authorized.set(True)
+                finally:self.restoring=False
+                self.show_report(r)
+                self.status.set("Projet authentifié et recalculé. Pour changer les hypothèses de base, réimportez un inventaire ; utilisez Comparer pour un scénario.")
+            except (ImportError,ValueError,TypeError,OSError,RecursionError,csv.Error):
+                self.invalidate()
+                self.status.set("Projet refusé : phrase secrète incorrecte, fichier altéré ou format indisponible.")
+            finally:password=None
 
         def open_comparator(self):
             if self.editor_window is not None:return
@@ -326,6 +399,8 @@ def build_desktop(root):
             else:self.status.set("Modèle fictif créé. Importez-le et utilisez le client demo-only.")
 
         def analyze(self):
+            if Path(self.file.get()).suffix.lower()==".qpp":
+                self.status.set("Rouvrez le projet chiffré pour recalculer son inventaire.");return
             self.invalidate()
             try:
                 if not all(re.fullmatch(r"[0-9]{1,4}",v) for v in (self.low.get(),self.high.get())):
@@ -339,15 +414,18 @@ def build_desktop(root):
             except PermissionError:self.status.set("Autorisation requise ou accès refusé.")
             except (ValueError,TypeError,RecursionError,csv.Error) as exc:self.status.set(input_guidance(exc))
             except OSError:self.status.set("Lecture impossible : vérifiez le fichier et les permissions.")
-            else:
-                by={a["id"]:a for a in r["analysis"]["assets"]}
-                for key in r["review_order"]:
-                    a=by[key];m=a["margin_months"]
-                    self.tree.insert("","end",values=(key,a["algorithm"],LABELS[a["classification"]][0],a["criticality"],a["earliest_finish_months"]," / ".join(map(str,m)) if m is not None else "—"," | ".join(a["depends_on"])))
-                self.summary.set(f"{r['inventory_size']} actifs · {r['counts']['quantum-vulnerable']} vulnérables au quantique · {r['counts']['unknown-review-required']} inconnus · {r['critical_path_months']} mois")
-                self.export_button.configure(state="normal")
-                self.compare_button.configure(state="normal")
-                self.status.set("Analyse terminée. Aucun rapport écrit automatiquement.")
+            else:self.show_report(r)
+
+        def show_report(self,r):
+            by={a["id"]:a for a in r["analysis"]["assets"]}
+            for key in r["review_order"]:
+                a=by[key];m=a["margin_months"]
+                self.tree.insert("","end",values=(key,a["algorithm"],LABELS[a["classification"]][0],a["criticality"],a["earliest_finish_months"]," / ".join(map(str,m)) if m is not None else "—"," | ".join(a["depends_on"])))
+            self.summary.set(f"{r['inventory_size']} actifs · {r['counts']['quantum-vulnerable']} vulnérables au quantique · {r['counts']['unknown-review-required']} inconnus · {r['critical_path_months']} mois")
+            self.export_button.configure(state="normal")
+            self.compare_button.configure(state="normal")
+            self.save_project_button.configure(state="normal")
+            self.status.set("Analyse terminée. Aucun rapport écrit automatiquement.")
 
         def export(self):
             generation, language = self.generation, self.language.get()
