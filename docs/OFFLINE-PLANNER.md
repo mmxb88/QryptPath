@@ -46,7 +46,33 @@ The single-endpoint TLS acquisition passed the real loopback and native graphica
 
 In the editor, select **Liste TLS…** and import a UTF-8 CSV with exactly the columns `host,port` (comma or semicolon). The list is limited to 32 distinct, explicitly named endpoints; IP ranges, wildcard names and URLs are refused. Review every address and port before confirming authorization. Collection is sequential, with no range expansion or retries. Failures remain visible and do not imply absence of encryption. Use Arrêter to prevent subsequent connections; an already-started connection may complete but its result is discarded.
 
-Select an observed row, supply migration duration and criticality explicitly, and review optional confidentiality lifetime and dependencies before validating the planning asset. Multiple reviewed rows can be added to the editor without repeating connections. The observation JSON export remains separate from the planning inventory and contains sensitive endpoint metadata in plaintext. The editor remains unsaved until the operator explicitly saves it. Newly added batch acquisition requires native qualification.
+Select an observed row, supply migration duration and criticality explicitly, and review optional confidentiality lifetime and dependencies before validating the planning asset. Multiple reviewed rows can be added to the editor without repeating connections. The observation JSON export remains separate from the planning inventory and contains sensitive endpoint metadata in plaintext. The editor remains unsaved until the operator explicitly saves it. Batch acquisition passed [native qualification 48127137385](https://github.com/mmxb88/QryptPath/actions/runs/48127137385) with synthetic endpoint observations. Single-endpoint real loopback TLS was verified separately.
+
+## Public certificate acquisition on Linux
+
+Use the candidate source and an authorized Python environment with cryptography installed. For example, on Debian/Ubuntu, collect metadata from the public CA bundle:
+
+```sh
+python -B -m qryptpath.offline_public_certificates /etc/ssl/certs/ca-certificates.crt --authorized --output public-certs.json
+```
+
+Select **Certificats / Linux…** in the editor to import the metadata snapshot or a public PEM/CRT/CER/DER certificate file directly. The collector refuses mixed private-key PEM files and does not follow file symlinks or recursively scan directories. Metadata comprises certificate fingerprints and algorithm OIDs, not private keys, application identities or proof of certificate trust. In [Linux qualification 48128906104](https://github.com/mmxb88/QryptPath/actions/runs/48128906104), 120 distinct public CA certificates were observed. A legacy serial-number deprecation warning was reported. [Windows qualification 48128862825](https://github.com/mmxb88/QryptPath/actions/runs/48128862825) verified import and graphical review.
+
+## Installed cryptographic component inventory
+
+From an authorized Python environment, run:
+
+```sh
+python -B -m qryptpath.offline_crypto_components --python --authorized --output python-components.json
+```
+
+On Debian/Ubuntu, read the explicitly selected dpkg status database:
+
+```sh
+python -B -m qryptpath.offline_crypto_components --dpkg-status /var/lib/dpkg/status --authorized --output linux-components.json
+```
+
+The selected dpkg file must be an ordinary file of at most 6 MB. Package selection is an explicit finite allowlist/pattern set, including OpenSSL, GnuTLS, libgcrypt, libsodium, OpenSSH and selected Python cryptographic distributions. The collector reads installed package metadata only; it does not start applications or load the detected libraries. In the graphical editor, **Composants…** accepts the JSON snapshot or a selected dpkg status file. In a frozen executable the Python environment refers to its own bundled runtime, not every Python installation on the machine. These observations remain separate from migration assets. Presence and version alone do not establish usage, loaded versions, vulnerable configurations, CVEs or PQC capabilities. The component collector is a new candidate awaiting qualification.
 
 ## CSV fields
 
