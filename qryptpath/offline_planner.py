@@ -10,6 +10,7 @@ import io
 import re
 import os
 import stat
+import time
 from pathlib import Path
 from .msp_pilot import assess, render_html, LABELS, MAX_BYTES, FIELDS
 from .msp_report_publish import publish_report
@@ -225,6 +226,11 @@ def build_desktop(root):
             self.restoring = False
             self.editor_window = None
             self.comparison_window = None
+            self.editor = None
+            self.comparator = None
+            self.idle_seconds = 300
+            self.last_activity = time.monotonic()
+            self.timer = None
             self.status = tk.StringVar(value="Choisissez un inventaire CSV ou JSON, ou créez le modèle fictif.")
             self.summary = tk.StringVar(value="Aucun inventaire analysé.")
             outer = ttk.Frame(root, padding=20)
@@ -265,7 +271,8 @@ def build_desktop(root):
             self.export_button.pack(side="left",padx=8)
             self.compare_button=ttk.Button(actions,text="Comparer…",command=self.open_comparator,state="disabled")
             self.compare_button.pack(side="left",padx=(0,8))
-            ttk.Button(actions,text="Effacer la session",command=self.reset).pack(side="left")
+            self.lock_button=ttk.Button(actions,text="Verrouiller",command=self.lock)
+            self.lock_button.pack(side="left")
             ttk.Label(outer,textvariable=self.summary,font=("TkDefaultFont",12,"bold"),wraplength=1000).pack(anchor="w",pady=(0,8))
             panel=ttk.LabelFrame(outer,text="2. Priorités de revue",padding=5)
             panel.pack(fill="both",expand=True)
@@ -287,6 +294,42 @@ def build_desktop(root):
             for var in (self.file,self.tenant,self.low,self.high,self.authorized):
                 var.trace_add("write",self.invalidate)
             root.protocol("WM_DELETE_WINDOW",self.close)
+            # A private bindtag is unnecessary: this application owns its Tk
+            # interpreter, but remove only our exact global bindings on exit.
+            self.activity_bindings=[]
+            for event in ("<KeyPress>","<ButtonPress>","<MouseWheel>"):
+                binding=root.bind_all(event,self.touch,add="+")
+                self.activity_bindings.append((event,binding))
+            root.bind("<Destroy>",self.on_destroy,add="+")
+            self.timer=root.after(1000,self.tick)
+
+        def touch(self,event=None):
+            self.last_activity=time.monotonic()
+
+        def tick(self):
+            self.timer=None
+            if time.monotonic()-self.last_activity>=self.idle_seconds:
+                self.lock()
+            if self.root.winfo_exists():self.timer=self.root.after(1000,self.tick)
+
+        def on_destroy(self,event):
+            if event.widget is self.root and self.timer is not None:
+                self.root.after_cancel(self.timer)
+                self.timer=None
+
+        def lock(self):
+            # Lock discards unsaved in-memory work intentionally; never
+            # auto-export sensitive content. Existing files are untouched.
+            for attr in ("comparison_window","editor_window"):
+                w=getattr(self,attr)
+                if w is not None:
+                    w.destroy()
+                    setattr(self,attr,None)
+            self.editor=None
+            self.comparator=None
+            self.reset()
+            self.touch()
+            self.status.set("Session verrouillée. Les modifications non enregistrées sont perdues. Rouvrez le projet ou réimportez un inventaire.")
 
         def invalidate(self,*_):
             if self.restoring:return
@@ -301,8 +344,9 @@ def build_desktop(root):
             self.status.set("Analyse requise.")
         
         def choose(self):
+            generation=self.generation
             p=filedialog.askopenfilename(parent=self.root,filetypes=[("Inventaires CSV ou JSON","*.csv *.json")])
-            if p:
+            if p and generation==self.generation:
                 self.authorized.set(False)
                 self.tenant.set("")
                 self.file.set(p)
@@ -311,9 +355,9 @@ def build_desktop(root):
         def save_project(self):
             generation=self.generation
             p=filedialog.asksaveasfilename(parent=self.root,defaultextension=".qpp",filetypes=[("Projet QryptPath chiffré","*.qpp")])
-            if not p:return
+            if not p or generation!=self.generation:return
             password=simpledialog.askstring("Protection du projet","Phrase secrète (16 caractères minimum). Conservez-la hors ligne : aucune récupération possible.",show="*",parent=self.root)
-            if password is None:return
+            if password is None or generation!=self.generation:return
             repeated=simpledialog.askstring("Confirmation","Confirmez la phrase secrète.",show="*",parent=self.root)
             if repeated is None:return
             if generation!=self.generation or password!=repeated:
@@ -325,10 +369,12 @@ def build_desktop(root):
 
         def open_project(self):
             if self.editor_window is not None or self.comparison_window is not None:return
+            generation=self.generation
             p=filedialog.askopenfilename(parent=self.root,filetypes=[("Projet QryptPath chiffré","*.qpp")])
             if not p:return
+            if generation!=self.generation:return
             if not messagebox.askyesno("Autorisation","Confirmez-vous le droit de traiter cet inventaire dans cet environnement ?",parent=self.root):return
-            generation=self.generation
+            if generation!=self.generation:return
             password=simpledialog.askstring("Ouvrir le projet","Phrase secrète du projet.",show="*",parent=self.root)
             if password is None:return
             if generation!=self.generation:return
@@ -364,7 +410,9 @@ def build_desktop(root):
             self.comparison_window=w
             w.transient(self.root)
             def destroyed(event):
-                if event.widget is w:self.comparison_window=None
+                if event.widget is w:
+                    self.comparison_window=None
+                    self.comparator=None
             w.bind("<Destroy>",destroyed,add="+")
             try:self.comparator=build_comparator(w,self.session)
             except Exception:
@@ -380,7 +428,9 @@ def build_desktop(root):
             self.editor_window=w
             w.transient(self.root)
             def destroyed(event):
-                if event.widget is w:self.editor_window=None
+                if event.widget is w:
+                    self.editor_window=None
+                    self.editor=None
             w.bind("<Destroy>",destroyed,add="+")
             def saved(path):
                 self.authorized.set(False)
@@ -455,7 +505,7 @@ def build_desktop(root):
             if self.editor_window is not None:
                 self.editor_window.lift()
                 return
-            self.reset()
+            self.lock()
             self.root.destroy()
 
     return Planner(root)
