@@ -36,8 +36,10 @@ def acquire_list(endpoints,*,authorized=False,collector=observe,stop=None,progre
     if type(endpoints) is not tuple or not 1<=len(endpoints)<=MAX_ENDPOINTS:raise ValueError("explicit bounded list required")
     if any(type(e) is not tuple or len(e)!=2 or validate_endpoint(*e)!=e for e in endpoints) or len(set(endpoints))!=len(endpoints):raise ValueError("invalid list")
     rows=[]
+    attempted=0
     for host,port in endpoints:
         if stop is not None and stop.is_set():break
+        attempted+=1
         model=TLSAcquisition(collector)
         try:
             observation=model.collect(host,port,authorized=True)
@@ -47,7 +49,7 @@ def acquire_list(endpoints,*,authorized=False,collector=observe,stop=None,progre
         if stop is not None and stop.is_set():break
         rows.append(item)
         if progress is not None:progress(len(rows),len(endpoints))
-    return dict(schema="qryptpath-tls-list-observations-1",requested=len(endpoints),attempted=len(rows),
+    return dict(schema="qryptpath-tls-list-observations-1",requested=len(endpoints),attempted=attempted,completed=len(rows),
                 complete=len(rows)==len(endpoints),rows=rows,migration_authorized=False,coverage="explicit-list-only")
 
 def build_batch_acquisition(window,on_draft,*,collector=observe,on_reviewed=None):
