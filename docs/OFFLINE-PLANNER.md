@@ -200,6 +200,10 @@ py -3.14 packaging/windows/qualify_offline_planner_workstation.py --run --source
 
 This creates a fresh source checkout and local build, checks bundled collectors, runs the exact frozen synthetic diagnostic and writes a receipt with the executable and runtime file hashes. The output directory must not exist beforehand. Network access is limited to source and wheel acquisition by the build commands. No live inventory is collected by the diagnostic. The helper has not yet been executed on an independent workstation; this procedure is not a clean-system compatibility claim or redistribution clearance. Manual usability evaluation and review of the exact intended distributable bytes remain required.
 
+## Notice-bearing portable laboratory ZIP
+
+The frozen workflow now retrieves three immutable nonbinary evidence archives, verifies historical notice continuity including the two Tcl supplemental notices, compares the fresh portable runtime against the qualified 38-file reference, and refuses changes outside the generated executable and Python base archive. It assembles a new portable archive containing 38 runtime files, 114 notice candidates, a project license, a laboratory readme and a notice review manifest (155 files expected). Every extracted file must match its pre-ZIP size and SHA-256; the extracted executable must reproduce the full synthetic diagnostic under a system-only PATH. Only evidence is uploaded, not the executable or portable ZIP. The candidate remains unsigned, requires a compatible installed Microsoft VC x64 runtime, and is not authorized for redistribution or production. The historical notice archives have finite retention and are digest-pinned; expiration blocks this build rather than silently substituting new evidence.
+
 ## CSV fields
 
 | Field | Meaning |
