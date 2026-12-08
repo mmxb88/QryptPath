@@ -222,6 +222,15 @@ def build_register_view(window,on_draft=None,*,tenant):
             self.analysis=None;self.correlation=None
             self.review_summary=tk.StringVar(master=window,value="")
             ttk.Label(outer,textvariable=self.review_summary,wraplength=850).pack(anchor="w",pady=(0,4))
+            footer=ttk.Frame(outer);footer.pack(side="bottom",fill="x",pady=(4,0))
+            self.close_button=ttk.Button(footer,text="Fermer",command=self.close);self.close_button.pack(side="right",padx=(8,0))
+            self.warning_label=ttk.Label(footer,text="Le registre .qpr est chiffré ; les sources et exports JSON restent en clair. Protégez les fichiers et conservez la phrase secrète. Empreintes non authentifiées.",wraplength=630)
+            self.warning_label.pack(side="left",fill="x",expand=True)
+            detail_frame=ttk.Frame(outer);detail_frame.pack(side="bottom",fill="x",pady=4)
+            self.details=tk.Text(detail_frame,height=4,wrap="word",state="disabled")
+            detail_scroll=ttk.Scrollbar(detail_frame,orient="vertical",command=self.details.yview)
+            self.details.configure(yscrollcommand=detail_scroll.set)
+            detail_scroll.pack(side="right",fill="y");self.details.pack(side="left",fill="x",expand=True)
             pane=ttk.Frame(outer);pane.pack(fill="both",expand=True)
             pane.columnconfigure(0,weight=1);pane.rowconfigure(0,weight=1)
             self.tree=ttk.Treeview(pane,columns=("machine","kind","identity","sources","review"),show="headings",selectmode="browse")
@@ -232,9 +241,7 @@ def build_register_view(window,on_draft=None,*,tenant):
             x=ttk.Scrollbar(pane,orient="horizontal",command=self.tree.xview);x.grid(row=1,column=0,sticky="ew")
             self.tree.configure(yscrollcommand=y.set,xscrollcommand=x.set)
             self.tree.bind("<<TreeviewSelect>>",self.detail)
-            self.details=tk.Text(outer,height=5,wrap="word",state="disabled");self.details.pack(fill="x",pady=5)
-            ttk.Label(outer,text="Le registre .qpr est chiffré. Les fichiers sources existants restent en clair. Conservez la phrase secrète et utilisez un dossier privé. Les empreintes ne prouvent pas l’authenticité des sources.",wraplength=800).pack(anchor="w")
-            ttk.Button(outer,text="Fermer",command=self.close).pack(anchor="e",pady=4)
+
             self.machine.trace_add("write",self.scope_changed)
             self.consent.trace_add("write",self.consent_changed)
             window.protocol("WM_DELETE_WINDOW",self.close)
@@ -264,13 +271,17 @@ def build_register_view(window,on_draft=None,*,tenant):
                 from .offline_correlation import correlate
                 self.correlation=correlate(self.model)
                 result=self.correlation
+                self.tree.heading("sources",text="Occurrences")
+                group_labels={"x509-certificate":"Certificat X.509","ssh-public-key":"Clé publique SSH"}
+                group_states={"conflicting-metadata":"Métadonnées contradictoires","matching-reported-fingerprint":"Empreinte commune","single-observation":"Observation unique"}
                 for i,g in enumerate(result["groups"]):
-                    self.tree.insert("","end",iid="group-"+str(i),values=(", ".join(g["machines"]),g["family"],g["fingerprint"],g["observations"],g["status"]))
+                    self.tree.insert("","end",iid="group-"+str(i),values=(", ".join(g["machines"]),group_labels[g["family"]],g["fingerprint"],g["observations"],group_states[g["status"]]))
                 self.review_summary.set(f"{result['unique_reported_fingerprints']} empreintes distinctes · {result['correlated_groups']} groupes rapprochés · {result['conflicts']} groupes incohérents")
                 self.save_button.configure(state="normal" if r["sources"] else "disabled");self.cbom_button.configure(state="normal" if r["sources"] else "disabled")
                 self.status.set("Vue par empreinte déclarée ; filtres de revue non appliqués. Le registre complet reste intact.")
                 return
             self.correlation=None
+            self.tree.heading("sources",text="Sources")
             selected=self.review_choices.get(self.review_filter.get())
             for i,row in enumerate(r["rows"]):
                 a=analysis["rows"][i]
