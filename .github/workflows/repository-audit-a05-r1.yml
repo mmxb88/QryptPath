@@ -1,0 +1,70 @@
+name: Repository audit A05 native recovery regression
+on:
+  push:
+    branches: [audit/consolidation-a05-r1]
+    paths: ['.github/workflows/repository-audit-a05-r1.yml']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.14.10'
+          architecture: x64
+      - name: Fetch exact audit candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C source hash-object qryptpath/msp_empty_state.py)" = aca0444a9ebe93fb801cb62e271cc31cdfac6820
+          test "$(git -C source hash-object qryptpath/msp_access.py)" = d72c733ddf1944c7dc8e768733d33b03d85c98be
+          test "$(git -C source hash-object qryptpath/msp_coordinated_backup.py)" = ebb34345fa55a42f5d60fbe145a499059a5b7b81
+          test "$(git -C source hash-object tests/msp_coordinated_backup_lab.py)" = 5f345a7ebe602ab918ea2142cc7cb698c11b017a
+      - name: Install exact locked runtime wheels
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:PIP_CONFIG_FILE='NUL'
+          python -I -m pip --isolated --disable-pip-version-check download --index-url https://pypi.org/simple --only-binary=:all: --no-deps --require-hashes -r packaging/windows/local-suite-requirements-security-r1.txt -d wheelhouse
+          if ($LASTEXITCODE -ne 0) { throw 'Locked download failed' }
+          if (@(Get-ChildItem wheelhouse -File).Count -ne 11) { throw 'Unexpected wheel count' }
+          python -m venv build-env
+          if ($LASTEXITCODE -ne 0) { throw 'Fresh environment failed' }
+          & build-env/Scripts/python.exe -I -m pip --isolated --disable-pip-version-check install --no-index --find-links wheelhouse --only-binary=:all: --no-deps --require-hashes -r packaging/windows/local-suite-requirements-security-r1.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Offline install failed' }
+          & build-env/Scripts/python.exe -m pip check
+          if ($LASTEXITCODE -ne 0) { throw 'Dependency check failed' }
+          & build-env/Scripts/python.exe -I -c "import cryptography; from cryptography.hazmat.backends.openssl.backend import backend; from sqlcipher3 import dbapi2; db=dbapi2.connect(':memory:'); print('A05_RUNTIME',cryptography.__version__,backend.openssl_version_text(),db.execute('PRAGMA cipher_version').fetchone()); assert cryptography.__version__=='51.0.1'; assert backend.openssl_version_text().startswith('OpenSSL 4.1.1 '); assert db.execute('PRAGMA cipher_version').fetchone()[0].startswith('4.')"
+          if ($LASTEXITCODE -ne 0) { throw 'Unexpected native runtime' }
+      - name: Execute native recovery regression with explicit test counts
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          @'
+          import unittest
+          patterns = ('msp_coordinated_backup_lab.py', 'test_msp_active_portfolio_recovery.py',
+                      'test_msp_initial_key_recovery.py', 'test_msp_empty_first_tenant.py',
+                      'msp_access_lab.py')
+          total = 0
+          for pattern in patterns:
+              suite = unittest.TestLoader().discover('tests', pattern=pattern)
+              n = suite.countTestCases()
+              if n == 0:
+                  raise SystemExit('No tests discovered: '+pattern)
+              print('A05_SUITE',pattern,n,flush=True)
+              result = unittest.TextTestRunner(verbosity=2).run(suite)
+              if not result.wasSuccessful() or result.testsRun != n or result.skipped:
+                  raise SystemExit('Native regression refused: '+pattern)
+              total += result.testsRun
+          print('A05_NATIVE_COMPLETE',total,flush=True)
+          '@ | Set-Content -Encoding utf8 audit-a05-run.py
+          & build-env/Scripts/python.exe -B audit-a05-run.py
+          if ($LASTEXITCODE -ne 0) { throw 'Native regression failed' }
