@@ -49,6 +49,10 @@ jobs:
             [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd,out RECT rect);
             [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd,IntPtr dc,uint flags);
             [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd,uint msg,IntPtr w,IntPtr l);
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+            [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
+            [DllImport("user32.dll")] public static extern void mouse_event(uint flags,uint x,uint y,uint data,UIntPtr extra);
           }
           '@
           $exe=@(Get-ChildItem pilot -Recurse -File -Filter QryptPath.exe)
@@ -91,6 +95,74 @@ jobs:
               [ordered]@{release='v0.1.0-msp-pilot.1-win-lts';archive_sha256='9c9558fdec2326d682400962df7a0dbacf8c9fa9a70bfdc9d01baec648b562fb';capture_sha256=(Get-FileHash $png -Algorithm SHA256).Hash.ToLowerInvariant();width=$w;height=$h;window_only=$true;visual_review_complete=$false} | ConvertTo-Json | Set-Content -Encoding utf8 gallery/capture.json
               Write-Output "PUBLIC_PILOT_CAPTURE_OK width=$w height=$h visual_review_complete=false"
             } finally { $bitmap.Dispose() }
+            # Use only the observed exact window geometry and own process.
+            if ($w -ne 1044 -or $h -ne 709) { throw 'Unreviewed UI geometry; refusing coordinate automation' }
+            function Assert-OwnForeground {
+              $foreground=[NativeCapture]::GetForegroundWindow()
+              [uint32]$owner=0
+              [void][NativeCapture]::GetWindowThreadProcessId($foreground,[ref]$owner)
+              if ($owner -ne $p.Id) { throw 'Unexpected foreground owner' }
+            }
+            function Click-Pilot([int]$x,[int]$y) {
+              if ([NativeCapture]::GetForegroundWindow() -ne $hwnd) { throw 'Pilot main window not foreground' }
+              $current=New-Object NativeCapture+RECT
+              if (-not [NativeCapture]::GetWindowRect($hwnd,[ref]$current) -or ($current.R-$current.L) -ne $w -or ($current.B-$current.T) -ne $h) { throw 'Pilot geometry changed' }
+              if (-not [NativeCapture]::SetCursorPos($current.L+$x,$current.T+$y)) { throw 'Cursor positioning failed' }
+              [NativeCapture]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
+              [NativeCapture]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+              Start-Sleep -Milliseconds 350
+            }
+            $shell=New-Object -ComObject WScript.Shell
+            [void][NativeCapture]::SetForegroundWindow($hwnd)
+            Start-Sleep -Milliseconds 400
+            Assert-OwnForeground
+            $sample=@(Get-ChildItem pilot -Recurse -File -Filter msp-pilot.csv)
+            if ($sample.Count -ne 1) { throw 'Bundled synthetic inventory unavailable' }
+            $samplePath=Join-Path $env:RUNNER_TEMP 'QryptPath-fictional-inventory.csv'
+            if (Test-Path -LiteralPath $samplePath) { throw 'Fresh synthetic input path required' }
+            Copy-Item -LiteralPath $sample[0].FullName -Destination $samplePath
+            Click-Pilot 945 146
+            Assert-OwnForeground
+            if ([NativeCapture]::GetForegroundWindow() -eq $hwnd) { throw 'Open dialog unavailable' }
+            Set-Clipboard -Value $samplePath
+            $shell.SendKeys('^v')
+            $shell.SendKeys('{ENTER}')
+            Start-Sleep -Milliseconds 500
+            Click-Pilot 245 176
+            $shell.SendKeys('demo-only')
+            Click-Pilot 66 251
+            Start-Sleep -Milliseconds 750
+            Assert-OwnForeground
+            if ([NativeCapture]::GetForegroundWindow() -ne $hwnd) { throw 'Assessment did not complete in main window' }
+            # Verify the actual GUI analysis by exporting JSON to a fresh path.
+            $resultPath=Join-Path $env:RUNNER_TEMP 'QryptPath-fictional-gallery-result.json'
+            if (Test-Path -LiteralPath $resultPath) { throw 'Fresh report path required' }
+            Click-Pilot 327 251
+            Assert-OwnForeground
+            if ([NativeCapture]::GetForegroundWindow() -eq $hwnd) { throw 'Export dialog unavailable' }
+            Set-Clipboard -Value $resultPath
+            $shell.SendKeys('^v')
+            $shell.SendKeys('{ENTER}')
+            Start-Sleep -Milliseconds 500
+            $result=Get-Content -LiteralPath $resultPath -Raw | ConvertFrom-Json
+            if ($result.inventory_size -ne 5 -or $result.counts.'quantum-vulnerable' -ne 2) { throw 'Actual GUI assessment mismatch' }
+            Assert-OwnForeground
+            if ([NativeCapture]::GetForegroundWindow() -ne $hwnd) { throw 'Main window not restored' }
+            $bitmap2=New-Object System.Drawing.Bitmap($w,$h)
+            try {
+              $g=[System.Drawing.Graphics]::FromImage($bitmap2)
+              try {
+                $dc=$g.GetHdc()
+                try { if (-not [NativeCapture]::PrintWindow($hwnd,$dc,2)) { throw 'Assessment capture refused' } }
+                finally { $g.ReleaseHdc($dc) }
+              } finally { $g.Dispose() }
+              $png2=Join-Path (Resolve-Path gallery).Path 'qryptpath-public-pilot-assessment.png'
+              $bitmap2.Save($png2,[System.Drawing.Imaging.ImageFormat]::Png)
+              $hash2=(Get-FileHash $png2 -Algorithm SHA256).Hash.ToLowerInvariant()
+              if ($hash2 -eq (Get-FileHash $png -Algorithm SHA256).Hash.ToLowerInvariant()) { throw 'Assessment image did not change' }
+              [ordered]@{release='v0.1.0-msp-pilot.1-win-lts';archive_sha256='9c9558fdec2326d682400962df7a0dbacf8c9fa9a70bfdc9d01baec648b562fb';capture_sha256=$hash2;assets=5;quantum_vulnerable=2;export_sha256=(Get-FileHash $resultPath -Algorithm SHA256).Hash.ToLowerInvariant();visual_review_complete=$false} | ConvertTo-Json | Set-Content -Encoding utf8 gallery/assessment-capture.json
+              Write-Output 'PUBLIC_PILOT_ASSESSMENT_CAPTURE_OK assets=5 vulnerable=2 visual_review_complete=false'
+            } finally { $bitmap2.Dispose(); Set-Clipboard -Value '' }
             [void][NativeCapture]::PostMessage($hwnd,16,[IntPtr]::Zero,[IntPtr]::Zero)
             if (-not $p.WaitForExit(15000)) { throw 'Window close timed out' }
           } finally { $p.Refresh(); if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force } }
