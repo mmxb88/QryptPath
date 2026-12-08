@@ -1201,6 +1201,32 @@ class PlannerTests(unittest.TestCase):
             print("OFFLINE_REVIEW_GUI_OK filter_preserves_registry=true lock_revoked=true")
         finally:root.destroy()
 
+    def test_adcs_template_snapshot_and_review(self):
+        from datetime import datetime,timezone
+        from qryptpath.offline_adcs import parse_snapshot,collect,SCHEMA
+        from qryptpath.offline_observation_register import ObservationRegister,encode
+        from qryptpath.offline_observation_review import review
+        row=dict(template_id="a"*64,schema_version=3,minimum_key_bits=2048,asymmetric_algorithm="RSA",request_hash="SHA256")
+        legacy=dict(template_id="b"*64,schema_version=2,minimum_key_bits=1024,asymmetric_algorithm=None,request_hash=None)
+        d=dict(schema=SCHEMA,total=2,rows=[row,legacy])
+        raw=encode(d)
+        r=parse_snapshot(raw)
+        self.assertFalse(r["issuance_verified"]);self.assertFalse(r["usage_verified"])
+        for change in (dict(minimum_key_bits=True),dict(schema_version=2),dict(asymmetric_algorithm="unknown"),dict(request_hash="garbage")):
+            with self.assertRaises(ValueError):parse_snapshot(encode(dict(d,total=1,rows=[dict(row,**change)])))
+        with self.assertRaises(ValueError):parse_snapshot(encode(dict(d,rows=[row,row])))
+        with self.assertRaises(PermissionError):collect("dc.example.test","CN=Configuration,DC=example,DC=test")
+        with self.assertRaises(ValueError):collect("dc.example.test","DC=example,DC=test",authorized=True)
+        with self.assertRaises(ValueError):collect("ldap://dc.example.test","CN=Configuration,DC=example,DC=test",authorized=True)
+        registry=ObservationRegister("lab")
+        registry.add("forest-a",raw,authorized=True)
+        result=review(registry,datetime(2026,12,8,tzinfo=timezone.utc))
+        self.assertEqual(result["risk_counts"]["classical-review"],1)
+        self.assertEqual(result["risk_counts"]["unknown-review"],1)
+        self.assertEqual(sum(result["validity_counts"].values()),0)
+        self.assertEqual(len(registry.snapshot()["rows"]),2)
+        print("OFFLINE_ADCS_POLICY_OK synthetic_templates=2 no_directory_access=true policy_not_issuance=true")
+
     def test_native_window_and_stale_export(self):
         import tkinter as tk
         root=tk.Tk()
