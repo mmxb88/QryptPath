@@ -522,7 +522,8 @@ class PlannerTests(unittest.TestCase):
             connect.assert_not_called()
         with LoopbackTLS(cp,kp) as server:
             r=m.collect("127.0.0.1",server.port,authorized=True,cafile=cp)
-        self.assertEqual(server.received,b"")
+        self.assertTrue(server.handshake_completed,server.error)
+        self.assertEqual(server.received,b"",server.error)
         self.assertTrue(r["certificate_hostname_verified"])
         self.assertEqual(r["certificate_sha256"],cert.fingerprint(hashes.SHA256()).hex())
         self.assertEqual(r["pqc_status"],"unknown")
