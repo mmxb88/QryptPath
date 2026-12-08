@@ -15,8 +15,8 @@ import stat
 from pathlib import Path
 from .msp_access import AccessBroker,AccessRegistry
 from .msp_encrypted_workspace import EncryptedWorkspace
-from .msp_service_audit import AuditJournal
-from .msp_workspace_backup import check_integrity,inventory_digest
+from .msp_service_audit import AuditJournal,MAX_EVENTS
+from .msp_workspace_backup import check_integrity,inventory_digest,MAX_ROWS
 
 NAMES=('workspace.db','registry.db','audit.db')
 MAX_FILE=512*1024*1024
@@ -104,6 +104,34 @@ def new_directory(path):
     p.mkdir(mode=0o700,exist_ok=False)
     return directory(p)
 
+def separate_destination(src,destination):
+    p=Path(destination).absolute()
+    if '..' in p.parts or p==src or src in p.parents or p in src.parents:
+        raise ValueError('separate non-nested destination required')
+    directory(p.parent)
+    return p
+
+def valid_hex(value,length):
+    return type(value) is str and re.fullmatch('[0-9a-f]{'+str(length)+'}',value) is not None
+
+def manifest_schema(m):
+    if (type(m) is not dict or set(m)!={'schema','backup_id','files','proof','external_freshness_verified'}
+            or type(m['schema']) is not int or m['schema']!=1
+            or m['external_freshness_verified'] is not False or not valid_hex(m['backup_id'],32)
+            or type(m['files']) is not dict or set(m['files'])!=set(NAMES)):
+        raise ValueError('manifest schema refused')
+    for entry in m['files'].values():
+        if (type(entry) is not dict or set(entry)!={'size','sha256'}
+                or type(entry['size']) is not int or not 1<=entry['size']<=MAX_FILE
+                or not valid_hex(entry['sha256'],64)):
+            raise ValueError('manifest file metadata refused')
+    proof=m['proof']
+    if (type(proof) is not dict or set(proof)!={'snapshots','inventory_sha256','audit_events','workspace_id'}
+            or type(proof['snapshots']) is not int or not 0<=proof['snapshots']<=MAX_ROWS
+            or type(proof['audit_events']) is not int or not 0<=proof['audit_events']<=MAX_EVENTS
+            or not valid_hex(proof['inventory_sha256'],64) or not valid_hex(proof['workspace_id'],64)):
+        raise ValueError('manifest proof refused')
+
 def sign(manifest,key):
     return hmac.digest(key,b'QryptPath coordinated offline backup v1\0'+canonical(manifest),'sha256').hex()
 
@@ -111,6 +139,7 @@ def backup(source,destination,keys,recovery_key,*,offline=False):
     if offline is not True:raise ValueError('explicit stopped-service confirmation required')
     keys_valid(keys,recovery_key)
     src=directory(source)
+    destination=separate_destination(src,destination)
     before={n:fingerprint(src/n) for n in NAMES}
     proof=validate(src,keys)
     if {n:fingerprint(src/n) for n in NAMES}!=before:raise ValueError('source changed during validation')
@@ -128,12 +157,17 @@ def backup(source,destination,keys,recovery_key,*,offline=False):
 def verified_manifest(src,recovery_key):
     p=src/'MANIFEST.json';regular(p,MAX_MANIFEST)
     with p.open('rb') as f:raw=f.read(MAX_MANIFEST+1)
-    envelope=json.loads(raw.decode('utf-8'))
-    if canonical(envelope)!=raw or type(envelope) is not dict or set(envelope)!={'manifest','mac'}:raise ValueError('invalid manifest')
+    if len(raw)>MAX_MANIFEST:raise ValueError('manifest size refused')
+    try:
+        envelope=json.loads(raw.decode('utf-8'))
+        if type(envelope) is not dict or set(envelope)!={'manifest','mac'} or canonical(envelope)!=raw:
+            raise ValueError('invalid manifest')
+    except (UnicodeError,RecursionError,TypeError) as exc:
+        raise ValueError('invalid manifest') from exc
     m=envelope['manifest']
-    if type(envelope['mac']) is not str or not hmac.compare_digest(sign(m,recovery_key),envelope['mac']):raise ValueError('manifest authentication refused')
-    if type(m) is not dict or set(m)!={'schema','backup_id','files','proof','external_freshness_verified'} or m['schema']!=1 or m['external_freshness_verified'] is not False or not re.fullmatch('[0-9a-f]{32}',m['backup_id']) or set(m['files'])!=set(NAMES):
-        raise ValueError('manifest schema refused')
+    manifest_schema(m)
+    if not valid_hex(envelope['mac'],64) or not hmac.compare_digest(sign(m,recovery_key),envelope['mac']):
+        raise ValueError('manifest authentication refused')
     if set(x.name for x in src.iterdir())!=set(NAMES)|{'MANIFEST.json'}:raise ValueError('unexpected backup members')
     if {n:fingerprint(src/n) for n in NAMES}!=m['files']:raise ValueError('backup payload mismatch')
     return m
@@ -141,7 +175,8 @@ def verified_manifest(src,recovery_key):
 def restore(source,destination,keys,recovery_key,*,offline=False):
     if offline is not True:raise ValueError('explicit offline confirmation required')
     keys_valid(keys,recovery_key)
-    src=directory(source);m=verified_manifest(src,recovery_key)
+    src=directory(source);destination=separate_destination(src,destination)
+    m=verified_manifest(src,recovery_key)
     if validate(src,keys)!=m['proof']:raise ValueError('backup proof mismatch')
     dst=new_directory(destination)
     for n in NAMES:copy_exact(src/n,dst/n,m['files'][n])
