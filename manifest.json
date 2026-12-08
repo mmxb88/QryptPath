@@ -1,0 +1,36 @@
+{
+  "archives": {
+    "16226171099": {
+      "bytes": 10712,
+      "entries": 6,
+      "sha256": "683d955da703e3ad20cb859ac7a6c6f762edb5d7075b78f1116375add3c5a50f"
+    },
+    "16226466701": {
+      "bytes": 9895,
+      "entries": 6,
+      "sha256": "0890be8e0e159ccd4db0bd0e4182d45aab746c021baf48b908ec75ef29600a1f"
+    },
+    "16226615131": {
+      "bytes": 889,
+      "entries": 3,
+      "sha256": "f206e46ad0a07df9c8e5cc60e6fbab1af0c87fb31848c756e62022d7a518da5f"
+    },
+    "16227306150": {
+      "bytes": 1833,
+      "entries": 4,
+      "sha256": "4c16e53921d2e3d9643e48a633b1fa7a4a18d0f78cab846c26ecf8d320c6a0e3"
+    },
+    "16228026450": {
+      "bytes": 1867,
+      "entries": 4,
+      "sha256": "93c479257626f4563b62c68ec417afb14a52f9cdad1c7ae4d225844f6a4a8af4"
+    },
+    "16228430150": {
+      "bytes": 424327,
+      "entries": 69,
+      "sha256": "c95b07fc356e3654c0b92fcd3b197c5a8cdfd6c164ad8ca238f6a0da0baf33cd"
+    }
+  },
+  "redistribution_authorized": false,
+  "schema": "qryptpath-evidence-preservation-1"
+}
