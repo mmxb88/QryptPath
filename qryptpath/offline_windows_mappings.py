@@ -9,7 +9,7 @@ import sys
 from .core import identifier
 
 SCHEMA="qryptpath-windows-process-crypto-mappings-1"
-LIBRARY=re.compile(r"(?:bcrypt|bcryptprimitives|ncrypt|crypt32|cryptbase|cryptsp|schannel|secur32|lib(?:ssl|crypto|gnutls|gcrypt|sodium|nettle|hogweed|oqs|mbedtls|mbedcrypto|wolfssl)(?:[-_.][a-z0-9_-]+)*|libsodium|ssleay32|libeay32)\.dll",re.ASCII)
+LIBRARY=re.compile(r"(?:bcrypt|bcryptprimitives|ncrypt|crypt32|cryptbase|cryptsp|schannel|secur32|lib(?:ssl|crypto|gnutls|gcrypt|sodium|nettle|hogweed|oqs|mbedtls|mbedcrypto|wolfssl)(?:[-_.][a-z0-9_-]+)*|libsodium|ssleay32|libeay32|nss3|softokn3|freebl3|freeblpriv3|smime3|ssl3|sunec|libsunec|libbotan(?:[-_.][a-z0-9_-]+)*|botan(?:[-_.][a-z0-9_-]+)*)\.dll",re.ASCII)
 MAX_ROWS=256
 MAX_MODULES=4096
 
