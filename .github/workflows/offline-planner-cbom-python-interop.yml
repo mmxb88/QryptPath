@@ -27,7 +27,7 @@ jobs:
           test "$(git -C specification rev-parse HEAD)" = 55343ba19dee1785acf1ce9191540d5fd7b590db
           mkdir evidence
           python -m venv consumer
-          consumer/bin/python -m pip install --only-binary=:all: cyclonedx-python-lib==11.12.0 jsonschema==4.26.0
+          consumer/bin/python -m pip install --only-binary=:all: 'cyclonedx-python-lib[xml-validation]==11.12.0' jsonschema==4.26.0
           consumer/bin/python -m pip freeze > evidence/consumer-versions.txt
       - name: Export synthetic observations with actual QryptPath
         shell: bash
@@ -57,6 +57,10 @@ jobs:
           consumer/bin/python - <<'PY'
           import collections,hashlib,json,os,pathlib,traceback,xml.etree.ElementTree as ET
           from importlib.metadata import version
+          from datetime import datetime, timezone
+          from uuid import UUID
+          from cyclonedx.validation.xml import XmlValidator
+          from cyclonedx.schema import SchemaVersion
           from cyclonedx.model.bom import Bom
           from cyclonedx.output.json import JsonV1Dot6
           from cyclonedx.output.xml import XmlV1Dot6
@@ -81,6 +85,17 @@ jobs:
                   if uri:registry=registry.with_resource(uri,resource)
           validator=Draft7Validator(json.loads((folder/'bom-1.6.schema.json').read_bytes()),registry=registry,format_checker=FormatChecker())
           validator.validate(original)
+          def normalize_component(c):
+              # Normalize only the two certificate timestamps, never missing fields.
+              d=json.loads(json.dumps(c))
+              if 'properties' in d:d['properties']=props(d)
+              cp=d.get('cryptoProperties',{}).get('certificateProperties',{})
+              for k in ('notValidBefore','notValidAfter'):
+                  if k in cp:
+                      t=datetime.fromisoformat(cp[k])
+                      if t.tzinfo is None:raise ValueError('certificate time lacks timezone')
+                      cp[k]=t.astimezone(timezone.utc).isoformat()
+              return d
           def compare(name):
               d=json.loads((p/name).read_bytes())
               bb=index(d)
@@ -91,13 +106,24 @@ jobs:
               for ref,c in aa.items():
                   if ref not in bb:continue
                   v=bb[ref]
-                  for k in ('type','name','version','cryptoProperties','hashes'):
-                      if c.get(k)!=v.get(k):errors.append(dict(ref=ref,field=k,expected=c.get(k),actual=v.get(k)))
-                  if props(c)!=props(v):errors.append(ref+':properties')
+                  if normalize_component(c)!=normalize_component(v):
+                      errors.append(dict(ref=ref,expected=c,actual=v))
               if props(original['metadata'])!=props(d['metadata']):errors.append('metadata-properties')
               if original['metadata']['tools']!=d['metadata'].get('tools'):errors.append('tool-attribution')
-              # Explicitly report all extra metadata and top-level fields.
               extras={'document':sorted(set(d)-set(original)), 'metadata':sorted(set(d.get('metadata',{}))-set(original['metadata']))}
+              if set(extras['document'])-{'dependencies','serialNumber'} or set(extras['metadata'])-{'timestamp'}:errors.append('unexpected generated fields')
+              if set(original)-set(d) or set(original['metadata'])-set(d['metadata']):errors.append('missing document fields')
+              # The fixture has no dependency assertions. Allow only one empty node
+              # per known component, never an invented edge, external ref or provides.
+              deps=d.get('dependencies',[])
+              if deps and (len(deps)!=len(aa) or {x.get('ref') for x in deps}!=set(aa) or any(set(x)!={'ref'} for x in deps)):
+                  errors.append('invented dependency assertions')
+              if 'serialNumber' in d:
+                  s=d['serialNumber']
+                  if not isinstance(s,str) or not s.startswith('urn:uuid:') or str(UUID(s[9:]))!=s[9:]:errors.append('invalid generated serial')
+              if 'timestamp' in d['metadata']:
+                  t=datetime.fromisoformat(d['metadata']['timestamp'])
+                  if t.tzinfo is None:errors.append('invalid generated document timestamp')
               schema_errors=[dict(path=list(e.absolute_path),message=e.message) for e in validator.iter_errors(d)]
               return dict(semantic_differences=errors,schema_errors=schema_errors,extra_fields=extras,qualified=not errors and not schema_errors)
           results={}
@@ -107,16 +133,19 @@ jobs:
               (p/'python-direct.json').write_text(JsonV1Dot6(model).output_as_string(),encoding='utf-8')
               results['json']=compare('python-direct.json')
               (p/'python.xml').write_text(XmlV1Dot6(model).output_as_string(),encoding='utf-8')
+              errors=XmlValidator(SchemaVersion.V1_6).validate_str((p/'python.xml').read_text(encoding='utf-8'),all_errors=True)
+              xml_errors=[] if errors is None else [str(e) for e in errors]
+              results['xml_schema']={'qualified':not xml_errors,'errors':xml_errors}
               xml_model=Bom.from_xml(data=ET.parse(p/'python.xml').getroot())
               (p/'python-roundtrip.json').write_text(JsonV1Dot6(xml_model).output_as_string(),encoding='utf-8')
               results['xml_roundtrip']=compare('python-roundtrip.json')
           except Exception as e:
               results['exception']={'type':type(e).__name__,'message':str(e),'traceback':traceback.format_exc()}
-          report=dict(schema='qryptpath-cbom-python-interop-1',source=os.environ['GITHUB_SHA'],consumer_version=version('cyclonedx-python-lib'),synthetic_only=True,results=results,xml_schema_validation_performed=False,production_import_qualified=False,redistribution_authorized=False,files={f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(p.iterdir()) if f.is_file()})
+          report=dict(schema='qryptpath-cbom-python-interop-1',source=os.environ['GITHUB_SHA'],consumer_version=version('cyclonedx-python-lib'),synthetic_only=True,results=results,xml_schema_validation_performed='xml_schema' in results,production_import_qualified=False,redistribution_authorized=False,files={f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(p.iterdir()) if f.is_file()})
           (p/'python-interop.json').write_text(json.dumps(report,indent=2,sort_keys=True)+'\n',encoding='utf-8')
           print(json.dumps(results,indent=2))
-          if not all(results.get(k,{}).get('qualified') for k in ('parse','json','xml_roundtrip')) or 'exception' in results:raise SystemExit('Independent consumer qualification blocked')
-          print('CBOM_PYTHON_INTEROP_OK json_parity=true xml_roundtrip_json_parity=true xml_schema_not_qualified=true')
+          if not all(results.get(k,{}).get('qualified') for k in ('parse','json','xml_schema','xml_roundtrip')) or 'exception' in results:raise SystemExit('Independent consumer qualification blocked')
+          print('CBOM_PYTHON_INTEROP_OK json_parity=true xml_roundtrip_json_parity=true xml_schema_valid=true')
           PY
       - name: Retain synthetic evidence only
         if: always()
