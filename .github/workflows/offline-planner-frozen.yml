@@ -147,6 +147,15 @@ jobs:
           Copy-Item notice-zip-lab/zip-receipt.json evidence/notice-zip-receipt.json
           Copy-Item notice-zip-lab/extracted-diagnostic.json evidence/notice-zip-diagnostic.json
           Copy-Item notice-zip-lab/historical-review evidence/notice-review -Recurse
+          $reviewPath='notice-zip-lab/extracted/THIRD-PARTY-NOTICES/REVIEW.json'
+          $entry=$r.files.PSObject.Properties['THIRD-PARTY-NOTICES/REVIEW.json'].Value
+          $reviewHash=(Get-FileHash -LiteralPath $reviewPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($reviewHash -cne $r.attribution_review_sha256 -or $reviewHash -cne $entry.sha256 -or (Get-Item -LiteralPath $reviewPath).Length -ne $entry.size) { throw 'Extracted attribution receipt mismatch' }
+          $attribution=(Get-Content -LiteralPath $reviewPath -Raw | ConvertFrom-Json).standalone_attribution
+          if ($attribution.source -ne $env:GITHUB_SHA -or $attribution.redistribution_authorized -ne $false -or $attribution.license_review_complete -ne $false) { throw 'Attribution review scope mismatch' }
+          Copy-Item -LiteralPath $reviewPath -Destination evidence/standalone-attribution-review.json
+          if ((Get-FileHash -LiteralPath evidence/standalone-attribution-review.json -Algorithm SHA256).Hash.ToLowerInvariant() -cne $reviewHash) { throw 'Attribution evidence copy mismatch' }
+          Write-Output "OFFLINE_ATTRIBUTION_EVIDENCE_OK sha256=$reviewHash"
       - name: Compile and qualify per-user installer
         shell: pwsh
         working-directory: source
