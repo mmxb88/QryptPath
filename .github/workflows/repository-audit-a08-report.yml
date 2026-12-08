@@ -7,6 +7,10 @@ on:
       - 'qryptpath/msp_dashboard.py'
       - 'qryptpath/msp_pilot.py'
       - 'tests/test_audit_a08_report.py'
+      - 'qryptpath/msp_report_publish.py'
+      - 'qryptpath/msp_client_export.py'
+      - 'qryptpath/msp_pdf.py'
+      - 'tests/test_audit_a08_publish.py'
 permissions:
   contents: read
 jobs:
@@ -35,4 +39,4 @@ jobs:
         working-directory: source
         shell: bash
         run: |
-          python -B -c "import unittest; patterns=[('test_audit_a08_report.py',8),('msp_dashboard_lab.py',6),('msp_pilot_lab.py',13)]; results=[(n,unittest.TextTestRunner(verbosity=2).run(unittest.TestLoader().discover('tests',pattern=p))) for p,n in patterns]; assert all(r.wasSuccessful() and r.testsRun==n and not r.skipped for n,r in results); print('A08_REPORT_COMPLETE',sum(r.testsRun for n,r in results))"
+          python -B -c "import unittest; patterns=[('test_audit_a08_report.py',8),('msp_dashboard_lab.py',6),('msp_pilot_lab.py',13),('test_audit_a08_publish.py',7)]; results=[(n,unittest.TextTestRunner(verbosity=2).run(unittest.TestLoader().discover('tests',pattern=p))) for p,n in patterns]; assert all(r.wasSuccessful() and r.testsRun==n and not r.skipped for n,r in results); print('A08_REPORT_COMPLETE',sum(r.testsRun for n,r in results))"
