@@ -9,6 +9,7 @@ from collections import Counter
 from html import escape
 from pathlib import Path
 from .core import plan
+from .msp_report_publish import publish_report
 from .__main__ import unique_pairs
 
 VERSION = "0.1.0-pilot.1"
@@ -123,9 +124,7 @@ def main(argv=None):
             raw = stream.read(MAX_BYTES+1)
         report = assess(raw, a.input_format, a.horizon, a.tenant)
         output = render_html(report,a.language) if a.format == "html" else json.dumps(report,ensure_ascii=False,indent=2,sort_keys=True)
-        # Exclusive creation: never overwrite a report or input.
-        with a.output.open("x", encoding="utf-8", newline="\n") as stream:
-            stream.write(output+"\n")
+        publish_report(a.output, (output+'\n').encode('utf-8'))
     except (ValueError, TypeError, OSError, RecursionError, csv.Error) as exc:
         print("Assessment refused: "+type(exc).__name__,file=sys.stderr)
         return 2
