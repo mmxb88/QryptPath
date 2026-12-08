@@ -2,13 +2,13 @@ name: QryptPath standalone frozen Windows qualification
 on:
   push:
     branches: [product/offline-planner-r1]
-    paths: ['.github/workflows/offline-planner-frozen.yml','packaging/windows/offline_planner_launcher.py','packaging/windows/offline-planner-build-locked.txt']
+    paths: ['.github/workflows/offline-planner-frozen.yml','packaging/windows/offline_planner_launcher.py','packaging/windows/offline-planner-build-locked.txt','packaging/windows/qryptpath-offline-planner-lab.iss']
 permissions:
   contents: read
 jobs:
   frozen:
     runs-on: windows-2022
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
         with:
@@ -74,6 +74,60 @@ jobs:
           @{source_commit=$env:GITHUB_SHA;exe_sha256=(Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant();files=$inventory;native_window=true;redistribution_authorized=$false} | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 evidence/runtime.json
           Copy-Item source-tests.txt evidence/
           Write-Output "OFFLINE_FROZEN_QUALIFICATION_OK assets=5 critical_path=18 alternative=12 runtime_files=$($files.Count) redistribution_authorized=false"
+      - name: Compile and qualify per-user installer
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          $iscc=Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+          if (-not (Test-Path $iscc -PathType Leaf)) { throw 'Preinstalled Inno Setup required' }
+          & $iscc packaging/windows/qryptpath-offline-planner-lab.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
+          $setup=(Resolve-Path installer-out/QryptPath-Planner-Lab-Setup.exe).Path
+          $scratch=Join-Path $env:RUNNER_TEMP ('qryptpath-planner-install-'+[guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory $scratch | Out-Null
+          $app=Join-Path $scratch app
+          $external=Join-Path $scratch 'synthetic-project.qpp'
+          [IO.File]::WriteAllText($external,'synthetic preservation marker, not a valid project')
+          $externalHash=(Get-FileHash $external -Algorithm SHA256).Hash
+          $argsInstall=@('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOICONS',('/DIR="'+$app+'"'))
+          $p=Start-Process -FilePath $setup -ArgumentList $argsInstall -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw 'Installation failed' }
+          $source=(Resolve-Path dist/QryptPath).Path
+          $files=@(Get-ChildItem $source -Recurse -File)
+          foreach ($f in $files) {
+            $target=Join-Path $app ([IO.Path]::GetRelativePath($source,$f.FullName))
+            if ((Get-FileHash $target -Algorithm SHA256).Hash -ne (Get-FileHash $f.FullName -Algorithm SHA256).Hash) { throw 'Installed payload differs' }
+          }
+          $exe=Join-Path $app QryptPath.exe
+          $receipt=Join-Path (Resolve-Path evidence).Path installed-diagnostic.json
+          $p=Start-Process -FilePath $exe -ArgumentList @('--synthetic-diagnostic',('"'+$receipt+'"')) -PassThru
+          try {
+            if (-not $p.WaitForExit(90000) -or $p.ExitCode -ne 0) { throw 'Installed diagnostic failed' }
+          } finally { if (-not $p.HasExited) { $p.Kill() } }
+          $before=Get-Content evidence/diagnostic.json -Raw
+          if ((Get-Content $receipt -Raw) -cne $before) { throw 'Installed diagnostic differs from frozen' }
+          $inside=Join-Path $app 'operator-created.txt'
+          [IO.File]::WriteAllText($inside,'synthetic operator file')
+          $insideHash=(Get-FileHash $inside -Algorithm SHA256).Hash
+          $exeHash=(Get-FileHash $exe -Algorithm SHA256).Hash
+          $repeat=Start-Process -FilePath $setup -ArgumentList $argsInstall -Wait -PassThru
+          if ($repeat.ExitCode -eq 0) { throw 'Existing directory accepted' }
+          foreach ($f in $files) {
+            $target=Join-Path $app ([IO.Path]::GetRelativePath($source,$f.FullName))
+            if ((Get-FileHash $target -Algorithm SHA256).Hash -ne (Get-FileHash $f.FullName -Algorithm SHA256).Hash) { throw 'Refused reinstall changed payload' }
+          }
+          if ((Get-FileHash $inside -Algorithm SHA256).Hash -ne $insideHash) { throw 'Refused reinstall changed user file' }
+          $uninstaller=@(Get-ChildItem $app -Filter 'unins*.exe' -File)
+          if ($uninstaller.Count -ne 1) { throw 'Uninstaller missing' }
+          $p=Start-Process -FilePath $uninstaller[0].FullName -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw 'Uninstallation failed' }
+          foreach ($f in $files) {
+            if (Test-Path (Join-Path $app ([IO.Path]::GetRelativePath($source,$f.FullName)))) { throw 'Payload remains' }
+          }
+          if ((Get-FileHash $inside -Algorithm SHA256).Hash -ne $insideHash -or (Get-FileHash $external -Algorithm SHA256).Hash -ne $externalHash) { throw 'Operator data changed' }
+          @{source_commit=$env:GITHUB_SHA;installer_sha256=(Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant();exe_sha256=$exeHash.ToLowerInvariant();payload_files=$files.Count;installed_diagnostic_equal=$true;existing_directory_refused=$true;external_data_preserved=$true;untracked_data_preserved=$true;redistribution_authorized=$false} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/installer.json
+          Write-Output "OFFLINE_INSTALLER_LAB_OK files=$($files.Count) installed_diagnostic_equal=true existing_directory_refused=true external_data_preserved=true untracked_data_preserved=true redistribution_authorized=false"
       - name: Retain evidence only
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
