@@ -33,7 +33,7 @@ jobs:
           assert release['tag_name']=='v0.33.1' and not release['draft'] and not release['prerelease']
           a,=[x for x in release['assets'] if x['name']=='cyclonedx-linux-x64']
           digest=a['digest']
-          assert re.fullmatch(r'sha256:[0-9a-f]{64}',digest)
+          assert digest=='sha256:bfc8b2538da86fe239bc53658bbb63c1c8c510a293c1e6891aa5bea5d3c58746' and a['id']==487571062
           url='https://github.com/CycloneDX/cyclonedx-cli/releases/download/v0.33.1/cyclonedx-linux-x64'
           assert a['browser_download_url']==url
           data=fetch(url,128*1024*1024)
@@ -64,48 +64,69 @@ jobs:
           for d in inputs:r.add("machine-a",encode(d),authorized=True)
           export_cbom(r,Path("../evidence/input.json").resolve(),plaintext_confirmed=True)
           PY
-      - name: Validate and round-trip using independent CycloneDX CLI
-        shell: bash
-        run: |
-          set -euo pipefail
-          ./cyclonedx validate --input-file evidence/input.json --input-format json --input-version v1_6 --fail-on-errors
-          ./cyclonedx convert --input-file evidence/input.json --input-format json --output-file evidence/converted.xml --output-format xml --output-version v1_6
-          ./cyclonedx validate --input-file evidence/converted.xml --input-format xml --input-version v1_6 --fail-on-errors
-          ./cyclonedx convert --input-file evidence/converted.xml --input-format xml --output-file evidence/roundtrip.json --output-format json --output-version v1_6
-          ./cyclonedx validate --input-file evidence/roundtrip.json --input-format json --input-version v1_6 --fail-on-errors
-      - name: Compare semantics and refuse missing cryptographic information
+      - name: Independently validate JSON and diagnose conversion behavior
         shell: bash
         run: |
           set -euo pipefail
           python - <<'PY'
-          import json,hashlib,pathlib,os,collections
+          import json,hashlib,pathlib,os,collections,subprocess,xml.etree.ElementTree as ET
           p=pathlib.Path('evidence')
-          a,b=(json.loads((p/n).read_bytes()) for n in ('input.json','roundtrip.json'))
+          commands={}
+          def run(name,*args):
+              r=subprocess.run(['./cyclonedx',*args],capture_output=True,text=True,timeout=60)
+              commands[name]={'returncode':r.returncode,'stdout':r.stdout,'stderr':r.stderr}
+              print(name,'exit=',r.returncode,r.stdout,r.stderr,flush=True)
+              return r.returncode==0
+          def validate(name,file,fmt):
+              return run(name,'validate','--input-file',str(p/file),'--input-format',fmt,'--input-version','v1_6','--fail-on-errors')
+          def convert(name,src,dst,inf,outf):
+              return run(name,'convert','--input-file',str(p/src),'--input-format',inf,'--output-file',str(p/dst),'--output-format',outf,'--output-version','v1_6')
           def index(d):
               r={c['bom-ref']:c for c in d['components']}
               assert len(r)==len(d['components'])
               return r
           def properties(x):
               return sorted((v['name'],v['value']) for v in x.get('properties',[]))
-          aa,bb=index(a),index(b)
-          assert a['specVersion']==b['specVersion']=='1.6' and a['bomFormat']==b['bomFormat']=='CycloneDX'
-          errors=[]
-          if set(aa)!=set(bb):errors.append('component reference inventory changed')
-          for ref,c in aa.items():
-              if ref not in bb:continue
-              d=bb[ref]
-              for k in ('type','name','version','cryptoProperties','hashes'):
-                  if c.get(k)!=d.get(k):errors.append(ref+':'+k)
-              if properties(c)!=properties(d):errors.append(ref+':properties')
-          if properties(a['metadata'])!=properties(b['metadata']):errors.append('metadata properties')
-          if a['metadata']['tools']!=b['metadata'].get('tools'):errors.append('tool attribution')
+          a=json.loads((p/'input.json').read_bytes())
+          aa=index(a)
           kinds=collections.Counter(c.get('cryptoProperties',{}).get('assetType','library') for c in aa.values())
           assert kinds=={'certificate':1,'algorithm':2,'related-crypto-material':1,'library':2,'protocol':1}
-          assert len(aa)==7
-          result=dict(source=os.environ['GITHUB_SHA'],synthetic_only=True,tool=json.loads((p/'cli.json').read_bytes()),components=len(aa),asset_types=dict(kinds),semantic_differences=errors,semantic_parity=not errors,files={n:hashlib.sha256((p/n).read_bytes()).hexdigest() for n in ('input.json','converted.xml','roundtrip.json')},production_import_qualified=False,redistribution_authorized=False)
+          def compare(name):
+              b=json.loads((p/name).read_bytes())
+              bb=index(b)
+              errors=[]
+              for k in ('specVersion','bomFormat','version'):
+                  if a.get(k)!=b.get(k):errors.append('document:'+k)
+              if set(aa)!=set(bb):errors.append('component reference inventory changed')
+              for ref,c in aa.items():
+                  if ref not in bb:continue
+                  d=bb[ref]
+                  for k in ('type','name','version','cryptoProperties','hashes'):
+                      if c.get(k)!=d.get(k):errors.append({'ref':ref,'field':k,'expected':c.get(k),'actual':d.get(k)})
+                  if properties(c)!=properties(d):errors.append(ref+':properties')
+              if properties(a['metadata'])!=properties(b['metadata']):errors.append('metadata properties')
+              if a['metadata']['tools']!=b['metadata'].get('tools'):errors.append('tool attribution')
+              return errors
+          input_valid=validate('input_json_validation','input.json','json')
+          direct=convert('json_to_json','input.json','direct.json','json','json')
+          direct_valid=validate('direct_json_validation','direct.json','json') if direct else False
+          direct_errors=compare('direct.json') if direct else ['conversion failed']
+          xml=convert('json_to_xml','input.json','converted.xml','json','xml')
+          xml_valid=validate('xml_validation','converted.xml','xml') if xml else False
+          # An invalid intermediate can be inspected, never admitted as qualified.
+          back=convert('xml_to_json','converted.xml','roundtrip.json','xml','json') if xml else False
+          back_valid=validate('roundtrip_json_validation','roundtrip.json','json') if back else False
+          back_errors=compare('roundtrip.json') if back else ['conversion failed']
+          nil_fields=[]
+          if xml:
+              root=ET.parse(p/'converted.xml').getroot()
+              nil_fields=[e.tag for e in root.iter() if e.get('{http://www.w3.org/2001/XMLSchema-instance}nil')=='true']
+          direct_ok=input_valid and direct and direct_valid and not direct_errors
+          xml_ok=input_valid and xml and xml_valid and back and back_valid and not back_errors
+          result=dict(source=os.environ['GITHUB_SHA'],synthetic_only=True,tool=json.loads((p/'cli.json').read_bytes()),components=len(aa),asset_types=dict(kinds),commands=commands,input_json_valid=input_valid,json_roundtrip_qualified=direct_ok,json_semantic_differences=direct_errors,xml_roundtrip_qualified=xml_ok,xml_semantic_differences=back_errors,xml_nil_fields=nil_fields,files={f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(p.iterdir()) if f.is_file()},production_import_qualified=False,redistribution_authorized=False)
           (p/'interop.json').write_text(json.dumps(result,indent=2,sort_keys=True)+'\n')
-          if errors:raise SystemExit('CBOM semantic differences: '+str(errors))
-          print('OFFLINE_CBOM_INTEROP_OK components=7 formats=json-xml-json spec=1.6 synthetic_only=true')
+          print('CBOM_INTEROP_DIAGNOSTIC input_json_valid='+str(input_valid)+' json_roundtrip_qualified='+str(direct_ok)+' xml_roundtrip_qualified='+str(xml_ok))
+          if not (direct_ok and xml_ok):raise SystemExit('Full round-trip qualification blocked; see recorded diagnostics')
           PY
       - name: Retain synthetic evidence only
         if: always()
