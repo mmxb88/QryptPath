@@ -65,6 +65,10 @@ def normalize(raw):
             r["source_sha256"]=d["source_sha256"]
             if r!=d:raise ValueError("inconsistent Windows report")
         return [dict(kind="certificate",identity=x["sha256"],detail={"algorithms":x["algorithms"],"location":r["location"],"store":r["store"]}) for x in r["rows"]]
+    if schema=="qryptpath-ssh-public-keys-1":
+        from .offline_ssh_keys import parse_snapshot
+        r=parse_snapshot(raw)
+        return [dict(kind="ssh-key",identity=x["sha256"],detail={k:x[k] for k in ("key_type","algorithm","bits")}) for x in r["rows"]]
     if schema=="qryptpath-crypto-components-1":
         r=components(raw)
         return [dict(kind="component",identity=x["source"]+":"+x["name"]+":"+x["architecture"],detail={"version":x["version"]}) for x in r["rows"]]
@@ -208,7 +212,7 @@ def build_register_view(window,on_draft=None,*,tenant):
         def refresh(self):
             self.tree.delete(*self.tree.get_children());self.set_detail("")
             r=self.model.snapshot()
-            labels={"certificate":"Certificat","component":"Composant","mapping":"Bibliothèque","tls":"TLS observé","tls-refused":"TLS refusé"}
+            labels={"ssh-key":"Clé SSH","certificate":"Certificat","component":"Composant","mapping":"Bibliothèque","tls":"TLS observé","tls-refused":"TLS refusé"}
             for i,row in enumerate(r["rows"]):
                 self.tree.insert("","end",iid=str(i),values=(row["machine"],labels[row["kind"]],row["identity"],len(row["sources"])))
             self.save_button.configure(state="normal" if r["sources"] else "disabled")
