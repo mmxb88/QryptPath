@@ -2,7 +2,7 @@ name: QryptPath Linux crypto component inventory
 on:
   push:
     branches: [product/offline-planner-r1]
-    paths: ['.github/workflows/offline-components-linux.yml','qryptpath/offline_crypto_components.py']
+    paths: ['.github/workflows/offline-components-linux.yml','qryptpath/offline_crypto_components.py','qryptpath/offline_process_mappings.py']
 permissions:
   contents: read
 jobs:
@@ -39,3 +39,28 @@ jobs:
           print('OFFLINE_LINUX_COMPONENTS_OK count='+str(r['total'])+' independent_dpkg_version_match=true usage_unverified=true')
           PY
           rm components.json
+      - name: Observe actual shared library mappings in an isolated owned process
+        shell: bash
+        working-directory: source
+        run: |
+          set -euo pipefail
+          python -B - <<'PY'
+          import subprocess,sys
+          from pathlib import Path
+          from qryptpath.offline_process_mappings import collect,parse_snapshot,main
+          p=subprocess.Popen([sys.executable,'-c','import ssl,time; print("READY",flush=True); time.sleep(60)'],stdout=subprocess.PIPE,text=True)
+          try:
+              assert p.stdout.readline().strip()=='READY'
+              assert main(['--pid',str(p.pid),'--alias','synthetic-tls-runtime','--authorized','--output','mappings.json'])==0
+              r=parse_snapshot(Path('mappings.json').read_bytes())
+              names={x['library'] for x in r['rows']}
+              assert any(x.startswith('libssl.so') for x in names)
+              assert any(x.startswith('libcrypto.so') for x in names)
+              assert not r['crypto_operation_verified'] and not r['version_verified']
+              assert set(r['rows'][0])=={'library','deleted'}
+              print('OFFLINE_REAL_PROCESS_MAPPING_OK count='+str(r['total'])+' ssl_and_crypto_observed=true no_memory_read=true')
+              Path('mappings.json').unlink()
+          finally:
+              p.terminate()
+              p.wait(timeout=10)
+          PY
