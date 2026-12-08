@@ -1,12 +1,15 @@
 """Standalone planner: actual engine, ordinary-file admission and native UI."""
 import json
+import csv
+import hashlib
+import io
 import os
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from qryptpath.offline_planner import PlanningSession, read_selected_file, write_template, build_desktop
+from qryptpath.offline_planner import PlanningSession, read_selected_file, write_template, build_desktop, input_guidance
 
 class PlannerTests(unittest.TestCase):
     def setUp(self):
@@ -80,6 +83,36 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(r["critical_path_months"],12)
         gateway=next(a for a in r["analysis"]["assets"] if a["id"]=="gateway")
         self.assertEqual(gateway["margin_months"],[-54,66])
+
+    def test_semicolon_excel_input_preserves_source_digest(self):
+        original=self.csv.read_bytes()
+        out=io.StringIO(newline="")
+        csv.writer(out,delimiter=";",lineterminator="\r\n").writerows(csv.reader(io.StringIO(original.decode())))
+        raw=out.getvalue().encode("utf-8-sig")
+        p=self.base/"excel.csv";p.write_bytes(raw)
+        b=self.assess()
+        r=self.s.analyze(p,[60,180],"demo-only",authorized=True)
+        self.assertEqual(b["analysis"],r["analysis"])
+        self.assertEqual(r["source_sha256"],hashlib.sha256(raw).hexdigest())
+        self.assertNotEqual(r["source_sha256"],b["source_sha256"])
+        # Existing callers must keep the original default comma contract.
+        from qryptpath.msp_pilot import assess
+        with self.assertRaises(ValueError):assess(raw,"csv",[60,180],"demo-only")
+
+    def test_actionable_input_diagnostics(self):
+        raw=self.csv.read_bytes().replace(b",RSA,8,",b",RSA,secret-invalid,")
+        p=self.base/"bad-number.csv";p.write_bytes(raw)
+        with self.assertRaises(ValueError) as ctx:
+            self.s.analyze(p,[60,180],"demo-only",authorized=True)
+        msg=input_guidance(ctx.exception)
+        self.assertIn("Ligne 2",msg)
+        self.assertIn("duration_months",msg)
+        self.assertNotIn("secret-invalid",msg)
+        self.assertIn("cycle",input_guidance(ValueError("cyclic dependency; manual review required")))
+        self.assertNotIn("private-data",input_guidance(ValueError("private-data")))
+        self.assertIn("UTF-8",input_guidance(UnicodeDecodeError("utf-8",b"\\xff",0,1,"invalid")))
+        self.assertIn("En-têtes",input_guidance(ValueError("invalid CSV columns")))
+        with self.assertRaises(ValueError):self.s.export(self.base/"refused.html",plaintext_confirmed=True)
 
     def test_native_window_and_stale_export(self):
         import tkinter as tk
