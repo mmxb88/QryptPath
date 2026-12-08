@@ -16,6 +16,7 @@ on:
       - 'qryptpath/offline_public_certificates.py'
       - 'qryptpath/offline_crypto_components.py'
       - 'qryptpath/offline_process_mappings.py'
+      - 'qryptpath/offline_windows_mappings.py'
       - 'qryptpath/msp_tls_discovery.py'
       - 'qryptpath/tls_evidence.py'
       - 'tests/msp_tls_discovery_lab.py'
