@@ -63,7 +63,7 @@ NATIVE_BASELINE={
         "size": 70880
     },
     "_internal/_zstd.pyd": {
-        "sha256": "7a7b50c580428daf3d43c87b121988d2e8c7af8652fc2c489",
+        "sha256": "7a7b50c580428daf3d43c87b121988d2e8c7af9533fa2195f1aef8652fc2c489",
         "size": 503520
     },
     "_internal/cryptography/hazmat/bindings/_rust.pyd": {
@@ -157,6 +157,7 @@ def qualify_portable(package, before, root, expected_diagnostic):
 
 def qualify(git,output,source):
     require(source==REVIEWED_SOURCE,"exact frozen-qualified candidate required")
+    require(len(NATIVE_BASELINE)==23 and all(re.fullmatch("[0-9a-f]{64}",r["sha256"]) and type(r["size"]) is int and r["size"]>0 for r in NATIVE_BASELINE.values()),"invalid reviewed native baseline")
     root=fresh_root(output)
     src=root/"source";src.mkdir()
     command([git,"init"],src)
