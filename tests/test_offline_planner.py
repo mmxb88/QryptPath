@@ -408,6 +408,25 @@ class PlannerTests(unittest.TestCase):
             print("OFFLINE_TIMELINE_NATIVE_OK dependency_bound=18 critical_rows=3 lock_revoked=true")
         finally:root.destroy()
 
+    def test_dashboard_safety_footer_at_compact_resolution(self):
+        import tkinter as tk
+        root=tk.Tk()
+        try:
+            app=build_desktop(root)
+            root.geometry("1024x740+0+0")
+            app.file.set(str(self.csv));app.tenant.set("demo-only");app.authorized.set(True)
+            app.analyze_button.invoke()
+            root.update()
+            for widget in (app.warning_label,app.status_label,app.tree):
+                self.assertTrue(widget.winfo_ismapped())
+                self.assertGreater(widget.winfo_height(),15)
+                self.assertGreaterEqual(widget.winfo_rooty(),root.winfo_rooty())
+                self.assertLessEqual(widget.winfo_rooty()+widget.winfo_height(),root.winfo_rooty()+root.winfo_height())
+            self.assertIn("en clair",app.warning_label.cget("text"))
+            self.assertEqual(len(app.tree.get_children()),5)
+            print("OFFLINE_COMPACT_LAYOUT_OK safety_footer_visible=true")
+        finally:root.destroy()
+
     def test_native_window_and_stale_export(self):
         import tkinter as tk
         root=tk.Tk()
