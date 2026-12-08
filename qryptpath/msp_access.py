@@ -159,6 +159,7 @@ class AccessBroker:
         self._attempts={}
         self._global_attempts=[]
         self._lock=threading.RLock()
+        self._closed=False
 
     def _admit_login(self,username):
         now=self._clock()
@@ -176,6 +177,7 @@ class AccessBroker:
         raw=password_bytes(password)
         identifier(username)
         with self._lock:
+            if self._closed:raise PermissionError('broker closed')
             if not hmac.compare_digest(read_binding(self._workspace),self._registry.workspace_id()):
                 self._sessions.clear()
                 raise PermissionError('workspace registry mismatch')
@@ -203,10 +205,19 @@ class AccessBroker:
             self._sessions.pop(self._token_digest(token),None)
 
     def close(self):
+        """Terminal shutdown; construct a new broker to reopen."""
         with self._lock:
+            self._closed=True
             self._sessions.clear()
+            self._attempts.clear()
+            self._global_attempts.clear()
 
     def _authorize(self,token,action,tenant=None):
+        if self._closed:raise PermissionError('broker closed')
+        if type(action) is not str or action not in ('read','write','admin'):
+            raise PermissionError('permission refused')
+        if action=='write' and tenant is None:
+            raise PermissionError('permission refused')
         if not hmac.compare_digest(read_binding(self._workspace),self._registry.workspace_id()):
             self._sessions.clear()
             raise PermissionError('workspace registry mismatch')
