@@ -1,0 +1,141 @@
+name: Qualify AD CS read-only scope guards
+on:
+  push:
+    branches: [product/offline-planner-r1]
+    paths: ['.github/workflows/offline-planner-adcs-scope.yml']
+permissions:
+  contents: read
+jobs:
+  scope:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.14.10'
+      - name: Retrieve exact candidate
+        shell: pwsh
+        run: |
+          git init source
+          git -C source fetch --depth=1 https://github.com/mmxb88/QryptPath.git $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) {throw 'fetch failed'}
+          git -C source checkout --detach FETCH_HEAD
+          if ($LASTEXITCODE -ne 0 -or (git -C source rev-parse HEAD) -ne $env:GITHUB_SHA) {throw 'source mismatch'}
+      - name: Exercise actual Windows PowerShell collector with isolated directory test double
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $moduleDir=Join-Path $PWD 'mock-modules/ActiveDirectory'
+          New-Item -ItemType Directory -Path $moduleDir -Force | Out-Null
+          @'
+          function Get-ADRootDSE {
+              [CmdletBinding()]
+              param([string]$Server,[string]$AuthType)
+              if ($Server -cne 'dc.example.test' -or $AuthType -ne 'Negotiate') {throw 'Unexpected root target'}
+              Add-Content -LiteralPath $env:QP_MOCK_TRACE -Value 'root'
+              $dn='CN=Configuration,DC=example,DC=test'
+              if ($env:QP_MOCK_CASE -eq 'root-mismatch') {$dn='CN=Configuration,DC=other,DC=test'}
+              $contexts=@($dn)
+              if ($env:QP_MOCK_CASE -eq 'partition-missing') {$contexts=@('DC=example,DC=test')}
+              [pscustomobject]@{configurationNamingContext=$dn;namingContexts=$contexts}
+          }
+          function Get-ADObject {
+              [CmdletBinding(DefaultParameterSetName='Search')]
+              param([string]$Server,[string]$AuthType,[string[]]$Properties,
+                [Parameter(Mandatory,ParameterSetName='Identity')][string]$Identity,
+                [Parameter(Mandatory,ParameterSetName='Search')][string]$LDAPFilter,
+                [Parameter(Mandatory,ParameterSetName='Search')][string]$SearchBase,
+                [string]$SearchScope,[int]$ResultPageSize,[int]$ResultSetSize)
+              if ($Server -cne 'dc.example.test' -or $AuthType -ne 'Negotiate') {throw 'Unexpected object target'}
+              $base='CN=Certificate Templates,CN=Public Key Services,CN=Services,CN=Configuration,DC=example,DC=test'
+              if ($PSCmdlet.ParameterSetName -eq 'Identity') {
+                  Add-Content -LiteralPath $env:QP_MOCK_TRACE -Value 'container'
+                  if ($Identity -cne $base -or ($Properties -join ',') -cne 'objectClass') {throw 'Unexpected container query'}
+                  if ($env:QP_MOCK_CASE -eq 'container-missing') {return}
+                  if ($env:QP_MOCK_CASE -eq 'container-error') {throw 'Synthetic access denied'}
+                  $class='container'
+                  if ($env:QP_MOCK_CASE -eq 'container-wrong-class') {$class='user'}
+                  [pscustomobject]@{ObjectClass=$class}
+                  return
+              }
+              Add-Content -LiteralPath $env:QP_MOCK_TRACE -Value 'enumerate'
+              if ($SearchBase -cne $base -or $SearchScope -ne 'OneLevel' -or $LDAPFilter -cne '(objectClass=pKICertificateTemplate)' -or $ResultPageSize -ne 128 -or $ResultSetSize -ne 1025 -or ($Properties -join ',') -cne 'objectGUID,msPKI-Minimal-Key-Size,msPKI-Template-Schema-Version,msPKI-RA-Application-Policies') {throw 'Unexpected search scope'}
+              if ($env:QP_MOCK_CASE -eq 'empty') {return}
+              if ($env:QP_MOCK_CASE -eq 'enumeration-error') {throw 'Synthetic access denied'}
+              $obj=[pscustomobject]@{ObjectGUID=[guid]'12345678-1234-1234-1234-123456789abc';'msPKI-Minimal-Key-Size'=2048;'msPKI-Template-Schema-Version'=3;'msPKI-RA-Application-Policies'=('msPKI-Asymmetric-Algorithm'+[char]96+'PZPWSTR'+[char]96+'RSA'+[char]96+'msPKI-Hash-Algorithm'+[char]96+'PZPWSTR'+[char]96+'SHA256'+[char]96)}
+              if ($env:QP_MOCK_CASE -eq 'over-limit') {for($i=0;$i -lt 1025;$i++) {$obj};return}
+              $obj
+              if ($env:QP_MOCK_CASE -eq 'duplicate') {$obj}
+          }
+          Export-ModuleMember -Function Get-ADRootDSE,Get-ADObject
+          '@ | Set-Content -LiteralPath (Join-Path $moduleDir 'ActiveDirectory.psm1') -Encoding utf8
+          $env:QP_MOCK_MODULE=Join-Path $moduleDir 'ActiveDirectory.psm1'
+          $env:PSModulePath=(Join-Path $PWD 'mock-modules')
+          New-Item -ItemType Directory evidence | Out-Null
+          $env:QP_MOCK_TRACE=Join-Path $PWD 'trace.txt'
+          $ps=Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
+          $collector=(Resolve-Path source/collectors/adcs_templates_readonly.ps1).Path
+          # Preimport and confirm the isolated mock in a fresh Windows PowerShell process;
+          # the actual collector's named import must resolve to that same module.
+          $wrapper=Join-Path $PWD 'mock-run.ps1'
+          @'
+          param([string]$Collector,[switch]$Consent)
+          $ErrorActionPreference='Stop'
+          Import-Module $env:QP_MOCK_MODULE -Force
+          if ((Get-Command Get-ADRootDSE).Module.Path -ne $env:QP_MOCK_MODULE) {throw 'Mock isolation failed'}
+          & $Collector -Server dc.example.test -ConfigurationDN 'CN=Configuration,DC=example,DC=test' -AuthorizeReadOnly:$Consent
+          '@ | Set-Content -LiteralPath $wrapper -Encoding utf8
+          $cases=@(
+            @{name='no-consent';trace='';ok=$false;consent=$false},
+            @{name='root-mismatch';trace='root';ok=$false;consent=$true},
+            @{name='partition-missing';trace='root';ok=$false;consent=$true},
+            @{name='container-missing';trace='root,container';ok=$false;consent=$true},
+            @{name='container-error';trace='root,container';ok=$false;consent=$true},
+            @{name='container-wrong-class';trace='root,container';ok=$false;consent=$true},
+            @{name='empty';trace='root,container,enumerate';ok=$true;consent=$true},
+            @{name='valid';trace='root,container,enumerate';ok=$true;consent=$true},
+            @{name='duplicate';trace='root,container,enumerate';ok=$false;consent=$true},
+            @{name='over-limit';trace='root,container,enumerate';ok=$false;consent=$true},
+            @{name='enumeration-error';trace='root,container,enumerate';ok=$false;consent=$true}
+          )
+          $results=@()
+          foreach($case in $cases) {
+              Remove-Item -LiteralPath $env:QP_MOCK_TRACE -ErrorAction SilentlyContinue
+              $env:QP_MOCK_CASE=$case.name
+              $arguments=@('-NoLogo','-NoProfile','-NonInteractive','-File',$wrapper,'-Collector',$collector)
+              if ($case.consent) {$arguments+='-Consent'}
+              $stdout=Join-Path $PWD 'stdout.txt'
+              $stderr=Join-Path $PWD 'stderr.txt'
+              $proc=Start-Process -FilePath $ps -ArgumentList $arguments -RedirectStandardOutput $stdout -RedirectStandardError $stderr -Wait -PassThru
+              $trace=if(Test-Path $env:QP_MOCK_TRACE){(Get-Content -LiteralPath $env:QP_MOCK_TRACE) -join ','}else{''}
+              if (($proc.ExitCode -eq 0) -ne $case.ok -or $trace -cne $case.trace) {throw "Case failed: $($case.name) exit=$($proc.ExitCode) trace=$trace"}
+              if ($case.ok) {
+                  Copy-Item -LiteralPath $stdout -Destination (Join-Path $PWD "evidence/$($case.name).json")
+              } elseif ((Get-Item -LiteralPath $stdout).Length -ne 0) {throw 'Refused query emitted partial inventory'}
+              $results+=@{case=$case.name;exit_code=$proc.ExitCode;trace=$trace;expected=$case.ok}
+          }
+          $results | ConvertTo-Json -Depth 5 | Set-Content evidence/cases.json -Encoding utf8
+      - name: Verify actual Python parser admits only successful snapshots
+        shell: pwsh
+        working-directory: source
+        run: |
+          @'
+          import hashlib,json,pathlib,uuid
+          from qryptpath.offline_adcs import parse_snapshot
+          p=pathlib.Path('../evidence')
+          a,b=(parse_snapshot((p/n).read_bytes()) for n in ('empty.json','valid.json'))
+          assert a['total']==0 and a['rows']==[]
+          assert b['total']==1
+          assert b['rows']==[dict(template_id=hashlib.sha256(uuid.UUID('12345678-1234-1234-1234-123456789abc').bytes_le).hexdigest(),schema_version=3,minimum_key_bits=2048,asymmetric_algorithm='RSA',request_hash='SHA256')]
+          assert not b['issuance_verified'] and not b['usage_verified'] and not b['migration_authorized']
+          print('ADCS_SCOPE_LAB_OK cases=11 accepted=2 refused=9 real_directory_access=false')
+          '@ | python -B -
+          if ($LASTEXITCODE -ne 0) {throw 'Parser qualification failed'}
+      - name: Retain synthetic evidence only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: QryptPath-ADCS-scope-lab
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 14
