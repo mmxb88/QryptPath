@@ -1059,6 +1059,72 @@ class PlannerTests(unittest.TestCase):
             print("OFFLINE_SSH_GUI_OK explicit_consent=true manual_review=true lock_revoked=true")
         finally:root.destroy()
 
+    def test_manifest_collection_and_encrypted_merge(self):
+        from qryptpath.offline_collection import parse_manifest,run,SCHEMA
+        from qryptpath.offline_observation_register import ObservationRegister,encode
+        from qryptpath.offline_register_crypto import open_register
+        from cryptography.hazmat.primitives.asymmetric import ed25519
+        from cryptography.hazmat.primitives.serialization import Encoding,PublicFormat
+        pub=self.base/"host.pub"
+        pub.write_bytes(ed25519.Ed25519PrivateKey.generate().public_key().public_bytes(Encoding.OpenSSH,PublicFormat.OpenSSH))
+        d=dict(schema=SCHEMA,tenant="lab",machine="machine-a",tasks=[dict(kind="python"),dict(kind="ssh-public-keys",path=str(pub.absolute()))])
+        raw=encode(d)
+        self.assertEqual(parse_manifest(raw),d)
+        for task in (dict(kind="shell",command="test"),dict(kind="ssh-public-keys",path="relative.pub"),dict(kind="python",extra=True)):
+            with self.assertRaises(ValueError):parse_manifest(encode(dict(d,tasks=[task])))
+        with self.assertRaises(ValueError):parse_manifest(encode(dict(d,tasks=d["tasks"]*2)))
+        password="synthetic-collection-passphrase"
+        p=self.base/"inventory.qpr"
+        with self.assertRaises(PermissionError):run(raw,p,password)
+        with self.assertRaises(ValueError):run(raw,p,"short",authorized=True)
+        self.assertFalse(p.exists())
+        result=run(raw,p,password,authorized=True)
+        self.assertEqual(result["sources"],2)
+        self.assertGreaterEqual(result["observations"],2)
+        original=p.read_bytes()
+        with self.assertRaises(ValueError):run(raw,p,password,authorized=True)
+        self.assertEqual(p.read_bytes(),original)
+        r=open_register(original,"lab",password,authorized=True)
+        self.assertEqual({x["kind"] for x in r.snapshot()["rows"]},{"component","ssh-key"})
+        missing=self.base/"missing.pub"
+        dest=self.base/"incomplete.qpr"
+        with self.assertRaises(OSError):
+            run(encode(dict(d,tasks=d["tasks"]+[dict(kind="ssh-public-keys",path=str(missing.absolute()))])),dest,password,authorized=True)
+        self.assertFalse(dest.exists())
+        target=ObservationRegister("lab")
+        self.assertEqual(target.merge(r,authorized=True),2)
+        self.assertEqual(target.merge(r,authorized=True),0)
+        snap=target.snapshot()
+        with self.assertRaises(ValueError):target.merge(ObservationRegister("other"),authorized=True)
+        self.assertEqual(target.snapshot(),snap)
+        print("OFFLINE_MANIFEST_OK sources=2 encrypted_only=true incomplete_not_published=true merge_deduplicated=true")
+
+    def test_encrypted_registry_native_merge(self):
+        import tkinter as tk
+        from qryptpath.offline_observation_register import ObservationRegister,encode
+        from qryptpath.offline_register_crypto import save_register
+        from qryptpath.offline_crypto_components import SCHEMA
+        root=tk.Tk()
+        p=self.base/"remote.qpr"
+        password="synthetic-collection-passphrase"
+        r=ObservationRegister("inventory")
+        r.add("machine-b",encode(dict(schema=SCHEMA,total=1,rows=[dict(source="debian-dpkg",name="openssl",version="3.0.2",architecture="amd64")])),authorized=True)
+        save_register(p,r,password)
+        try:
+            app=build_desktop(root);app.open_editor();e=app.editor
+            e.register_button.invoke();a=e.acquisition
+            a.consent.set(True)
+            with patch("tkinter.filedialog.askopenfilename",return_value=str(p)),patch("tkinter.simpledialog.askstring",return_value="incorrect-passphrase"):a.merge()
+            self.assertEqual(a.model.snapshot()["sources"],0)
+            with patch("tkinter.filedialog.askopenfilename",return_value=str(p)),patch("tkinter.simpledialog.askstring",return_value=password):
+                a.merge();a.merge()
+            self.assertEqual(a.model.snapshot()["sources"],1)
+            self.assertEqual(len(a.tree.get_children()),1)
+            self.assertTrue(a.dirty)
+            app.lock();self.assertTrue(a.revoked);self.assertEqual(a.model.snapshot()["sources"],0)
+            print("OFFLINE_REGISTER_MERGE_GUI_OK wrong_password_refused=true deduplicated=true lock_revoked=true")
+        finally:root.destroy()
+
     def test_native_window_and_stale_export(self):
         import tkinter as tk
         root=tk.Tk()
