@@ -72,14 +72,16 @@ class PlanningSession:
         self._report = report
         return copy.deepcopy(report)
 
-    def export(self, path, *, plaintext_confirmed=False):
+    def export(self, path, *, plaintext_confirmed=False, language="fr"):
+        if language not in ("fr", "en"):
+            raise ValueError("invalid report language")
         if self._report is None:
             raise ValueError("fresh analysis required")
         if plaintext_confirmed is not True:
             raise PermissionError("explicit plaintext export confirmation required")
         path = Path(path)
         if path.suffix.lower() == ".html":
-            data = render_html(self._report, "fr").encode("utf-8")
+            data = render_html(self._report, language).encode("utf-8")
         elif path.suffix.lower() == ".json":
             data = (json.dumps(self._report, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
         else:
@@ -92,7 +94,7 @@ def write_template(path):
         raise ValueError("CSV required")
     publish_report(path, TEMPLATE.encode("utf-8"))
 
-def run_desktop():
+def build_desktop(root):
     import tkinter as tk
     from tkinter import ttk, filedialog, messagebox
 
@@ -105,7 +107,9 @@ def run_desktop():
             self.file = tk.StringVar()
             self.tenant = tk.StringVar()
             self.low, self.high = tk.StringVar(value="60"), tk.StringVar(value="180")
-            self.authorized = tk.BooleanVar(value=False)
+            self.authorized = tk.BooleanVar(master=root,value=False)
+            self.language = tk.StringVar(master=root,value="fr")
+            self.generation = 0
             self.status = tk.StringVar(value="Choisissez un inventaire CSV ou JSON, ou créez le modèle fictif.")
             self.summary = tk.StringVar(value="Aucun inventaire analysé.")
             outer = ttk.Frame(root, padding=20)
@@ -133,6 +137,8 @@ def run_desktop():
             actions.pack(fill="x",pady=10)
             self.analyze_button=ttk.Button(actions,text="Analyser",command=self.analyze)
             self.analyze_button.pack(side="left")
+            ttk.Label(actions,text="Langue du rapport").pack(side="right",padx=4)
+            ttk.Combobox(actions,textvariable=self.language,values=("fr","en"),state="readonly",width=5).pack(side="right")
             self.export_button=ttk.Button(actions,text="Exporter le rapport…",command=self.export,state="disabled")
             self.export_button.pack(side="left",padx=8)
             ttk.Button(actions,text="Effacer la session",command=self.reset).pack(side="left")
@@ -159,6 +165,7 @@ def run_desktop():
             root.protocol("WM_DELETE_WINDOW",self.close)
 
         def invalidate(self,*_):
+            self.generation += 1
             self.session.clear()
             children=self.tree.get_children()
             if children:self.tree.delete(*children)
@@ -199,10 +206,14 @@ def run_desktop():
                 self.status.set("Analyse terminée. Aucun rapport écrit automatiquement.")
 
         def export(self):
+            generation, language = self.generation, self.language.get()
             if not messagebox.askyesno("Rapport en clair","Le rapport contient des données d'inventaire non chiffrées. Confirmez un emplacement privé autorisé. Continuer ?",parent=self.root):return
             p=filedialog.asksaveasfilename(parent=self.root,defaultextension=".html",filetypes=[("Rapport HTML","*.html"),("Rapport JSON","*.json")])
             if not p:return
-            try:self.session.export(p,plaintext_confirmed=True)
+            if generation != self.generation or language != self.language.get():
+                self.status.set("Paramètres modifiés : relancez l’export.")
+                return
+            try:self.session.export(p,plaintext_confirmed=True,language=language)
             except (OSError,ValueError):self.status.set("Export refusé : nouveau fichier et dossier compatible requis.")
             else:self.status.set("Rapport enregistré. Protégez son accès.")
 
@@ -220,8 +231,12 @@ def run_desktop():
             self.reset()
             self.root.destroy()
 
+    return Planner(root)
+
+def run_desktop():
+    import tkinter as tk
     root=tk.Tk()
-    Planner(root)
+    build_desktop(root)
     root.mainloop()
 
 if __name__ == "__main__":
