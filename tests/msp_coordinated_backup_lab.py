@@ -1,11 +1,11 @@
 """Synthetic offline coordinated SQLCipher backup and recovery tests."""
-import hashlib,json,os,secrets,tempfile,unittest
+import copy,hashlib,json,os,secrets,tempfile,unittest
 from pathlib import Path
 from qryptpath.msp_access import AccessBroker,AccessRegistry
 from qryptpath.msp_encrypted_workspace import EncryptedWorkspace
 from qryptpath.msp_service_audit import AuditJournal
 from qryptpath.msp_windows_rpc import AuditedDispatcher,encode_frame,decode_frame
-from qryptpath.msp_coordinated_backup import NAMES,backup,restore
+from qryptpath.msp_coordinated_backup import NAMES,backup,restore,canonical,sign
 
 RAW=(Path(__file__).resolve().parents[1]/'examples/synthetic.json').read_bytes()
 PW='fictional-test-password'
@@ -113,5 +113,59 @@ class RecoveryTests(unittest.TestCase):
     def test_distinct_keys(self):
         with self.assertRaises(ValueError):backup(self.src,self.copy,self.keys,self.keys[NAMES[0]],offline=True)
         self.assertFalse(self.copy.exists())
+
+
+    def test_nested_backup_destination_refused_before_mutation(self):
+        before=self.hashes(self.src)
+        members=set(self.src.iterdir())
+        with self.assertRaisesRegex(ValueError,'separate non-nested'):
+            backup(self.src,self.src/'nested',self.keys,self.recovery,offline=True)
+        self.assertEqual(set(self.src.iterdir()),members)
+        self.assertEqual(self.hashes(self.src),before)
+
+    def test_nested_restore_destination_refused_before_mutation(self):
+        self.save()
+        before=self.hashes(self.copy)
+        members=set(self.copy.iterdir())
+        manifest=(self.copy/'MANIFEST.json').read_bytes()
+        with self.assertRaisesRegex(ValueError,'separate non-nested'):
+            restore(self.copy,self.copy/'nested',self.keys,self.recovery,offline=True)
+        self.assertEqual(set(self.copy.iterdir()),members)
+        self.assertEqual(self.hashes(self.copy),before)
+        self.assertEqual((self.copy/'MANIFEST.json').read_bytes(),manifest)
+
+    def test_authenticated_manifest_schema_rejects_wrong_types(self):
+        self.save()
+        p=self.copy/'MANIFEST.json'
+        original=p.read_bytes()
+        base=json.loads(original)['manifest']
+        for label,mutate in (
+            ('boolean-schema',lambda m:m.update(schema=True)),
+            ('float-schema',lambda m:m.update(schema=1.0)),
+            ('float-size',lambda m:m['files'][NAMES[0]].update(size=float(m['files'][NAMES[0]]['size']))),
+            ('float-count',lambda m:m['proof'].update(snapshots=2.0)),
+            ('wrong-workspace-id',lambda m:m['proof'].update(workspace_id='z'*64)),
+            ('wrong-backup-id-type',lambda m:m.update(backup_id=123)),
+            ('wrong-file-map-type',lambda m:m.update(files=[])),
+            ('unexpected-proof-field',lambda m:m['proof'].update(extra=True)),
+        ):
+            with self.subTest(case=label):
+                m=copy.deepcopy(base);mutate(m)
+                p.write_bytes(canonical(dict(manifest=m,mac=sign(m,self.recovery))))
+                with self.assertRaises(ValueError):
+                    self.recover()
+                self.assertFalse(self.dst.exists())
+        p.write_bytes(original)
+        self.assertTrue(self.recover()['restored'])
+
+    def test_nonascii_mac_rejected_consistently(self):
+        self.save()
+        p=self.copy/'MANIFEST.json'
+        value=json.loads(p.read_bytes())
+        value['mac']='é'*64
+        p.write_bytes(canonical(value))
+        with self.assertRaisesRegex(ValueError,'manifest authentication refused'):
+            self.recover()
+        self.assertFalse(self.dst.exists())
 
 if __name__=='__main__':unittest.main()
