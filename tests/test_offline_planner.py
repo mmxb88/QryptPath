@@ -242,6 +242,56 @@ class PlannerTests(unittest.TestCase):
             self.assertIsNone(app.editor_window)
         finally:root.destroy()
 
+    def test_encrypted_project_roundtrip_and_authentication(self):
+        from qryptpath.offline_project import MAGIC
+        password="synthetic passphrase for project"
+        r=self.assess()
+        original=self.csv.read_bytes()
+        a=self.base/"one.qpp";b=self.base/"two.qpp"
+        self.s.save_project(a,password);self.s.save_project(b,password)
+        envelope=a.read_bytes()
+        self.assertTrue(envelope.startswith(MAGIC))
+        self.assertNotEqual(envelope,b.read_bytes())
+        self.assertNotIn(b"synthetic-ca",envelope)
+        self.assertNotIn(original,envelope)
+        with self.assertRaises(FileExistsError):self.s.save_project(a,password)
+        self.assertEqual(a.read_bytes(),envelope)
+        self.s.clear()
+        with self.assertRaises(PermissionError):self.s.open_project(a,password)
+        self.assertEqual(self.s.open_project(a,password,authorized=True),r)
+        self.assertEqual(self.s.compare("ca",2)["after_critical_path"],12)
+        with self.assertRaises((PermissionError,ValueError)):self.s.open_project(a,"incorrect synthetic passphrase",authorized=True)
+        with self.assertRaises(ValueError):self.s.comparison_assets()
+        altered=self.base/"altered.qpp"
+        altered.write_bytes(envelope[:-1]+bytes([envelope[-1]^1]))
+        with self.assertRaises((PermissionError,ValueError)):self.s.open_project(altered,password,authorized=True)
+        with self.assertRaises(ValueError):self.s.save_project(self.base/"refused.qpp",password)
+        self.assertEqual(self.csv.read_bytes(),original)
+
+    def test_project_native_reopen(self):
+        import tkinter as tk
+        root=tk.Tk()
+        try:
+            app=build_desktop(root)
+            app.file.set(str(self.csv));app.tenant.set("demo-only");app.authorized.set(True)
+            app.analyze_button.invoke()
+            p=self.base/"native.qpp"
+            password="synthetic native project password"
+            with patch("tkinter.filedialog.asksaveasfilename",return_value=str(p)),patch("tkinter.simpledialog.askstring",side_effect=[password,password]):
+                app.save_project_button.invoke()
+            self.assertTrue(p.is_file())
+            app.reset()
+            with patch("tkinter.filedialog.askopenfilename",return_value=str(p)),patch("tkinter.messagebox.askyesno",return_value=True),patch("tkinter.simpledialog.askstring",return_value=password):
+                app.open_project()
+            self.assertEqual(len(app.tree.get_children()),5)
+            self.assertTrue(app.authorized.get())
+            self.assertEqual(str(app.compare_button.cget("state")),"normal")
+            app.high.set("200")
+            self.assertEqual(len(app.tree.get_children()),0)
+            self.assertEqual(str(app.save_project_button.cget("state")),"disabled")
+            print("OFFLINE_PROJECT_NATIVE_OK encrypted_roundtrip=true stale_state_cleared=true")
+        finally:root.destroy()
+
     def test_native_window_and_stale_export(self):
         import tkinter as tk
         root=tk.Tk()
