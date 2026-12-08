@@ -93,9 +93,25 @@ def main(package,receipt,distribution,current,security,rust,folder,output):
         prior=json.loads(z.read("portable-runtime.json"))
         old=json.loads(z.read("distribution-review/redistribution-review.json"))
     require(set(expected)==set(prior["retained"]),"runtime set changed")
+    # Allow only the specifically reviewed first-party AD CS source revision.
+    # Every other historical runtime member retains the existing continuity rule.
+    approved_script="_internal/collectors/adcs_templates_readonly.ps1"
+    approved_blob="ee5f80c2c5d186ad9a6c54e8d5c0580623d1b581"
+    script_changes={}
     for n,rec in expected.items():
-        if n not in ("QryptPath.exe","_internal/base_library.zip"):
+        if n in ("QryptPath.exe","_internal/base_library.zip"):continue
+        if n==approved_script:
+            source=Path(__file__).resolve().parents[2]/"collectors"/"adcs_templates_readonly.ps1"
+            raw=source.read_bytes()
+            blob=hashlib.sha1(b"blob "+str(len(raw)).encode("ascii")+b"\\0"+raw).hexdigest()
+            require(blob==approved_blob,"AD CS source revision not reviewed")
+            require((package/n).read_bytes()==raw and rec==dict(size=len(raw),sha256=sha(raw)),
+                    "bundled AD CS source mismatch")
+            script_changes[n]=dict(previous=prior["retained"][n],current=rec,source_git_blob=blob,
+                                   qualification_run=48179036576,qualification_commit="16d6aae959cfa9feab2e53182756787c92bedd11")
+        else:
             require(rec==prior["retained"][n],"runtime changed: "+n)
+    require(set(script_changes)=={approved_script},"reviewed AD CS source missing")
     require(p["diagnostic"]==prior["diagnostic"],"diagnostic changed")
     require({n:(w["sha256"],w["version"],w["notices"]) for n,w in d["wheels"].items()}=={n:(w["sha256"],w["version"],w["notices"]) for n,w in old["wheels"].items()},"wheel notices changed")
     require(d["repository_notice_candidates"]==old["repository_notice_candidates"],"repository notices changed")
@@ -113,6 +129,7 @@ def main(package,receipt,distribution,current,security,rust,folder,output):
     provenance["_receipt_sha256"]=sha(provenance_raw)
     attribution=standalone_attribution(notices,p,d,provenance)
     historical["standalone_attribution"]=attribution
+    historical["reviewed_first_party_source_changes"]=script_changes
     for name,raw in notices.items():
         dest=stage/"THIRD-PARTY-NOTICES"/safe_name(name);dest.parent.mkdir(parents=True,exist_ok=True)
         with dest.open("xb") as f:f.write(raw)
@@ -140,7 +157,7 @@ def main(package,receipt,distribution,current,security,rust,folder,output):
     require(json.loads(diagnostic.read_bytes())==p["diagnostic"],"extracted diagnostic mismatch")
     require(inventory(dest)==files and inventory(stage)==files and inventory(package)==expected,"runtime mutation")
     with archive.open("rb") as f:digest=hashlib.file_digest(f,"sha256").hexdigest()
-    result=dict(schema="qryptpath-standalone-notice-zip-lab-1",source=p["source"],archive=dict(name=archive.name,bytes=archive.stat().st_size,sha256=digest),files=files,notice_count=114,runtime_files=38,attribution_review_sha256=files["THIRD-PARTY-NOTICES/REVIEW.json"]["sha256"],diagnostic=p["diagnostic"],license_review_complete=False,redistribution_authorized=False,binaries_uploaded=False)
+    result=dict(schema="qryptpath-standalone-notice-zip-lab-1",source=p["source"],archive=dict(name=archive.name,bytes=archive.stat().st_size,sha256=digest),files=files,reviewed_first_party_source_changes=script_changes,notice_count=114,runtime_files=38,attribution_review_sha256=files["THIRD-PARTY-NOTICES/REVIEW.json"]["sha256"],diagnostic=p["diagnostic"],license_review_complete=False,redistribution_authorized=False,binaries_uploaded=False)
     with (out/"zip-receipt.json").open("x",encoding="utf-8") as f:json.dump(result,f,sort_keys=True,indent=2)
     print("OFFLINE_NOTICE_ZIP_OK files="+str(len(files))+" notices=114 bytes="+str(archive.stat().st_size)+" sha256="+digest+" redistribution_authorized=false")
 if __name__=="__main__":
