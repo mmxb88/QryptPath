@@ -9,6 +9,7 @@ on:
       - 'qryptpath/offline_inventory_editor.py'
       - 'qryptpath/offline_scenario.py'
       - 'qryptpath/offline_project.py'
+      - 'qryptpath/offline_timeline.py'
       - 'packaging/windows/offline-planner-crypto-locked.txt'
       - 'tests/test_offline_planner.py'
 permissions:
