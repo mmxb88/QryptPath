@@ -1,0 +1,38 @@
+name: Repository audit A08 report consistency
+on:
+  push:
+    branches: [audit/consolidation-a08-r1]
+    paths:
+      - '.github/workflows/repository-audit-a08-report.yml'
+      - 'qryptpath/msp_dashboard.py'
+      - 'qryptpath/msp_pilot.py'
+      - 'tests/test_audit_a08_report.py'
+permissions:
+  contents: read
+jobs:
+  report:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.14.10'
+          architecture: x64
+      - name: Fetch exact audit candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source config core.autocrlf false
+          git -C source fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Verify reports and existing regressions
+        working-directory: source
+        shell: bash
+        run: |
+          python -B -c "import unittest; patterns=[('test_audit_a08_report.py',8),('msp_dashboard_lab.py',6),('msp_pilot_lab.py',13)]; results=[(n,unittest.TextTestRunner(verbosity=2).run(unittest.TestLoader().discover('tests',pattern=p))) for p,n in patterns]; assert all(r.wasSuccessful() and r.testsRun==n and not r.skipped for n,r in results); print('A08_REPORT_COMPLETE',sum(r.testsRun for n,r in results))"
