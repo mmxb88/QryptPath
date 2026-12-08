@@ -7,7 +7,6 @@ import argparse
 import hashlib
 import json
 import re
-import sys
 from pathlib import Path
 from importlib import metadata
 from .offline_planner import read_selected_file
@@ -16,7 +15,7 @@ from .__main__ import unique_pairs
 
 SCHEMA="qryptpath-crypto-components-1"
 MAX_ROWS=512
-MAX_BYTES=16_000_000
+MAX_BYTES=6_000_000
 NAME=re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+-]{0,127}")
 VERSION=re.compile(r"[A-Za-z0-9][A-Za-z0-9.+:~_-]{0,127}")
 PYTHON_NAMES=frozenset(("cryptography","pyopenssl","pycryptodome","pycryptodomex","pynacl","pyjwt","bcrypt","argon2-cffi","argon2-cffi-bindings","liboqs-python","pqcrypto","m2crypto","paramiko"))
@@ -85,7 +84,7 @@ def read_dpkg(path,*,authorized=False):
     if authorized is not True:raise PermissionError("explicit consent required")
     # The shared reader caps at 6 MB. A larger database must be exported
     # through an approved package-manager inventory, not silently truncated.
-    return debian_inventory(read_selected_file(path,limit=6_000_000),authorized=True)
+    return debian_inventory(read_selected_file(path,limit=MAX_BYTES),authorized=True)
 
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
@@ -106,5 +105,85 @@ def main(argv=None):
     except (OSError,ValueError,TypeError,RecursionError):
         print("Collection refused: verify authorization, input format, size and new output path.")
         return 2
+
+
+
+def build_component_acquisition(window,on_draft=None,*,collector=None):
+    import tkinter as tk
+    from tkinter import ttk,filedialog,messagebox
+    class View:
+        def __init__(self):
+            self.revoked=False;self.generation=0;self.report=None
+            window.title("QryptPath — Bibliothèques cryptographiques")
+            window.geometry("1000x620");window.minsize(780,480)
+            outer=ttk.Frame(window,padding=14);outer.pack(fill="both",expand=True)
+            ttk.Label(outer,text="Composants cryptographiques installés",font=("TkDefaultFont",16,"bold")).pack(anchor="w")
+            ttk.Label(outer,text="Métadonnées des paquets Python ou Debian/Ubuntu. Aucun chargement des bibliothèques détectées, aucune conclusion sur leur usage.",wraplength=740).pack(anchor="w",pady=6)
+            bar=ttk.Frame(outer);bar.pack(fill="x")
+            self.consent=tk.BooleanVar(master=window,value=False)
+            ttk.Checkbutton(outer,text="Je suis autorisé à traiter ces métadonnées.",variable=self.consent).pack(anchor="w",pady=5)
+            self.local_button=ttk.Button(bar,text="Environnement Python",command=self.local);self.local_button.pack(side="left")
+            self.import_button=ttk.Button(bar,text="Importer JSON / dpkg…",command=self.load);self.import_button.pack(side="left",padx=5)
+            self.export_button=ttk.Button(bar,text="Exporter JSON…",command=self.export,state="disabled");self.export_button.pack(side="right")
+            self.status=tk.StringVar(master=window,value="Sélectionnez une source autorisée.")
+            ttk.Label(outer,textvariable=self.status,wraplength=740).pack(anchor="w",pady=5)
+            pane=ttk.Frame(outer);pane.pack(fill="both",expand=True)
+            pane.columnconfigure(0,weight=1);pane.rowconfigure(0,weight=1)
+            self.tree=ttk.Treeview(pane,columns=("source","name","version","architecture"),show="headings")
+            for key,label,width in (("source","Source",180),("name","Composant",220),("version","Version installée",220),("architecture","Architecture",125)):
+                self.tree.heading(key,text=label);self.tree.column(key,width=width,minwidth=75)
+            self.tree.grid(row=0,column=0,sticky="nsew")
+            y=ttk.Scrollbar(pane,orient="vertical",command=self.tree.yview);y.grid(row=0,column=1,sticky="ns")
+            self.tree.configure(yscrollcommand=y.set)
+            ttk.Label(outer,text="Présence déclarée uniquement. Pas de diagnostic CVE, de preuve d’usage applicatif ou de garantie PQC. L’environnement Python embarqué peut être incomplet.",wraplength=740).pack(anchor="w",pady=6)
+            ttk.Button(outer,text="Fermer",command=self.close).pack(anchor="e")
+            self.consent.trace_add("write",self.invalidate)
+            window.protocol("WM_DELETE_WINDOW",self.close)
+
+        def invalidate(self,*_):
+            if self.revoked:return
+            self.generation+=1;self.report=None
+            self.tree.delete(*self.tree.get_children())
+            self.export_button.configure(state="disabled")
+        def admit(self,raw):
+            self.report=parse_snapshot(raw)
+            for r in self.report["rows"]:
+                self.tree.insert("","end",values=(r["source"],r["name"],r["version"],r["architecture"]))
+            self.export_button.configure(state="normal")
+            self.status.set(f"{self.report['total']} composants déclarés installés ; couverture partielle.")
+        def local(self):
+            if self.revoked or not self.consent.get():return
+            self.invalidate()
+            try:self.admit(json.dumps(python_inventory(authorized=True)).encode())
+            except (OSError,ValueError,TypeError,RecursionError):self.status.set("Collecte refusée.")
+        def load(self):
+            if self.revoked or not self.consent.get():return
+            g=self.generation
+            p=filedialog.askopenfilename(parent=window,filetypes=[("JSON","*.json"),("Base dpkg","status"),("Tous les fichiers","*")])
+            if not p or self.revoked or g!=self.generation:return
+            self.invalidate()
+            try:
+                path=Path(p)
+                raw=read_selected_file(path,limit=1_000_000) if path.suffix.lower()==".json" else json.dumps(read_dpkg(path,authorized=True)).encode()
+                self.admit(raw)
+            except (OSError,ValueError,TypeError,RecursionError):self.status.set("Import refusé : instantané JSON ou base dpkg valide requis.")
+        def export(self):
+            if self.revoked or self.report is None:return
+            g=self.generation
+            if not messagebox.askyesno("Export en clair","Confirmez un emplacement privé autorisé.",parent=window):return
+            if self.revoked or g!=self.generation:return
+            p=filedialog.asksaveasfilename(parent=window,defaultextension=".json",filetypes=[("JSON","*.json")])
+            if not p or self.revoked or g!=self.generation:return
+            try:
+                if Path(p).suffix.lower()!=".json":raise ValueError("JSON required")
+                d={k:self.report[k] for k in ("schema","total","rows")}
+                publish_report(Path(p),(json.dumps(d,sort_keys=True,indent=2)+"\n").encode())
+            except (OSError,ValueError):self.status.set("Export refusé : nouveau fichier JSON requis.")
+            else:self.status.set("Observations enregistrées.")
+        def revoke(self):
+            self.invalidate();self.revoked=True;self.consent.set(False)
+        def close(self):
+            self.revoke();window.destroy()
+    return View()
 
 if __name__=="__main__":raise SystemExit(main())
