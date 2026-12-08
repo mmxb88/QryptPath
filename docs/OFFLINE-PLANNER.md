@@ -187,6 +187,19 @@ The new frozen qualification checks the complete current standalone source in a 
 
 The distribution evidence helper now accepts an explicit offline-planner profile and binds the exact 83-file-class frozen runtime inventory (actual count determined by each build), executable digest, ten hash-locked wheels, native PE inventory, embedded PyInstaller and base-library module names, and extracted notice candidates. It retains evidence outside the runtime without modifying the package. Repository historical notices are candidates only. Wheel and runtime byte matches do not establish license sufficiency, module names do not establish code origin, and native/transitive Rust, Python, Tcl/Tk, OpenSSL and Microsoft redistribution obligations still require review. The candidate review does not authorize commercial redistribution or imply an independent workstation test. Prefer a portable distribution after review; no new installer or binary has been published.
 
+## Independent workstation admission
+
+The first distribution audit run [48155467432](https://github.com/mmxb88/QryptPath/actions/runs/48155467432) passed the 48 source tests and frozen executable diagnostic but failed at the receipt admission step. The previous runtime receipt exposed `native_window: null`, despite the successful native-window exercise. The workflow now records a boolean derived from successful native process closure. The strict review helper still refuses anything other than a true native-window flag. The corrected audit must pass before any redistribution decision.
+
+A separate source-build helper, `packaging/windows/qualify_offline_planner_workstation.py`, can qualify an exact reviewed commit on an independent Windows workstation, using a standard-user CPython 3.14.10 AMD64 session, Git, a reviewed private output directory and hash-locked wheels. Run from a trusted checkout, using an approved commit (the previously frozen-qualified layout candidate is shown):
+
+```powershell
+py -3.14 packaging/windows/qualify_offline_planner_workstation.py
+py -3.14 packaging/windows/qualify_offline_planner_workstation.py --run --source afe66871080544c4062f7bd7f40911649f9db2a8 --output "$env:LOCALAPPDATA\QryptPath-Qualification-01" --private-acl-confirmed
+```
+
+This creates a fresh source checkout and local build, checks bundled collectors, runs the exact frozen synthetic diagnostic and writes a receipt with the executable and runtime file hashes. The output directory must not exist beforehand. Network access is limited to source and wheel acquisition by the build commands. No live inventory is collected by the diagnostic. The helper has not yet been executed on an independent workstation; this procedure is not a clean-system compatibility claim or redistribution clearance. Manual usability evaluation and review of the exact intended distributable bytes remain required.
+
 ## CSV fields
 
 | Field | Meaning |
