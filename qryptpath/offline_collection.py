@@ -1,0 +1,104 @@
+"""One-shot authorized local inventory collection; no persistent agent or remote execution."""
+import argparse
+import getpass
+import json
+import os
+import sys
+from pathlib import Path
+from .__main__ import unique_pairs
+from .core import identifier
+from .offline_planner import read_selected_file
+from .offline_observation_register import ObservationRegister,encode
+from .offline_register_crypto import save_register
+from .offline_crypto_components import python_inventory,read_dpkg
+from .offline_public_certificates import collect_file as collect_cert
+from .offline_ssh_keys import collect_file as collect_ssh
+from .offline_acquisition import CertificateAcquisition
+
+SCHEMA="qryptpath-local-collection-1"
+MAX_TASKS=32
+MAX_MANIFEST=65536
+FIELDS={
+    "python":set(),
+    "dpkg":{"path"},
+    "public-certificates":{"path"},
+    "ssh-public-keys":{"path"},
+    "windows-certificates":{"location","store"},
+}
+
+def parse_manifest(raw):
+    if type(raw) is not bytes or not 1<=len(raw)<=MAX_MANIFEST:raise ValueError("manifest size")
+    d=json.loads(raw.decode("utf-8-sig"),object_pairs_hook=unique_pairs)
+    if type(d) is not dict or set(d)!={"schema","tenant","machine","tasks"} or d["schema"]!=SCHEMA:raise ValueError("invalid manifest")
+    identifier(d["tenant"]);identifier(d["machine"])
+    tasks=d["tasks"]
+    if type(tasks) is not list or not 1<=len(tasks)<=MAX_TASKS:raise ValueError("task count")
+    seen=set()
+    for t in tasks:
+        if type(t) is not dict or type(t.get("kind")) is not str or t["kind"] not in FIELDS or set(t)!={"kind"}|FIELDS[t["kind"]]:raise ValueError("unsupported task")
+        if "path" in t:
+            p=t["path"]
+            if type(p) is not str or not 1<=len(p)<=1024 or any(ord(c)<32 for c in p) or not Path(p).is_absolute() or p.startswith(("//","\\\\")):
+                raise ValueError("explicit absolute local path required")
+            if ".." in Path(p).parts:raise ValueError("parent traversal refused")
+        if t["kind"]=="windows-certificates" and (t["location"] not in ("CurrentUser","LocalMachine") or t["store"] not in ("My","CA","Root")):raise ValueError("unsupported store")
+        key=encode(t)
+        if key in seen:raise ValueError("duplicate task")
+        seen.add(key)
+    return d
+
+def collect_manifest(raw,*,authorized=False):
+    if authorized is not True:raise PermissionError("explicit collection authorization required")
+    d=parse_manifest(raw)
+    # Validate all platform-specific tasks before any collection.
+    if any(t["kind"]=="windows-certificates" for t in d["tasks"]) and sys.platform!="win32":raise ValueError("Windows collector unavailable")
+    register=ObservationRegister(d["tenant"])
+    try:
+        for t in d["tasks"]:
+            kind=t["kind"]
+            if kind=="python":result=python_inventory(authorized=True)
+            elif kind=="dpkg":result=read_dpkg(t["path"],authorized=True)
+            elif kind=="public-certificates":result=collect_cert(t["path"],authorized=True)
+            elif kind=="ssh-public-keys":result=collect_ssh(t["path"],authorized=True)
+            else:result=CertificateAcquisition().collect(t["location"],t["store"],authorized=True)
+            register.add(d["machine"],encode(result),authorized=True)
+        return register
+    except Exception:
+        register.clear()
+        raise
+
+def run(raw,destination,password,*,authorized=False):
+    if authorized is not True:raise PermissionError("explicit collection authorization required")
+    path=Path(destination)
+    if path.suffix.lower()!=".qpr" or os.path.lexists(path):raise ValueError("new QPR required")
+    # Reject weak/invalid passphrases before collecting anything.
+    if type(password) is not str or not 16<=len(password)<=1024 or len(password.encode("utf-8"))>4096:raise ValueError("invalid passphrase")
+    r=collect_manifest(raw,authorized=True)
+    try:
+        save_register(path,r,password)
+        return dict(sources=r.snapshot()["sources"],observations=len(r.snapshot()["rows"]))
+    finally:r.clear()
+
+def main(argv=None):
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("manifest",type=Path)
+    p.add_argument("--authorized",action="store_true")
+    p.add_argument("--output",type=Path,required=True)
+    a=p.parse_args(argv)
+    try:
+        if not a.authorized:raise PermissionError("explicit authorization required")
+        raw=read_selected_file(a.manifest,limit=MAX_MANIFEST)
+        parse_manifest(raw)
+        if not sys.stdin.isatty():raise ValueError("interactive terminal required")
+        password=getpass.getpass("Register passphrase (minimum 16 characters): ")
+        confirm=getpass.getpass("Confirm passphrase: ")
+        if password!=confirm:raise ValueError("passphrase mismatch")
+        try:r=run(raw,a.output,password,authorized=True)
+        finally:password=confirm=None
+        print("Collection complete: sources="+str(r["sources"])+" observations="+str(r["observations"]))
+        return 0
+    except (OSError,ValueError,TypeError,ImportError,RecursionError,EOFError,KeyboardInterrupt):
+        print("Collection refused or incomplete; verify manifest, permissions, platform, passphrase and output.")
+        return 2
+
+if __name__=="__main__":raise SystemExit(main())
