@@ -19,6 +19,8 @@ REMOTE="https://github.com/mmxb88/QryptPath.git"
 LOCK="packaging/windows/offline-planner-build-locked.txt"
 REVIEWED_SOURCE="c73e122dea69ac02d0abde340d13058a49a88bb3"
 BASELINE_ARTIFACT_SHA256="c95b07fc356e3654c0b92fcd3b197c5a8cdfd6c164ad8ca238f6a0da0baf33cd"
+BASELINE_MANIFEST_SHA256="e9102c1a54c3fc8412b7c36d425d990209d3229db9d3b401b7114989b080f1ad"
+BASELINE_PORTABLE_RECEIPT_SHA256="caa1b2eb6b5f22ba0ade74f1316af9dedb7470642f706c9759cf85f43df56855"
 # Exact retained third-party native dependency bytes from portable-runtime.json
 # in artifact 16228430150, run 48182098912. Generated EXE excluded.
 NATIVE_BASELINE={
@@ -158,6 +160,9 @@ def qualify_portable(package, before, root, expected_diagnostic):
 def qualify(git,output,source):
     require(source==REVIEWED_SOURCE,"exact frozen-qualified candidate required")
     require(len(NATIVE_BASELINE)==23 and all(re.fullmatch("[0-9a-f]{64}",r["sha256"]) and type(r["size"]) is int and r["size"]>0 for r in NATIVE_BASELINE.values()),"invalid reviewed native baseline")
+    raw=json.dumps(NATIVE_BASELINE,sort_keys=True,separators=(",",":")).encode("ascii")
+    require(hashlib.sha256(raw).hexdigest()==BASELINE_MANIFEST_SHA256,
+            "reviewed native manifest digest mismatch")
     root=fresh_root(output)
     src=root/"source";src.mkdir()
     command([git,"init"],src)
@@ -197,7 +202,8 @@ def qualify(git,output,source):
     require(len(NATIVE_BASELINE)==23 and observed_native==NATIVE_BASELINE,
             "native dependency bytes differ from reviewed CI baseline; separate review required")
     native_continuity=dict(reference_run=48182098912,reference_artifact=16228430150,
-                           reference_artifact_sha256=BASELINE_ARTIFACT_SHA256,matched=23,
+                           reference_artifact_sha256=BASELINE_ARTIFACT_SHA256,reference_portable_receipt_sha256=BASELINE_PORTABLE_RECEIPT_SHA256,
+                           native_manifest_sha256=BASELINE_MANIFEST_SHA256,matched=23,
                            generated_executable_excluded=True)
     collectors={}
     for script in SCRIPTS:
