@@ -100,4 +100,59 @@ def main(argv=None):
         print("Collection refused: verify selected same-user Linux process, consent and stable mappings.")
         return 2
 
+
+
+def build_mapping_view(window,on_draft=None,*,collector=None):
+    import tkinter as tk
+    from tkinter import ttk,filedialog
+    from .offline_planner import read_selected_file
+    class View:
+        def __init__(self):
+            self.revoked=False;self.generation=0;self.report=None
+            window.title("QryptPath — Cartographie applicative")
+            window.geometry("940x600");window.minsize(760,480)
+            outer=ttk.Frame(window,padding=14);outer.pack(fill="both",expand=True)
+            ttk.Label(outer,text="Bibliothèques mappées par un processus",font=("TkDefaultFont",16,"bold")).pack(anchor="w")
+            ttk.Label(outer,text="Import d’une observation Linux autorisée. Une bibliothèque mappée n’est pas une preuve d’opération cryptographique, de version ou de conformité.",wraplength=700).pack(anchor="w",pady=6)
+            self.consent=tk.BooleanVar(master=window,value=False)
+            ttk.Checkbutton(outer,text="Je suis autorisé à traiter cet instantané.",variable=self.consent).pack(anchor="w")
+            self.import_button=ttk.Button(outer,text="Importer observation JSON…",command=self.load);self.import_button.pack(anchor="w",pady=6)
+            self.status=tk.StringVar(master=window,value="Sélectionnez une observation issue du collecteur Linux.")
+            ttk.Label(outer,textvariable=self.status,wraplength=700).pack(anchor="w",pady=4)
+            pane=ttk.Frame(outer);pane.pack(fill="both",expand=True)
+            pane.columnconfigure(0,weight=1);pane.rowconfigure(0,weight=1)
+            self.tree=ttk.Treeview(pane,columns=("app","lib","state"),show="headings")
+            for key,label,width in (("app","Alias applicatif",180),("lib","Nom de bibliothèque",300),("state","État du fichier mappé",180)):
+                self.tree.heading(key,text=label);self.tree.column(key,width=width,minwidth=75)
+            self.tree.grid(row=0,column=0,sticky="nsew")
+            y=ttk.Scrollbar(pane,orient="vertical",command=self.tree.yview);y.grid(row=0,column=1,sticky="ns")
+            self.tree.configure(yscrollcommand=y.set)
+            ttk.Label(outer,text="Les adresses mémoire, PID, chemins complets et secrets ne sont pas exportés. Aucun actif de migration n’est créé automatiquement.",wraplength=700).pack(anchor="w",pady=6)
+            ttk.Button(outer,text="Fermer",command=self.close).pack(anchor="e")
+            self.consent.trace_add("write",self.invalidate)
+            window.protocol("WM_DELETE_WINDOW",self.close)
+        def invalidate(self,*_):
+            if self.revoked:return
+            self.generation+=1;self.report=None
+            self.tree.delete(*self.tree.get_children())
+            self.status.set("Nouvelle importation requise.")
+        def load(self):
+            if self.revoked or not self.consent.get():return
+            g=self.generation
+            p=filedialog.askopenfilename(parent=window,filetypes=[("JSON","*.json")])
+            if not p or self.revoked or g!=self.generation:return
+            self.invalidate()
+            try:self.report=parse_snapshot(read_selected_file(p,limit=LIMIT))
+            except (OSError,ValueError,TypeError,RecursionError):
+                self.status.set("Instantané de cartographie refusé.");return
+            r=self.report
+            for row in r["rows"]:
+                self.tree.insert("","end",values=(r["application"],row["library"],"Supprimé" if row["deleted"] else "Mappé"))
+            self.status.set(f"{r['total']} noms de bibliothèques observés. Provenance non vérifiée ; couverture partielle.")
+        def revoke(self):
+            self.invalidate();self.revoked=True;self.consent.set(False)
+        def close(self):
+            self.revoke();window.destroy()
+    return View()
+
 if __name__=="__main__":raise SystemExit(main())
