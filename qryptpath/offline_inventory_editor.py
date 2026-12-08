@@ -101,6 +101,8 @@ def build_editor(window,on_saved=None):
             ttk.Button(top,text="Exemple fictif",command=self.example).pack(side="left",padx=5)
             self.discover_button=ttk.Button(top,text="Découvrir Windows…",command=self.open_acquisition)
             self.discover_button.pack(side="left",padx=5)
+            self.tls_button=ttk.Button(top,text="Observer TLS…",command=self.open_tls)
+            self.tls_button.pack(side="left",padx=5)
             ttk.Label(top,text="Périmètre").pack(side="left",padx=(12,4))
             self.tenant=tk.StringVar(master=window,value="inventory")
             ttk.Entry(top,textvariable=self.tenant,width=22).pack(side="left")
@@ -151,12 +153,18 @@ def build_editor(window,on_saved=None):
             for v in self.vars.values():v.set("")
             self.tenant.set("")
 
-        def open_acquisition(self,collector=None):
+        def open_tls(self,collector=None):
+            self.open_acquisition(collector,tls=True)
+
+        def open_acquisition(self,collector=None,*,tls=False):
             if self.revoked:return
             if self.acquisition_window is not None:
                 self.acquisition_window.lift();return
             if not self.discard_form_ok():return
-            from .offline_acquisition import build_acquisition
+            if tls:
+                from .offline_tls_acquisition import build_tls_acquisition as build_acquisition
+            else:
+                from .offline_acquisition import build_acquisition
             w=tk.Toplevel(window)
             self.acquisition_window=w
             w.transient(window)
@@ -169,7 +177,7 @@ def build_editor(window,on_saved=None):
             def draft(fields):
                 if self.revoked or self.acquisition_window is not w:return False
                 if any(a["id"]==fields["id"] for a in self.model.snapshot()["assets"]):
-                    self.status.set("Certificat déjà référencé sous cet identifiant ; aucune fiche remplacée.")
+                    self.status.set("Observation déjà référencée sous cet identifiant ; aucune fiche remplacée.")
                     self.acquisition.status.set("Cet identifiant existe déjà dans l’inventaire.")
                     return False
                 self.new(force=True)
