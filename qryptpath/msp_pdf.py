@@ -4,6 +4,7 @@ from io import BytesIO
 from pathlib import Path
 from .msp_demo import demo
 from .msp_bilingual import report
+from .msp_report_publish import publish_report
 
 
 def pdf_report(log, budget=120, staff=1, language='fr'):
@@ -69,7 +70,7 @@ def main():
     p.add_argument('--budget',type=int,default=120); p.add_argument('--staff',type=int,default=1)
     p.add_argument('--language',choices=['fr','en'],default='fr'); a=p.parse_args()
     with a.log.open('rb') as f: log=f.read(65537)
-    a.output.write_bytes(pdf_report(log,a.budget,a.staff,a.language))
+    publish_report(a.output,pdf_report(log,a.budget,a.staff,a.language))
 
 
 if __name__=='__main__': main()
