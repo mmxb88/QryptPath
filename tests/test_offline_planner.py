@@ -427,6 +427,69 @@ class PlannerTests(unittest.TestCase):
             print("OFFLINE_COMPACT_LAYOUT_OK safety_footer_visible=true")
         finally:root.destroy()
 
+    def test_windows_acquisition_draft_and_scope(self):
+        from qryptpath.offline_acquisition import CertificateAcquisition
+        fp="a"*64
+        def collector(location,store,*,authorized):
+            self.assertTrue(authorized)
+            return json.dumps(dict(schema="qryptpath-windows-certificates-2",location=location,store=store,total=1,
+                rows=[dict(sha256=fp,public_key_oid="1.2.840.113549.1.1.1",signature_oid="1.2.840.113549.1.1.11")])).encode()
+        model=CertificateAcquisition(collector)
+        with self.assertRaises(PermissionError):model.collect("CurrentUser","My")
+        r=model.collect("CurrentUser","My",authorized=True)
+        self.assertFalse(r["migration_authorized"])
+        self.assertIsNone(r["rows"][0]["duration_months"])
+        d=model.draft(fp,"signature")
+        self.assertEqual(d["algorithm"],"RSA")
+        self.assertEqual(d["duration_months"],"")
+        self.assertEqual(d["criticality"],"")
+        self.assertEqual(d["evidence"],"cert-"+fp+"-key")
+        p=self.base/"observations.json"
+        with self.assertRaises(PermissionError):model.export(p)
+        model.export(p,plaintext_confirmed=True)
+        self.assertEqual(json.loads(p.read_text())["coverage"],"unknown")
+        with self.assertRaises(FileExistsError):model.export(p,plaintext_confirmed=True)
+        model.clear()
+        with self.assertRaises(ValueError):model.draft(fp,"signature")
+
+    def test_windows_acquisition_native_editor_roundtrip(self):
+        import tkinter as tk
+        import time
+        root=tk.Tk()
+        fp="b"*64
+        def collector(location,store,*,authorized):
+            return json.dumps(dict(schema="qryptpath-windows-certificates-2",location=location,store=store,total=1,
+                rows=[dict(sha256=fp,public_key_oid="1.2.840.113549.1.1.1",signature_oid="1.2.840.113549.1.1.11")])).encode()
+        try:
+            app=build_desktop(root);app.open_editor()
+            e=app.editor;e.open_acquisition(collector)
+            a=e.acquisition
+            a.collect_button.invoke()
+            self.assertIsNone(a.pending)
+            a.consent.set(True);a.collect_button.invoke()
+            deadline=time.monotonic()+5
+            while a.pending is not None and time.monotonic()<deadline:
+                root.update();time.sleep(.02)
+            self.assertEqual(len(a.tree.get_children()),1)
+            a.tree.selection_set(fp);a.role.set("signature");a.draft_button.invoke()
+            self.assertIsNone(e.acquisition_window)
+            self.assertEqual(e.vars["algorithm"].get(),"RSA")
+            e.apply()
+            self.assertEqual(e.model.snapshot()["assets"],[])
+            e.vars["duration_months"].set("4");e.vars["criticality"].set("5")
+            e.apply()
+            self.assertEqual(len(e.model.snapshot()["assets"]),1)
+            self.assertEqual(e.model.snapshot()["assets"][0]["duration_months"],4)
+            e.open_acquisition(collector);a=e.acquisition
+            a.consent.set(True);a.collect()
+            app.lock()
+            self.assertTrue(a.revoked)
+            self.assertIsNone(a.pending)
+            self.assertIsNone(a.model.report)
+            self.assertIsNone(app.editor_window)
+            print("OFFLINE_ACQUISITION_NATIVE_OK draft_requires_manual_assumptions=true lock_revoked=true")
+        finally:root.destroy()
+
     def test_native_window_and_stale_export(self):
         import tkinter as tk
         root=tk.Tk()
