@@ -1,0 +1,55 @@
+name: Repository audit A03 native boundary regression
+on:
+  push:
+    branches: [audit/consolidation-a03-r1]
+    paths: ['.github/workflows/repository-audit-a03-r1.yml']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.14.10'
+          architecture: x64
+      - name: Fetch exact audit candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C source hash-object qryptpath/msp_empty_state.py)" = aca0444a9ebe93fb801cb62e271cc31cdfac6820
+          test "$(git -C source hash-object qryptpath/msp_access.py)" = 8d2751ab48724743788767e59088d151ecdb0dcb
+          test "$(git -C source hash-object tests/test_audit_a03_boundaries.py)" = 4e82b2f1f3affcdf72c8429ffe6303eb42e712a7
+      - name: Install exact locked runtime wheels
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:PIP_CONFIG_FILE='NUL'
+          python -I -m pip --isolated --disable-pip-version-check download --index-url https://pypi.org/simple --only-binary=:all: --no-deps --require-hashes -r packaging/windows/local-suite-requirements-security-r1.txt -d wheelhouse
+          if ($LASTEXITCODE -ne 0) { throw 'Locked download failed' }
+          if (@(Get-ChildItem wheelhouse -File).Count -ne 11) { throw 'Unexpected wheel count' }
+          python -m venv build-env
+          if ($LASTEXITCODE -ne 0) { throw 'Fresh environment failed' }
+          & build-env/Scripts/python.exe -I -m pip --isolated --disable-pip-version-check install --no-index --find-links wheelhouse --only-binary=:all: --no-deps --require-hashes -r packaging/windows/local-suite-requirements-security-r1.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Offline install failed' }
+          & build-env/Scripts/python.exe -m pip check
+          if ($LASTEXITCODE -ne 0) { throw 'Dependency check failed' }
+          & build-env/Scripts/python.exe -I -c "import cryptography; from cryptography.hazmat.backends.openssl.backend import backend; from sqlcipher3 import dbapi2; db=dbapi2.connect(':memory:'); print('A03_RUNTIME',cryptography.__version__,backend.openssl_version_text(),db.execute('PRAGMA cipher_version').fetchone()); assert cryptography.__version__=='51.0.1'; assert backend.openssl_version_text().startswith('OpenSSL 4.1.1 '); assert db.execute('PRAGMA cipher_version').fetchone()[0].startswith('4.')"
+          if ($LASTEXITCODE -ne 0) { throw 'Unexpected native runtime' }
+      - name: Execute affected native tests
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          foreach ($pattern in @('test_audit_a03_boundaries.py','test_msp_empty_state.py','test_msp_empty_first_tenant.py','test_msp_initial_key_custody.py','test_msp_initial_key_recovery.py','test_msp_first_run.py','test_msp_active_portfolio_recovery.py')) {
+            Write-Output "A03_TEST_SUITE $pattern"
+            & build-env/Scripts/python.exe -B -m unittest discover -s tests -p $pattern -v
+            if ($LASTEXITCODE -ne 0) { throw "Regression refused: $pattern" }
+          }
+          Write-Output 'A03_NATIVE_REGRESSION_COMPLETE'
