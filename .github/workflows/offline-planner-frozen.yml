@@ -5,7 +5,6 @@ on:
     paths: ['.github/workflows/offline-planner-frozen.yml','packaging/windows/offline_planner_launcher.py','packaging/windows/offline-planner-build-locked.txt','packaging/windows/qryptpath-offline-planner-lab.iss','qryptpath/offline_gallery_capture.py','packaging/windows/review_local_suite_distribution.py','packaging/windows/derive_offline_planner_runtime.py','packaging/windows/review_offline_planner_notice_continuity.py','packaging/windows/qualify_offline_planner_notice_zip.py']
 permissions:
   contents: read
-  actions: read
 jobs:
   frozen:
     runs-on: windows-2022
@@ -101,13 +100,16 @@ jobs:
       - name: Retrieve immutable historical nonbinary notice evidence
         shell: bash
         working-directory: source
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          for pair in '16213831234 standalone-evidence.zip' '16098233526 security-evidence.zip' '16100238419 rust-evidence.zip'; do
-            read -r id name <<< "$pair"
-            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" --output "$name" "https://api.github.com/repos/mmxb88/QryptPath/actions/artifacts/$id/zip"
+          revision=341d6b919a4d983c435223de6c170e412711bcc5
+          git init historical-evidence
+          git -C historical-evidence fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$revision"
+          test "$(git -C historical-evidence rev-parse FETCH_HEAD)" = "$revision"
+          for pair in '16213831234 standalone-evidence.zip b8de5eef541629be3f067b351e0bf22c12933ed566921ae1e99be7d423ed32fd' '16098233526 security-evidence.zip 921370dfa409bb62033383e44db99b19890a902645da9a0c4627bd0123ab92f2' '16100238419 rust-evidence.zip e844f0a6ef5b51cf1633d7ba0c8f789e0cd79649e253096aad9a02319a2e0984'; do
+            read -r id name digest <<< "$pair"
+            git -C historical-evidence show "$revision:$id.zip" > "$name"
+            printf '%s  %s\n' "$digest" "$name" | sha256sum -c -
           done
       - name: Assemble and exercise notice-bearing portable laboratory ZIP
         shell: pwsh
