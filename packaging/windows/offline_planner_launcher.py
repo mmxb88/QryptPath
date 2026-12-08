@@ -33,6 +33,12 @@ def diagnostic(gallery=None):
             app.class_filter.set("Vulnérable au quantique")
             assert len(app.tree.get_children())==2
             app.class_filter.set("Toutes les classifications")
+            if gallery is not None:
+                root.geometry("1024x740+0+0")
+                root.update()
+                for widget in (app.warning_label,app.status_label,app.tree):
+                    if not widget.winfo_ismapped() or widget.winfo_height()<=15 or widget.winfo_rooty()<root.winfo_rooty() or widget.winfo_rooty()+widget.winfo_height()>root.winfo_rooty()+root.winfo_height():
+                        raise ValueError("compact frozen dashboard safety footer not visible")
             screenshot("dashboard",root)
             app.timeline_button.invoke();root.update()
             t=app.timeline_view
