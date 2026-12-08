@@ -336,8 +336,7 @@ def build_desktop(root):
             for var in (self.file,self.tenant,self.low,self.high,self.authorized):
                 var.trace_add("write",self.invalidate)
             root.protocol("WM_DELETE_WINDOW",self.close)
-            # A private bindtag is unnecessary: this application owns its Tk
-            # interpreter, but remove only our exact global bindings on exit.
+            # This standalone application owns the Tk interpreter.
             self.activity_bindings=[]
             for event in ("<KeyPress>","<ButtonPress>","<MouseWheel>"):
                 binding=root.bind_all(event,self.touch,add="+")
@@ -349,7 +348,11 @@ def build_desktop(root):
             self.last_activity=time.monotonic()
 
         def tick(self):
-            self.timer=None
+            # A direct tick (e.g. an explicit inactivity check) must not
+            # orphan the previously scheduled callback.
+            if self.timer is not None:
+                self.root.after_cancel(self.timer)
+                self.timer=None
             if time.monotonic()-self.last_activity>=self.idle_seconds:
                 self.lock()
             if self.root.winfo_exists():self.timer=self.root.after(1000,self.tick)
