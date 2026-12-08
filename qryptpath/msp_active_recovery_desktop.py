@@ -67,7 +67,11 @@ class ActiveRecoveryDesktop:
                 if type(snapshots) is not int or type(events) is not int:raise ValueError('invalid summary')
                 self.events.put((True,snapshots,events))
             except Exception:self.events.put((False,0,0))
-        threading.Thread(target=work,daemon=False).start()
+        try:
+            threading.Thread(target=work,daemon=False).start()
+        except Exception:
+            self.pending=False;self.sync()
+            self.status.configure(text='Opération non démarrée. Renouvelez les confirmations avant tout nouvel essai.')
     def poll(self):
         if self.closed:return
         try:ok,snapshots,events=self.events.get_nowait()
