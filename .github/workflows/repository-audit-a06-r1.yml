@@ -19,19 +19,23 @@ jobs:
         run: |
           set -euo pipefail
           git init source
+          git -C source config core.autocrlf false
+          git -C source config core.eol lf
           git -C source fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
           git -C source checkout --detach FETCH_HEAD
           test "$(git -C source rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git -C source hash-object qryptpath/msp_empty_state.py)" = aca0444a9ebe93fb801cb62e271cc31cdfac6820
-          test "$(git -C source hash-object qryptpath/msp_access.py)" = d72c733ddf1944c7dc8e768733d33b03d85c98be
-          test "$(git -C source hash-object qryptpath/msp_coordinated_backup.py)" = ebb34345fa55a42f5d60fbe145a499059a5b7b81
-          test "$(git -C source hash-object qryptpath/core.py)" = 68248716f08f6e76f5d3897ffedc92fe4791985c
-          test "$(git -C source hash-object qryptpath/ssh_evidence.py)" = f3e7deb35480e787edc18bd1037c791f7550ba28
-          test "$(git -C source hash-object qryptpath/msp_tls_discovery.py)" = e72a5bb3e72d258306f5b578d78fd93e1dde7413
-          test "$(git -C source hash-object qryptpath/msp_tls_draft.py)" = b50a231df9de86e6b16dd39fd9bd570493e56f66
-          test "$(git -C source hash-object tests/test_audit_a06_tls.py)" = f3c5baeff11055e358fb10bf933947b840ce160b
-          test "$(git -C source hash-object tests/test_audit_portable.py)" = ea7de3643e56890ed5a634449492ebe5c4cd1c68
-          test "$(git -C source hash-object tests/msp_coordinated_backup_lab.py)" = 5f345a7ebe602ab918ea2142cc7cb698c11b017a
+          test "$(git -C source hash-object --no-filters examples/synthetic-result.json)" = 19dcbfe3b93649c02c8ec730fc92f15fcdf6a2b4
+          test "$(git -C source hash-object --no-filters examples/synthetic.json)" = 11b7576e14ffbfab65758d9ff72fcdc6fa9014bf
+          test "$(git -C source hash-object --no-filters qryptpath/msp_empty_state.py)" = aca0444a9ebe93fb801cb62e271cc31cdfac6820
+          test "$(git -C source hash-object --no-filters qryptpath/msp_access.py)" = d72c733ddf1944c7dc8e768733d33b03d85c98be
+          test "$(git -C source hash-object --no-filters qryptpath/msp_coordinated_backup.py)" = ebb34345fa55a42f5d60fbe145a499059a5b7b81
+          test "$(git -C source hash-object --no-filters qryptpath/core.py)" = 68248716f08f6e76f5d3897ffedc92fe4791985c
+          test "$(git -C source hash-object --no-filters qryptpath/ssh_evidence.py)" = f3e7deb35480e787edc18bd1037c791f7550ba28
+          test "$(git -C source hash-object --no-filters qryptpath/msp_tls_discovery.py)" = e72a5bb3e72d258306f5b578d78fd93e1dde7413
+          test "$(git -C source hash-object --no-filters qryptpath/msp_tls_draft.py)" = b50a231df9de86e6b16dd39fd9bd570493e56f66
+          test "$(git -C source hash-object --no-filters tests/test_audit_a06_tls.py)" = f3c5baeff11055e358fb10bf933947b840ce160b
+          test "$(git -C source hash-object --no-filters tests/test_audit_portable.py)" = ea7de3643e56890ed5a634449492ebe5c4cd1c68
+          test "$(git -C source hash-object --no-filters tests/msp_coordinated_backup_lab.py)" = 5f345a7ebe602ab918ea2142cc7cb698c11b017a
       - name: Check syntax before acquiring dependencies
         shell: pwsh
         working-directory: source
