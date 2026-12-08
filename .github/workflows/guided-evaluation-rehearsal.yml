@@ -1,0 +1,60 @@
+name: QryptPath guided evaluation delivery rehearsal
+on:
+  push:
+    branches: [launch/professional-offer-r1]
+    paths: ['.github/workflows/guided-evaluation-rehearsal.yml']
+permissions:
+  contents: read
+jobs:
+  rehearsal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Reproduce two fictional scenarios from the exact published engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --quiet --no-checkout https://github.com/mmxb88/QryptPath.git public-core
+          cd public-core
+          git checkout --quiet --detach 4cc83b33bdbb116d034334f599784ac4fb9b5357
+          test "$(git rev-parse HEAD)" = 4cc83b33bdbb116d034334f599784ac4fb9b5357
+          mkdir ../evidence
+          python3 -B - <<'PY'
+          import pathlib,json,hashlib,subprocess,sys
+          source=pathlib.Path('examples/synthetic.json')
+          original=source.read_bytes()
+          d=json.loads(original)
+          ca=[a for a in d['assets'] if a['id']=='ca']
+          assert len(ca)==1 and ca[0]['duration_months']==8
+          ca[0]['duration_months']=2
+          alternative=json.dumps(d,sort_keys=True,indent=2).encode()+b'\n'
+          root=pathlib.Path('../evidence')
+          def run(name,data):
+              p=root/(name+'-input.json')
+              p.write_bytes(data)
+              out=subprocess.run([sys.executable,'-B','-m','qryptpath',str(p),'--horizon','60','180'],check=True,capture_output=True,timeout=15).stdout
+              (root/(name+'-output.json')).write_bytes(out)
+              return json.loads(out),out,{'input_sha256':hashlib.sha256(data).hexdigest(),'output_sha256':hashlib.sha256(out).hexdigest()}
+          b,raw,bh=run('baseline',original)
+          a,_,ah=run('alternative',alternative)
+          assert raw==pathlib.Path('examples/synthetic-result.json').read_bytes()
+          assert len(b['assets'])==len(a['assets'])==5
+          bm={v['id']:v for v in b['assets']};am={v['id']:v for v in a['assets']}
+          assert bm.keys()==am.keys()
+          assert all(bm[k]['classification']==am[k]['classification'] for k in bm)
+          assert sum(v['classification']=='quantum-vulnerable' for v in bm.values())==2
+          for k,x,y in [('ca',8,2),('gateway',12,6),('legacy-vpn',18,12),('storage',0,0),('lab-kem',0,0)]:
+              assert bm[k]['earliest_finish_months']==x and am[k]['earliest_finish_months']==y
+          assert bm['gateway']['margin_months']==[-48,72] and am['gateway']['margin_months']==[-54,66]
+          assert b['horizon_months']==a['horizon_months']==[60,180]
+          receipt={'source_commit':'4cc83b33bdbb116d034334f599784ac4fb9b5357','python':sys.version.split()[0],'baseline':bh,'alternative':ah,'fictional_only':True,'baseline_reference_equal':True,'classifications_unchanged':True,'dependency_finish_months':[18,12],'gateway_margins_months':[[-48,72],[-54,66]],'commercial_activation':False}
+          (root/'receipt.json').write_text(json.dumps(receipt,sort_keys=True,indent=2)+'\n')
+          print('GUIDED_EVALUATION_REHEARSAL_OK',json.dumps(receipt,sort_keys=True))
+          PY
+      - name: Retain fictional reports and receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: QryptPath-guided-evaluation-rehearsal
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 14
