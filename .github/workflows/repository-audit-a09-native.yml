@@ -10,6 +10,8 @@ on:
       - 'tests/msp_recovery_desktop_lab.py'
       - 'qryptpath/msp_recovery_admin.py'
       - 'qryptpath/msp_recovery_desktop.py'
+      - 'qryptpath/msp_cert_desktop.py'
+      - 'tests/msp_cert_desktop_ui_lab.py'
       - 'qryptpath/msp_active_recovery_desktop.py'
       - 'tests/test_msp_active_recovery_desktop.py'
       - 'qryptpath/msp_encrypted_workspace.py'
@@ -65,7 +67,8 @@ jobs:
               ('msp_tls_draft_gui_lab.py',7),
               ('test_msp_active_recovery_desktop.py',4),
               ('msp_desktop_ui_lab.py',6),
-              ('msp_cert_desktop_ui_lab.py',2),
+              ('msp_cert_desktop_ui_lab.py',4),
+              ('msp_cert_desktop_lab.py',7),
               ('test_audit_a09_native_export_lab.py',3)]
           total=0
           failed=[]
