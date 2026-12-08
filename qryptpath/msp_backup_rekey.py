@@ -6,6 +6,8 @@ Failures after publication may leave an unqualified copy; no activation is grant
 """
 import hmac
 import os
+import re
+import stat
 import tempfile
 from pathlib import Path
 from contextlib import closing
@@ -75,3 +77,79 @@ def rotate_copy(source, target, external, old_key, new_key, expected):
     return dict(reference=digest, generation=current[0], source_retained=True,
                 old_key_revoked=False, activation_authorized=False,
                 runtime_authorized=False)
+
+
+def discard_interrupted_rotation(source, target, staging, external, old_key,
+                                 expected, *, offline=False):
+    """Explicit offline discard, not automatic recovery or secure erasure.
+
+    Caller must identify one exact staging directory and exclude all writers,
+    including other recovery operators. Never remove a standalone destination.
+    The source and external reference are retained; retry is a separate action.
+    """
+    if offline is not True:
+        raise PermissionError('explicit offline confirmation required')
+    src, dst = _path(source), _path(target)
+    if src == dst:
+        raise ValueError('distinct rotation destination required')
+    stage = Path(os.path.abspath(staging))
+    if (stage.parent != dst.parent or
+            not re.fullmatch(r'\.qryptpath-rekey-[a-z0-9_]{8}', stage.name)):
+        raise ValueError('exact rotation staging directory required')
+    if stage in src.parents or stage in dst.parents:
+        raise ValueError('source and destination must be outside staging')
+    info = stage.lstat()
+    if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid()
+            or stat.S_IMODE(info.st_mode) != 0o700):
+        raise PermissionError('private owned staging directory required')
+    for path in (src, dst):
+        for suffix in ('-wal', '-shm', '-journal'):
+            if os.path.lexists(str(path)+suffix):
+                raise PermissionError('standalone databases required')
+    with _policy_transaction(src, _key(old_key)) as (_, policy, digest):
+        current = _ready(external, digest)
+        if (type(expected) is not tuple or len(expected) != 3
+                or type(expected[0]) is not int or expected[2] is not False
+                or expected != current):
+            raise PermissionError('exact current reference required')
+        entries = list(stage.iterdir())
+        if any(p.name not in ('registry.db', 'registry.db-journal') for p in entries):
+            raise PermissionError('unexpected staging member')
+        linked = False
+        for p in entries:
+            st = p.lstat()
+            if (not stat.S_ISREG(st.st_mode) or st.st_uid != os.geteuid()
+                    or stat.S_IMODE(st.st_mode) != 0o600):
+                raise PermissionError('private regular staging member required')
+            if st.st_nlink == 1:
+                continue
+            if (p.name != 'registry.db' or st.st_nlink != 2
+                    or not os.path.lexists(dst)):
+                raise PermissionError('unexpected staging links')
+            other = dst.lstat()
+            if not stat.S_ISREG(other.st_mode) or not os.path.samestat(st, other):
+                raise PermissionError('destination is not exact staging alias')
+            linked = True
+        if os.path.lexists(dst) and entries and not linked:
+            raise PermissionError('standalone destination preserved')
+        if linked and len(entries) != 1:
+            raise PermissionError('published alias has unexpected sidecars')
+        if external.read() != current:
+            raise PermissionError('external reference changed before discard')
+        if linked:
+            # Remove the final alias first. The incomplete candidate cannot
+            # become admissible at the final path during this cleanup.
+            dst.unlink()
+        for p in entries:
+            p.unlink()
+        stage.rmdir()
+        fd = os.open(dst.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        if external.read() != current:
+            raise PermissionError('external reference changed after discard')
+    return dict(discarded=True, destination_alias_removed=linked,
+                source_retained=True, old_key_revoked=False,
+                activation_authorized=False, runtime_authorized=False)
