@@ -22,10 +22,12 @@ jobs:
           python - <<'PY'
           import hashlib, io, json, os, pathlib, urllib.request, zipfile
           sources = {
-              '16213831234': ('b8de5eef541629be3f067b351e0bf22c12933ed566921ae1e99be7d423ed32fd', 63),
-              '16098233526': ('921370dfa409bb62033383e44db99b19890a902645da9a0c4627bd0123ab92f2', 53),
-              '16100238419': ('e844f0a6ef5b51cf1633d7ba0c8f789e0cd79649e253096aad9a02319a2e0984', 69),
-              '16214743167': ('8a6cef3d4878fa1dd926ef6909fcaae6dfdd19560f7e00b87cfc39412bd2c8ec', 67),
+              '16228430150': ('c95b07fc356e3654c0b92fcd3b197c5a8cdfd6c164ad8ca238f6a0da0baf33cd', 69),
+              '16226615131': ('f206e46ad0a07df9c8e5cc60e6fbab1af0c87fb31848c756e62022d7a518da5f', 3),
+              '16226466701': ('0890be8e0e159ccd4db0bd0e4182d45aab746c021baf48b908ec75ef29600a1f', 6),
+              '16226171099': ('683d955da703e3ad20cb859ac7a6c6f762edb5d7075b78f1116375add3c5a50f', 6),
+              '16228026450': ('93c479257626f4563b62c68ec417afb14a52f9cdad1c7ae4d225844f6a4a8af4', 4),
+              '16227306150': ('4c16e53921d2e3d9643e48a633b1fa7a4a18d0f78cab846c26ecf8d320c6a0e3', 4),
           }
           # Never forward authorization to the artifact storage host.
           class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -58,11 +60,11 @@ jobs:
                           raise ValueError('unexpected path')
                       data=z.read(m)
                       if data.startswith((b'MZ',b'\x7fELF')): raise ValueError('executable payload')
-                      if m.filename=='notice-review/standalone-notice-review.zip' and aid=='16214743167' and not nested:
+                      if m.filename=='notice-review/standalone-notice-review.zip' and aid=='16228430150' and not nested:
                           with zipfile.ZipFile(io.BytesIO(data)) as child:
                               if len(child.namelist())!=115: raise ValueError('nested count')
                               inspect(child,True)
-                      elif p.suffix.lower() not in ('.txt','.json','.md','.png','.terms') and p.name!='repo-LICENSE':
+                      elif p.suffix.lower() not in ('.txt','.json','.md','.png','.terms','.xml') and p.name!='repo-LICENSE':
                           raise ValueError('unexpected file type: '+m.filename)
               with zipfile.ZipFile(io.BytesIO(raw)) as z:
                   if len(z.namelist())!=count: raise ValueError('member count')
@@ -70,13 +72,13 @@ jobs:
               (root/f'{aid}.zip').write_bytes(raw)
               manifest[aid]={'sha256':digest,'bytes':len(raw),'entries':count}
           (root/'manifest.json').write_text(json.dumps({'schema':'qryptpath-evidence-preservation-1','archives':manifest,'redistribution_authorized':False},sort_keys=True,indent=2)+'\n')
-          print('EVIDENCE_VERIFIED archives=4 no_executables=true')
+          print('EVIDENCE_VERIFIED archives=6 no_executables=true')
           PY
       - name: Preserve in dedicated Git branch without force or release
         shell: bash
         run: |
           set -euo pipefail
-          branch=evidence/offline-planner-20261208
+          branch=evidence/offline-planner-rpm-20261208
           git init --initial-branch="$branch" archive
           git -C archive config user.name 'github-actions[bot]'
           git -C archive config user.email '41898282+github-actions[bot]@users.noreply.github.com'
