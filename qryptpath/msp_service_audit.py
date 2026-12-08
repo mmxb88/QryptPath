@@ -90,7 +90,12 @@ class AuditJournal:
         valid=True
         for seq,stamp,correlation,operation,state,prev,mac in db.execute('SELECT seq,stamp,correlation,operation,state,previous,mac FROM audit ORDER BY seq LIMIT ?',(MAX_EVENTS+1,)):
             count+=1
-            if count>MAX_EVENTS or seq!=count or prev!=previous or operation not in OPS or state not in STATES:
+            if (count>MAX_EVENTS or seq!=count or prev!=previous
+                    or type(stamp) is not str or not 1<=len(stamp)<=64
+                    or type(correlation) is not str or not re.fullmatch('[0-9a-f]{32}',correlation)
+                    or operation not in OPS or state not in STATES
+                    or type(prev) is not bytes or len(prev)!=32
+                    or type(mac) is not bytes or len(mac)!=32):
                 valid=False;break
             if not hmac.compare_digest(self.digest(seq,stamp,correlation,operation,state,prev),mac):
                 valid=False;break
@@ -100,7 +105,7 @@ class AuditJournal:
             elif (state=='recovered-commit' and operation!='save-receipt-v1') or pending.pop(correlation,(None,))[0]!=operation:
                 valid=False;break
             previous=mac
-        if db.execute('SELECT seq,mac FROM head WHERE singleton=1').fetchone()!=(count,previous):valid=False
+        if db.execute('SELECT singleton,seq,mac FROM head LIMIT 2').fetchall()!=[(1,count,previous)]:valid=False
         return valid,count,pending,previous
 
     def verify(self):
@@ -120,7 +125,12 @@ class AuditJournal:
             return correlation,mac.hex(),(seq,mac)
 
     def events(self):
+        """Return only locally authenticated history from a single read snapshot."""
         with self.connection() as db:
+            db.execute('BEGIN')
+            valid,_,_,_=self._scan(db)
+            if not valid:
+                raise ValueError('audit history verification refused')
             return [dict(seq=s,stamp=t,correlation=c,operation=o,state=v)
                     for s,t,c,o,v in db.execute('SELECT seq,stamp,correlation,operation,state FROM audit ORDER BY seq LIMIT ?',(MAX_EVENTS,))]
 
