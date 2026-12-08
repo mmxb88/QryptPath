@@ -6,6 +6,8 @@ on:
       - '.github/workflows/repository-audit-a07-r1.yml'
       - 'qryptpath/msp_encrypted_workspace.py'
       - 'tests/test_audit_a07_key_file.py'
+      - 'qryptpath/msp_keyring.py'
+      - 'tests/test_audit_a07_keyring.py'
 permissions:
   contents: read
 jobs:
@@ -35,3 +37,9 @@ jobs:
         shell: bash
         run: |
           python -B -c "import os, unittest; suite=unittest.defaultTestLoader.discover('tests',pattern='test_audit_a07_key_file.py'); result=unittest.TextTestRunner(verbosity=2).run(suite); assert result.wasSuccessful() and result.testsRun==6 and len(result.skipped)==(0 if os.name=='posix' else 1)"
+      - name: Qualify keyring lifecycle, sealed state, and external anchors
+        working-directory: source
+        shell: bash
+        run: |
+          python -B -c "import unittest; loader=unittest.defaultTestLoader; suite=loader.discover('tests',pattern='test_audit_a07_keyring.py'); result=unittest.TextTestRunner(verbosity=2).run(suite); assert result.wasSuccessful() and result.testsRun==6 and not result.skipped"
+          python -B -c "import unittest; suite=unittest.defaultTestLoader.discover('tests',pattern='test_msp_keyring*.py'); result=unittest.TextTestRunner(verbosity=2).run(suite); assert result.wasSuccessful() and result.testsRun==24 and not result.skipped"
