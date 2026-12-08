@@ -1150,6 +1150,57 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(len(r.snapshot()["rows"]),1+actual["total"])
         print("OFFLINE_REAL_PKI_OK count="+str(actual["total"])+" sizes_observed="+str(len(sized))+" metadata_only=true register_import=true")
 
+    def test_observation_review_validity_boundaries(self):
+        from datetime import datetime,timezone
+        from qryptpath.offline_observation_register import ObservationRegister,encode
+        from qryptpath.offline_observation_review import review
+        from qryptpath.offline_pki import SCHEMA
+        base=dict(public_key_oid="1.2.840.113549.1.1.1",signature_oid="1.2.840.113549.1.1.11",
+                  key_bits=2048,ca_declared=True,key_usage_mask=6,not_before="2020-01-01T00:00:00Z")
+        rows=[dict(base,sha256=str(i)*64,not_after=end) for i,end in enumerate(
+            ("2026-01-01T00:00:00Z","2026-04-01T00:00:00Z","2030-01-01T00:00:00Z"))]
+        rows.append(dict(base,sha256="3"*64,not_before="2027-01-01T00:00:00Z",not_after="2030-01-01T00:00:00Z",key_bits=None))
+        r=ObservationRegister("lab")
+        raw=encode(dict(schema=SCHEMA,location="LocalMachine",store="Root",total=4,rows=rows))
+        r.add("machine-a",raw,authorized=True)
+        r.add("machine-b",raw,authorized=True)
+        as_of=datetime(2026,1,1,0,0,1,tzinfo=timezone.utc)
+        result=review(r,as_of)
+        self.assertEqual(result["validity_counts"],{"expired":2,"not-yet-valid":2,"renewal-review":2,"within-declared-validity":2,"unknown":0})
+        self.assertEqual(result["risk_counts"]["classical-review"],8)
+        self.assertEqual(result["pki_size_counts"],{"known":6,"unknown":2})
+        self.assertEqual(review(r,datetime(2026,1,1,tzinfo=timezone.utc))["validity_counts"]["expired"],0)
+        self.assertEqual(result["count_basis"],"normalized-observations-not-unique-assets")
+        self.assertFalse(result["migration_authorized"])
+        with self.assertRaises(ValueError):review(r,datetime(2026,1,1))
+        self.assertEqual(r.snapshot()["sources"],2)
+        print("OFFLINE_REVIEW_OK expiry_boundaries=true machine_scope_preserved=true risk_not_assurance=true")
+
+    def test_observation_review_native_filter(self):
+        import tkinter as tk
+        from qryptpath.offline_observation_register import encode
+        from qryptpath.offline_pki import SCHEMA
+        root=tk.Tk()
+        try:
+            app=build_desktop(root);app.open_editor();e=app.editor
+            e.register_button.invoke();a=e.acquisition
+            row=dict(sha256="a"*64,public_key_oid="1.2.840.113549.1.1.1",signature_oid="1.2.840.113549.1.1.11",
+                     key_bits=2048,not_before="2000-01-01T00:00:00Z",not_after="2001-01-01T00:00:00Z",ca_declared=True,key_usage_mask=6)
+            a.model.add("machine-a",encode(dict(schema=SCHEMA,location="LocalMachine",store="Root",total=2,rows=[row,dict(row,sha256="b"*64,not_after="2099-01-01T00:00:00Z")])),authorized=True)
+            a.refresh()
+            self.assertEqual(len(a.tree.get_children()),2)
+            a.review_filter.set("Expirés");a.refresh()
+            self.assertEqual(len(a.tree.get_children()),1)
+            a.tree.selection_set(a.tree.get_children()[0]);a.detail()
+            self.assertIn("expired",a.details.get("1.0","end"))
+            a.review_filter.set("Algorithmes classiques");a.refresh()
+            self.assertEqual(len(a.tree.get_children()),2)
+            self.assertEqual(len(a.model.snapshot()["rows"]),2)
+            app.lock();self.assertTrue(a.revoked);self.assertIsNone(a.analysis)
+            self.assertEqual(a.review_summary.get(),"")
+            print("OFFLINE_REVIEW_GUI_OK filter_preserves_registry=true lock_revoked=true")
+        finally:root.destroy()
+
     def test_native_window_and_stale_export(self):
         import tkinter as tk
         root=tk.Tk()
