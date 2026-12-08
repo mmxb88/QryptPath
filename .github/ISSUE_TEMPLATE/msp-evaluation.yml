@@ -1,5 +1,5 @@
 name: MSP and security-team evaluation / Évaluation MSP
-description: Share non-sensitive feedback about QryptPath's public evaluation pilot.
+description: Share non-sensitive feedback or non-binding interest after evaluating QryptPath.
 title: "[Evaluation] "
 body:
   - type: markdown
@@ -27,6 +27,7 @@ body:
       label: Evaluation stage / Étape
       options:
         - Exploring the project
+        - Ran public planning engine on fictional data
         - Downloaded public pilot
         - Ran pilot on fictional data
         - Completed an assessment
@@ -57,6 +58,18 @@ body:
         - MSP workflow integration
         - Professional support
         - Not sure
+    validations:
+      required: false
+  - type: dropdown
+    id: evaluation_timing
+    attributes:
+      label: Evaluation timing / Horizon d'évaluation
+      description: Optional, non-binding; no service is booked or ordered.
+      options:
+        - Exploring without a timeline
+        - Within 30 days
+        - Within 90 days
+        - Later
     validations:
       required: false
   - type: checkboxes
