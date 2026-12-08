@@ -202,10 +202,22 @@ def build_register_view(window,on_draft=None,*,tenant):
             ttk.Checkbutton(outer,text="Je suis autorisé à importer ces observations dans ce périmètre.",variable=self.consent).pack(anchor="w")
             self.status=tk.StringVar(master=window,value="Ajoutez les instantanés JSON des collecteurs, machine par machine.")
             ttk.Label(outer,textvariable=self.status,wraplength=800).pack(anchor="w",pady=5)
+            filters=ttk.Frame(outer);filters.pack(fill="x",pady=(0,4))
+            self.review_filter=tk.StringVar(master=window,value="Toutes")
+            self.review_choices={"Toutes":None,"Expirés":("validity","expired"),"À renouveler (90 j)":("validity","renewal-review"),
+                                 "Pas encore valides":("validity","not-yet-valid"),"Validité inconnue":("validity","unknown"),
+                                 "Algorithmes classiques":("risk","classical-review"),"PQC déclaré":("risk","pqc-reported-review"),
+                                 "Algorithmes inconnus":("risk","unknown-review")}
+            ttk.Label(filters,text="Filtre de revue").pack(side="left")
+            choice=ttk.Combobox(filters,textvariable=self.review_filter,values=tuple(self.review_choices),state="readonly",width=24)
+            choice.pack(side="left",padx=5);choice.bind("<<ComboboxSelected>>",lambda event:self.refresh())
+            ttk.Button(filters,text="Actualiser la revue",command=self.refresh).pack(side="left",padx=5)
+            self.review_summary=tk.StringVar(master=window,value="")
+            ttk.Label(outer,textvariable=self.review_summary,wraplength=850).pack(anchor="w",pady=(0,4))
             pane=ttk.Frame(outer);pane.pack(fill="both",expand=True)
             pane.columnconfigure(0,weight=1);pane.rowconfigure(0,weight=1)
-            self.tree=ttk.Treeview(pane,columns=("machine","kind","identity","sources"),show="headings",selectmode="browse")
-            for key,label,width in (("machine","Machine",140),("kind","Type",125),("identity","Observation",480),("sources","Sources",70)):
+            self.tree=ttk.Treeview(pane,columns=("machine","kind","identity","sources","review"),show="headings",selectmode="browse")
+            for key,label,width in (("machine","Machine",140),("kind","Type",125),("identity","Observation",310),("sources","Sources",70),("review","Revue",190)):
                 self.tree.heading(key,text=label);self.tree.column(key,width=width,minwidth=60)
             self.tree.grid(row=0,column=0,sticky="nsew")
             y=ttk.Scrollbar(pane,orient="vertical",command=self.tree.yview);y.grid(row=0,column=1,sticky="ns")
@@ -228,18 +240,31 @@ def build_register_view(window,on_draft=None,*,tenant):
             if value:self.details.insert("1.0",value)
             self.details.configure(state="disabled")
         def refresh(self):
+            if self.revoked:return
             self.tree.delete(*self.tree.get_children());self.set_detail("")
             r=self.model.snapshot()
             labels={"pki":"Certificat PKI","ssh-key":"Clé SSH","certificate":"Certificat","component":"Composant","mapping":"Bibliothèque","tls":"TLS observé","tls-refused":"TLS refusé"}
+            from datetime import datetime,timezone
+            from .offline_observation_review import review
+            analysis=review(self.model,datetime.now(timezone.utc))
+            self.analysis=analysis
+            vc=analysis["validity_counts"];rc=analysis["risk_counts"]
+            self.review_summary.set(f"Certificats observés : {vc['expired']} expirés · {vc['renewal-review']} à renouveler (90 j) · {vc['unknown']} validité inconnue | Revue classique : {rc['classical-review']} observations")
+            validity_labels={"expired":"Expiré","not-yet-valid":"Pas encore valide","renewal-review":"Renouvellement ≤90 j","within-declared-validity":"Dans la période déclarée","unknown":"Validité inconnue"}
+            risk_labels={"classical-review":"Classique à revoir","pqc-reported-review":"PQC déclaré","unknown-review":"Algorithme inconnu","not-assessed":"Non évalué"}
+            selected=self.review_choices.get(self.review_filter.get())
             for i,row in enumerate(r["rows"]):
-                self.tree.insert("","end",iid=str(i),values=(row["machine"],labels[row["kind"]],row["identity"],len(row["sources"])))
+                a=analysis["rows"][i]
+                if selected and (a[selected[0]]!=selected[1] or selected[0]=="validity" and row["kind"] not in ("certificate","pki")):continue
+                description=validity_labels[a["validity"]] if row["kind"] in ("certificate","pki") else risk_labels[a["risk"]]
+                self.tree.insert("","end",iid=str(i),values=(row["machine"],labels[row["kind"]],row["identity"],len(row["sources"]),description))
             self.save_button.configure(state="normal" if r["sources"] else "disabled")
             self.status.set(f"{r['sources']} sources · {len(r['rows'])} observations distinctes · {len({x['machine'] for x in r['rows']})} machines avec observations.")
         def detail(self,event=None):
             if self.revoked or not self.tree.selection():return
             rows=self.model.snapshot()["rows"]
             index=int(self.tree.selection()[0])
-            if index<len(rows):self.set_detail(json.dumps(rows[index],ensure_ascii=False,indent=2))
+            if index<len(rows):self.set_detail(json.dumps(dict(rows[index],review=self.analysis["rows"][index],review_as_of=self.analysis["as_of"]),ensure_ascii=False,indent=2))
         def load(self):
             if self.revoked or not self.consent.get():return
             try:machine=identifier(self.machine.get())
@@ -322,6 +347,7 @@ def build_register_view(window,on_draft=None,*,tenant):
         def revoke(self):
             self.revoked=True;self.generation+=1;self.dirty=False
             self.model.clear();self.tree.delete(*self.tree.get_children());self.set_detail("")
+            self.analysis=None;self.review_summary.set("");self.review_filter.set("Toutes")
             self.machine.set("");self.consent.set(False)
         def close(self):
             if self.discard_ok():self.revoke();window.destroy()
