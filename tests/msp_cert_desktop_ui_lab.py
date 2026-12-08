@@ -38,4 +38,25 @@ class CertificateWindowTests(unittest.TestCase):
             collect.assert_not_called()
         self.assertFalse(self.app.busy)
 
+    def test_stale_export_refused(self):
+        with patch('tkinter.filedialog.askopenfilename',return_value=str(self.src)):
+            self.app.import_button.invoke()
+        dst=self.path/'stale.html'
+        def change_scope(**kwargs):
+            self.app.store.set('Root')
+            return str(dst)
+        with patch('tkinter.filedialog.asksaveasfilename',side_effect=change_scope):
+            self.app.html.invoke()
+        self.assertFalse(dst.exists())
+        self.assertIsNone(self.app.session.report)
+
+    def test_scope_change_during_consent(self):
+        def change_scope(*args,**kwargs):
+            self.app.store.set('Root')
+            return True
+        with patch('qryptpath.msp_cert_desktop.sys.platform','win32'),patch('tkinter.messagebox.askyesno',side_effect=change_scope),patch('qryptpath.msp_cert_desktop.collect_windows') as collect:
+            self.app.collect()
+            collect.assert_not_called()
+        self.assertFalse(self.app.busy)
+
 if __name__=='__main__': unittest.main()
