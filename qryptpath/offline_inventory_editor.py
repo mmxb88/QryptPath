@@ -82,6 +82,8 @@ def build_editor(window,on_saved=None):
         def __init__(self):
             self.model=InventoryEditor()
             self.revoked=False
+            self.acquisition=None
+            self.acquisition_window=None
             self.dirty=False
             self.selected=None
             self.saved_path=None
@@ -97,6 +99,8 @@ def build_editor(window,on_saved=None):
             top=ttk.Frame(outer);top.pack(fill="x")
             ttk.Button(top,text="Importer…",command=self.load).pack(side="left")
             ttk.Button(top,text="Exemple fictif",command=self.example).pack(side="left",padx=5)
+            self.discover_button=ttk.Button(top,text="Découvrir Windows…",command=self.open_acquisition)
+            self.discover_button.pack(side="left",padx=5)
             ttk.Label(top,text="Périmètre").pack(side="left",padx=(12,4))
             self.tenant=tk.StringVar(master=window,value="inventory")
             ttk.Entry(top,textvariable=self.tenant,width=22).pack(side="left")
@@ -134,6 +138,11 @@ def build_editor(window,on_saved=None):
 
         def revoke(self):
             self.revoked=True
+            if self.acquisition_window is not None:
+                self.acquisition.revoke()
+                self.acquisition_window.destroy()
+                self.acquisition_window=None
+                self.acquisition=None
             self.model=InventoryEditor()
             self.dirty=False
             self.selected=None
@@ -141,6 +150,36 @@ def build_editor(window,on_saved=None):
             self.form_baseline=None
             for v in self.vars.values():v.set("")
             self.tenant.set("")
+
+        def open_acquisition(self,collector=None):
+            if self.revoked:return
+            if self.acquisition_window is not None:
+                self.acquisition_window.lift();return
+            if not self.discard_form_ok():return
+            from .offline_acquisition import build_acquisition
+            w=tk.Toplevel(window)
+            self.acquisition_window=w
+            w.transient(window)
+            def destroyed(event):
+                if event.widget is w:
+                    self.acquisition_window=None
+                    self.acquisition=None
+                    if not self.revoked and window.winfo_exists():window.grab_set()
+            w.bind("<Destroy>",destroyed,add="+")
+            def draft(fields):
+                if self.revoked or self.acquisition_window is not w:return False
+                if any(a["id"]==fields["id"] for a in self.model.snapshot()["assets"]):
+                    self.status.set("Certificat déjà référencé sous cet identifiant ; aucune fiche remplacée.")
+                    self.acquisition.status.set("Cet identifiant existe déjà dans l’inventaire.")
+                    return False
+                self.new(force=True)
+                for k,v in self.vars.items():v.set(fields[k])
+                self.status.set("Observation préremplie : confirmez le rôle, renseignez durée, criticité et dépendances, puis validez l’actif.")
+                return True
+            try:self.acquisition=build_acquisition(w,draft,**({} if collector is None else {"collector":collector}))
+            except Exception:
+                w.destroy();self.status.set("Acquisition indisponible.");return
+            w.grab_set()
 
         def status_error(self,exc):
             message={"asset is referenced":"Retrait refusé : cet actif est encore référencé.",
@@ -253,6 +292,8 @@ def build_editor(window,on_saved=None):
             if on_saved is not None:on_saved(p)
 
         def close(self):
+            if self.acquisition_window is not None:
+                self.acquisition_window.lift();return
             if self.discard_ok():
                 self.revoke()
                 window.destroy()
