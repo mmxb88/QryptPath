@@ -202,6 +202,7 @@ def build_register_view(window,on_draft=None,*,tenant):
             self.save_button=ttk.Button(bar,text="Enregistrer chiffré…",command=self.save,state="disabled");self.save_button.pack(side="left",padx=4)
             mergebar=ttk.Frame(outer);mergebar.pack(fill="x",pady=3)
             self.merge_button=ttk.Button(mergebar,text="Fusionner un registre chiffré…",command=self.merge);self.merge_button.pack(side="left")
+            self.cbom_button=ttk.Button(mergebar,text="Exporter CBOM CycloneDX…",command=self.export_cbom,state="disabled");self.cbom_button.pack(side="left",padx=5)
             self.consent=tk.BooleanVar(master=window,value=False)
             ttk.Checkbutton(outer,text="Je suis autorisé à importer ces observations dans ce périmètre.",variable=self.consent).pack(anchor="w")
             self.status=tk.StringVar(master=window,value="Ajoutez les instantanés JSON des collecteurs, machine par machine.")
@@ -266,7 +267,7 @@ def build_register_view(window,on_draft=None,*,tenant):
                 for i,g in enumerate(result["groups"]):
                     self.tree.insert("","end",iid="group-"+str(i),values=(", ".join(g["machines"]),g["family"],g["fingerprint"],g["observations"],g["status"]))
                 self.review_summary.set(f"{result['unique_reported_fingerprints']} empreintes distinctes · {result['correlated_groups']} groupes rapprochés · {result['conflicts']} groupes incohérents")
-                self.save_button.configure(state="normal" if r["sources"] else "disabled")
+                self.save_button.configure(state="normal" if r["sources"] else "disabled");self.cbom_button.configure(state="normal" if r["sources"] else "disabled")
                 self.status.set("Vue par empreinte déclarée ; filtres de revue non appliqués. Le registre complet reste intact.")
                 return
             self.correlation=None
@@ -276,7 +277,7 @@ def build_register_view(window,on_draft=None,*,tenant):
                 if selected and (a[selected[0]]!=selected[1] or selected[0]=="validity" and row["kind"] not in ("certificate","pki")):continue
                 description=validity_labels[a["validity"]] if row["kind"] in ("certificate","pki") else risk_labels[a["risk"]]
                 self.tree.insert("","end",iid=str(i),values=(row["machine"],labels[row["kind"]],row["identity"],len(row["sources"]),description))
-            self.save_button.configure(state="normal" if r["sources"] else "disabled")
+            self.save_button.configure(state="normal" if r["sources"] else "disabled");self.cbom_button.configure(state="normal" if r["sources"] else "disabled")
             self.status.set(f"{r['sources']} sources · {len(r['rows'])} observations distinctes · {len({x['machine'] for x in r['rows']})} machines avec observations.")
         def detail(self,event=None):
             if self.revoked or not self.tree.selection():return
@@ -347,6 +348,18 @@ def build_register_view(window,on_draft=None,*,tenant):
             finally:password=None
             if added:self.dirty=True;self.refresh()
             self.status.set(f"{added} nouvelles sources fusionnées. Les doublons exacts sont ignorés.")
+        def export_cbom(self):
+            if self.revoked or not self.model.snapshot()["sources"]:return
+            g=self.generation
+            if not messagebox.askyesno("CBOM en clair","Le CBOM contient toutes les observations, les alias et les empreintes. Confirmez un emplacement privé autorisé.",parent=window):return
+            if self.revoked or g!=self.generation:return
+            p=filedialog.asksaveasfilename(parent=window,defaultextension=".json",filetypes=[("CycloneDX JSON","*.json")])
+            if not p or self.revoked or g!=self.generation:return
+            try:
+                from .offline_cbom import export_cbom
+                export_cbom(self.model,p,plaintext_confirmed=True)
+            except (OSError,ValueError,TypeError,ImportError):self.status.set("Export CBOM refusé : nouveau fichier JSON requis.");return
+            self.status.set("CBOM complet exporté en clair. Aucune conformité ou dépendance non vérifiée affirmée.")
         def save(self):
             if self.revoked or not self.model.snapshot()["sources"]:return
             g=self.generation
