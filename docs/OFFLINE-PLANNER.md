@@ -34,6 +34,14 @@ Select an observation, choose the role that you have independently confirmed (un
 
 Acquisition is newly integrated on the candidate branch, with real local Windows collector qualification and synthetic graphical handoff tests in CI. No Linux, network-wide, Active Directory, SSH or automatic application mapping coverage is asserted. The standalone profile still does not acquire inventories automatically without an explicit operator action.
 
+## Acquiring a TLS endpoint observation
+
+Open **Éditer un inventaire… → Observer TLS…**, enter a single authorized DNS name or IP address and port, then confirm consent. A connection uses the system default trust profile, TLS 1.2 or later, and mandatory certificate and hostname validation. Private CA support is available in the Python adapter, not yet exposed in the desktop interface. No HTTP request, client credentials, insecure fallback or automatic network sweep is performed. DNS resolution may involve the system resolver; use an approved network. An already-started handshake is not actively cancelled when the window locks, but the result is discarded and cannot repopulate the editor.
+
+The observation displays the negotiated protocol, cipher suite and certificate fingerprint. Key exchange group and handshake signature are reported only when the runtime exposes them. A single successful connection cannot demonstrate all server capabilities, certificate revocation status or post-quantum assurance. The draft retains a pseudonymous endpoint ID and a hash of the observation; a hybrid group remains review-required in the current planning engine. The operator must supply migration duration, criticality, confidentiality horizon when relevant, and dependencies.
+
+The TLS desktop acquisition is a new candidate feature; real loopback and graphical lifecycle qualification are required before distribution.
+
 ## CSV fields
 
 | Field | Meaning |
@@ -51,7 +59,7 @@ Limits: 4,000,000 input bytes, 10,000 assets and 100,000 dependency references. 
 
 ## Practical and security boundaries
 
-This profile reads an explicitly selected file and performs deterministic local analysis. It makes no network requests and installs no service. OS file access may nevertheless involve mapped or remote filesystems; use an approved local directory. Explicit read-only certificate discovery is available in the candidate editor. No unattended inventory collection, remediation, credential storage, customer authentication or multi-user isolation is supplied. Explicit `.qpp` project saves use password-derived AES-256-GCM authenticated encryption. Source CSV/JSON, editor JSON saves and report exports remain plaintext; encryption does not erase those files, guarantee secure memory wiping, or prevent replacement by an older authentic project. No automatic application persistence. Reports disclose the inventory and are not signed. The user remains responsible for access controls and handling of real confidential data. This is a planning aid, not a production security or compliance decision.
+This profile reads an explicitly selected file and performs deterministic local analysis. Local inventory analysis makes no network requests and installs no service. The optional TLS acquisition mode makes one explicitly authorized endpoint observation. OS file access may nevertheless involve mapped or remote filesystems; use an approved local directory. Explicit read-only certificate discovery is available in the candidate editor. No unattended inventory collection, remediation, credential storage, customer authentication or multi-user isolation is supplied. Explicit `.qpp` project saves use password-derived AES-256-GCM authenticated encryption. Source CSV/JSON, editor JSON saves and report exports remain plaintext; encryption does not erase those files, guarantee secure memory wiping, or prevent replacement by an older authentic project. No automatic application persistence. Reports disclose the inventory and are not signed. The user remains responsible for access controls and handling of real confidential data. This is a planning aid, not a production security or compliance decision.
 
 The synthetic-only safeguards of the separate advanced encrypted suite remain unchanged. The candidate was compiled and installed/uninstalled on a disposable Windows Server 2022 qualification runner; see [run 48121340028](https://github.com/mmxb88/QryptPath/actions/runs/48121340028). The installer has not been publicly released, signed, approved for redistribution or qualified on an independent workstation. Do not distribute the laboratory payload.
 
