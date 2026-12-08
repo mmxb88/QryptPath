@@ -1,0 +1,37 @@
+name: Repository audit A07 key file admission
+on:
+  push:
+    branches: [audit/consolidation-a07-r1]
+    paths:
+      - '.github/workflows/repository-audit-a07-r1.yml'
+      - 'qryptpath/msp_encrypted_workspace.py'
+      - 'tests/test_audit_a07_key_file.py'
+permissions:
+  contents: read
+jobs:
+  qualify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.14.10'
+          architecture: x64
+      - name: Fetch exact audit candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source config core.autocrlf false
+          git -C source fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Qualify actual key-file tests without external dependencies
+        working-directory: source
+        shell: bash
+        run: |
+          python -B -c "import os, unittest; suite=unittest.defaultTestLoader.discover('tests',pattern='test_audit_a07_key_file.py'); result=unittest.TextTestRunner(verbosity=2).run(suite); assert result.wasSuccessful() and result.testsRun==6 and len(result.skipped)==(0 if os.name=='posix' else 1)"
