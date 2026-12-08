@@ -159,7 +159,7 @@ class ObservationRegister:
 
 def build_register_view(window,on_draft=None,*,tenant):
     import tkinter as tk
-    from tkinter import ttk,filedialog,messagebox
+    from tkinter import ttk,filedialog,messagebox,simpledialog
     class View:
         def __init__(self):
             self.model=ObservationRegister(tenant)
@@ -175,7 +175,7 @@ def build_register_view(window,on_draft=None,*,tenant):
             ttk.Entry(bar,textvariable=self.machine,width=20).pack(side="left",padx=4)
             self.import_button=ttk.Button(bar,text="Ajouter une observation…",command=self.load);self.import_button.pack(side="left",padx=4)
             self.open_button=ttk.Button(bar,text="Ouvrir registre…",command=self.restore);self.open_button.pack(side="left",padx=4)
-            self.save_button=ttk.Button(bar,text="Enregistrer registre…",command=self.save,state="disabled");self.save_button.pack(side="left",padx=4)
+            self.save_button=ttk.Button(bar,text="Enregistrer chiffré…",command=self.save,state="disabled");self.save_button.pack(side="left",padx=4)
             self.consent=tk.BooleanVar(master=window,value=False)
             ttk.Checkbutton(outer,text="Je suis autorisé à importer ces observations dans ce périmètre.",variable=self.consent).pack(anchor="w")
             self.status=tk.StringVar(master=window,value="Ajoutez les instantanés JSON des collecteurs, machine par machine.")
@@ -191,7 +191,7 @@ def build_register_view(window,on_draft=None,*,tenant):
             self.tree.configure(yscrollcommand=y.set,xscrollcommand=x.set)
             self.tree.bind("<<TreeviewSelect>>",self.detail)
             self.details=tk.Text(outer,height=5,wrap="word",state="disabled");self.details.pack(fill="x",pady=5)
-            ttk.Label(outer,text="Le registre contient les sources originales encodées en base64, non chiffrées. Stockez-le dans un dossier privé. Les empreintes ne prouvent pas l’authenticité des sources.",wraplength=800).pack(anchor="w")
+            ttk.Label(outer,text="Le registre .qpr est chiffré. Les fichiers sources existants restent en clair. Conservez la phrase secrète et utilisez un dossier privé. Les empreintes ne prouvent pas l’authenticité des sources.",wraplength=800).pack(anchor="w")
             ttk.Button(outer,text="Fermer",command=self.close).pack(anchor="e",pady=4)
             self.machine.trace_add("write",self.scope_changed)
             self.consent.trace_add("write",self.consent_changed)
@@ -236,22 +236,48 @@ def build_register_view(window,on_draft=None,*,tenant):
             if self.revoked or not self.consent.get():return
             g=self.generation
             if not self.discard_ok() or g!=self.generation:return
-            p=filedialog.askopenfilename(parent=window,filetypes=[("Registre JSON","*.json")])
+            p=filedialog.askopenfilename(parent=window,filetypes=[("Registre chiffré QPR","*.qpr"),("Ancien registre JSON","*.json")])
             if not p or self.revoked or g!=self.generation:return
-            try:r=ObservationRegister.restore(read_selected_file(p,limit=MAX_REGISTER),tenant,authorized=True)
-            except (OSError,ValueError,TypeError,RecursionError):
-                self.status.set("Registre refusé : périmètre différent, source altérée ou format invalide.");return
-            self.model=r;self.dirty=False;self.refresh()
+            path=Path(p)
+            try:
+                if path.suffix.lower()==".qpr":
+                    from .offline_register_crypto import open_register
+                    password=simpledialog.askstring("Registre chiffré","Phrase secrète du registre :",show="*",parent=window)
+                    if password is None or self.revoked or g!=self.generation:return
+                    try:r=open_register(read_selected_file(path,limit=MAX_REGISTER),tenant,password,authorized=True)
+                    finally:password=None
+                    migrated=False
+                elif path.suffix.lower()==".json":
+                    if not messagebox.askyesno("Ancien registre non chiffré","Importer ce registre en clair ? Enregistrez ensuite une nouvelle copie chiffrée.",parent=window):return
+                    if self.revoked or g!=self.generation:return
+                    r=ObservationRegister.restore(read_selected_file(path,limit=MAX_REGISTER),tenant,authorized=True)
+                    migrated=True
+                else:raise ValueError("unsupported extension")
+            except (OSError,ValueError,TypeError,RecursionError,ImportError):
+                self.status.set("Registre refusé : phrase secrète, périmètre, intégrité ou format invalide.");return
+            if self.revoked or g!=self.generation:r.clear();return
+            self.model=r;self.dirty=migrated;self.refresh()
+            if migrated:self.status.set("Ancien registre importé ; enregistrez une copie chiffrée. L’original reste en clair.")
         def save(self):
             if self.revoked or not self.model.snapshot()["sources"]:return
             g=self.generation
-            if not messagebox.askyesno("Registre en clair","Ce fichier contient les sources originales. Confirmez un dossier privé autorisé.",parent=window):return
-            if self.revoked or g!=self.generation:return
-            p=filedialog.asksaveasfilename(parent=window,defaultextension=".json",filetypes=[("JSON","*.json")])
+            p=filedialog.asksaveasfilename(parent=window,defaultextension=".qpr",filetypes=[("Registre chiffré QPR","*.qpr")])
             if not p or self.revoked or g!=self.generation:return
-            try:self.model.save(p,plaintext_confirmed=True)
-            except (OSError,ValueError):self.status.set("Enregistrement refusé : nouveau fichier JSON requis.");return
-            self.dirty=False;self.status.set("Registre enregistré. Protégez l’accès au fichier.")
+            if Path(p).suffix.lower()!=".qpr" or Path(p).exists():
+                self.status.set("Enregistrement refusé : nouveau fichier .qpr requis.");return
+            password=simpledialog.askstring("Nouveau registre","Phrase secrète (16 caractères minimum, sans récupération) :",show="*",parent=window)
+            if password is None or self.revoked or g!=self.generation:return
+            confirm=simpledialog.askstring("Confirmer","Confirmez la phrase secrète :",show="*",parent=window)
+            if confirm is None or self.revoked or g!=self.generation:return
+            if password!=confirm:
+                self.status.set("Les phrases secrètes ne correspondent pas.");return
+            try:
+                from .offline_register_crypto import save_register
+                save_register(p,self.model,password)
+            except (OSError,ValueError,ImportError):
+                self.status.set("Enregistrement refusé : phrase secrète valide et nouveau fichier .qpr requis.");return
+            finally:password=confirm=None
+            self.dirty=False;self.status.set("Registre chiffré enregistré. Conservez la phrase secrète en lieu sûr.")
         def revoke(self):
             self.revoked=True;self.generation+=1;self.dirty=False
             self.model.clear();self.tree.delete(*self.tree.get_children());self.set_detail("")
