@@ -171,6 +171,11 @@ class PlanningSession:
         self._report=report
         return copy.deepcopy(report)
 
+    def timeline(self):
+        if self._report is None:raise ValueError('fresh analysis required')
+        from .offline_timeline import timeline
+        return timeline(self._report)
+
     def comparison_assets(self):
         if self._source is None or self._report is None:
             raise ValueError('fresh analysis required')
@@ -227,6 +232,8 @@ def build_desktop(root):
             self.restoring = False
             self.editor_window = None
             self.comparison_window = None
+            self.timeline_window = None
+            self.timeline_view = None
             self.editor = None
             self.comparator = None
             self.idle_seconds = 300
@@ -277,6 +284,8 @@ def build_desktop(root):
             self.export_button.pack(side="left",padx=8)
             self.compare_button=ttk.Button(actions,text="Comparer…",command=self.open_comparator,state="disabled")
             self.compare_button.pack(side="left",padx=(0,8))
+            self.timeline_button=ttk.Button(actions,text="Chronologie…",command=self.open_timeline,state="disabled")
+            self.timeline_button.pack(side="left",padx=(0,8))
             self.lock_button=ttk.Button(actions,text="Verrouiller",command=self.lock)
             self.lock_button.pack(side="left")
             ttk.Label(outer,textvariable=self.summary,font=("TkDefaultFont",12,"bold"),wraplength=1000).pack(anchor="w",pady=(0,8))
@@ -353,7 +362,7 @@ def build_desktop(root):
         def lock(self):
             # Lock discards unsaved in-memory work intentionally; never
             # auto-export sensitive content. Existing files are untouched.
-            for attr,view in (("comparison_window",self.comparator),("editor_window",self.editor)):
+            for attr,view in (("timeline_window",self.timeline_view),("comparison_window",self.comparator),("editor_window",self.editor)):
                 if view is not None:view.revoke()
                 w=getattr(self,attr)
                 if w is not None:
@@ -361,6 +370,7 @@ def build_desktop(root):
                     setattr(self,attr,None)
             self.editor=None
             self.comparator=None
+            self.timeline_view=None
             self.reset()
             self.touch()
             self.status.set("Session verrouillée. Les modifications non enregistrées sont perdues. Rouvrez le projet ou réimportez un inventaire.")
@@ -369,6 +379,9 @@ def build_desktop(root):
             if self.restoring:return
             self.generation += 1
             self.session.clear()
+            if self.timeline_window is not None:
+                self.timeline_view.revoke()
+                self.timeline_window.destroy()
             self.dashboard_data=None
             self.search.set("")
             self.class_filter.set("Toutes les classifications")
@@ -381,6 +394,7 @@ def build_desktop(root):
             self.summary.set("Aucun résultat valide pour les paramètres actuels.")
             self.export_button.configure(state="disabled")
             self.compare_button.configure(state="disabled")
+            self.timeline_button.configure(state="disabled")
             self.save_project_button.configure(state="disabled")
             self.status.set("Analyse requise.")
         
@@ -409,7 +423,7 @@ def build_desktop(root):
             finally:password=repeated=None
 
         def open_project(self):
-            if self.editor_window is not None or self.comparison_window is not None:return
+            if self.editor_window is not None or self.comparison_window is not None or self.timeline_window is not None:return
             generation=self.generation
             p=filedialog.askopenfilename(parent=self.root,filetypes=[("Projet QryptPath chiffré","*.qpp")])
             if not p:return
@@ -440,8 +454,28 @@ def build_desktop(root):
                 self.status.set("Projet refusé : phrase secrète incorrecte, fichier altéré ou format indisponible.")
             finally:password=None
 
+        def open_timeline(self):
+            if self.editor_window is not None or self.comparison_window is not None:return
+            if self.timeline_window is not None:
+                self.timeline_window.lift();return
+            from .offline_timeline import build_timeline
+            try:data=self.session.timeline()
+            except (ValueError,TypeError,KeyError):return
+            w=tk.Toplevel(self.root)
+            self.timeline_window=w
+            w.transient(self.root)
+            def destroyed(event):
+                if event.widget is w:
+                    self.timeline_window=None
+                    self.timeline_view=None
+            w.bind("<Destroy>",destroyed,add="+")
+            try:self.timeline_view=build_timeline(w,data)
+            except Exception:
+                w.destroy();self.status.set("Chronologie indisponible.");return
+            w.grab_set()
+
         def open_comparator(self):
-            if self.editor_window is not None:return
+            if self.editor_window is not None or self.timeline_window is not None:return
             if self.comparison_window is not None:
                 self.comparison_window.lift();return
             try:self.session.comparison_assets()
@@ -461,7 +495,7 @@ def build_desktop(root):
             w.grab_set()
 
         def open_editor(self):
-            if self.comparison_window is not None:return
+            if self.comparison_window is not None or self.timeline_window is not None:return
             if self.editor_window is not None:
                 self.editor_window.lift();return
             from .offline_inventory_editor import build_editor
@@ -556,6 +590,7 @@ def build_desktop(root):
             self.summary.set(f"{r['inventory_size']} actifs · {r['counts']['quantum-vulnerable']} vulnérables au quantique · {r['counts']['unknown-review-required']} inconnus · {r['critical_path_months']} mois")
             self.export_button.configure(state="normal")
             self.compare_button.configure(state="normal")
+            self.timeline_button.configure(state="normal")
             self.save_project_button.configure(state="normal")
             self.status.set("Analyse terminée. Les filtres modifient uniquement l’affichage ; les exports couvrent l’inventaire complet.")
 
@@ -583,6 +618,8 @@ def build_desktop(root):
             self.status.set("Session effacée de l'interface ; aucun fichier supprimé.")
 
         def close(self):
+            if self.timeline_window is not None:
+                self.timeline_window.lift();return
             if self.comparison_window is not None:
                 self.comparison_window.lift();return
             if self.editor_window is not None:
