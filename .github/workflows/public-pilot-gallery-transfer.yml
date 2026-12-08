@@ -1,0 +1,37 @@
+name: QryptPath gallery image transfer
+on:
+  push:
+    branches: [launch/msp-evaluation-path]
+    paths: ['.github/workflows/public-pilot-gallery-transfer.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  transfer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify retained public image and encode for media import
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --header "Authorization: Bearer $GH_TOKEN" --header 'Accept: application/vnd.github+json' --output capture.zip https://api.github.com/repos/mmxb88/QryptPath/actions/artifacts/16186391790/zip
+          python3 - <<'PY'
+          import hashlib,zipfile,json,base64,pathlib
+          raw=pathlib.Path('capture.zip').read_bytes()
+          assert len(raw)==45040 and hashlib.sha256(raw).hexdigest()=='0539c262d597eedaed06d5dc02b59c246587c7d7da2e3c60712fb331f74656d5'
+          with zipfile.ZipFile('capture.zip') as z:
+              assert len(z.infolist())==4 and z.testzip() is None
+              for name,receipt in [('qryptpath-public-pilot-assessment.png','assessment-capture.json'),('qryptpath-public-pilot-window.png','capture.json')]:
+                  info=z.getinfo(name);assert 0<info.file_size<300000
+                  data=z.read(info);r=json.loads(z.read(receipt).decode('utf-8-sig'))
+                  assert hashlib.sha256(data).hexdigest()==r['capture_sha256']
+                  assert data[:8]==b'\x89PNG\r\n\x1a\n'
+                  if 'assessment' in name:assert r['assets']==5 and r['quantum_vulnerable']==2
+                  print('GALLERY_PNG_BEGIN',name,r['capture_sha256'])
+                  encoded=base64.b64encode(data).decode('ascii')
+                  for i in range(0,len(encoded),512):print('GALLERY_PNG_CHUNK',encoded[i:i+512])
+                  print('GALLERY_PNG_END',name)
+          PY
