@@ -41,13 +41,31 @@ def read_selected_file(path):
     fd = os.open(path, flags)
     with os.fdopen(fd, "rb") as stream:
         before = os.fstat(stream.fileno())
-        if not ordinary(before) or fingerprint(first) != fingerprint(before):
+        if not ordinary(before) or before.st_size != first.st_size or not before.st_ino:
+            raise ValueError("inventory changed before read")
+        if os.name != "nt" and fingerprint(first) != fingerprint(before):
             raise ValueError("inventory changed before read")
         raw = stream.read(MAX_BYTES + 1)
         after = os.fstat(stream.fileno())
         final = path.lstat()
-        if not ordinary(final) or fingerprint(before) != fingerprint(after) or fingerprint(after) != fingerprint(final) or len(raw) != before.st_size or len(raw) > MAX_BYTES:
+        if not ordinary(final) or final.st_size != after.st_size or fingerprint(before) != fingerprint(after) or len(raw) != before.st_size or len(raw) > MAX_BYTES:
             raise ValueError("inventory changed during read")
+        # Windows path metadata and descriptor metadata can differ (including
+        # on newly published hardlinks). Compare independently opened handles,
+        # not fields from different stat implementations. Keep the original
+        # handle open so a deleted/recreated path cannot reuse its identity.
+        other = os.open(path, flags)
+        try:
+            verified = os.fstat(other)
+            last = path.lstat()
+            if not ordinary(verified) or not ordinary(last) or last.st_size != verified.st_size or fingerprint(after) != fingerprint(verified):
+                raise ValueError("inventory path no longer identifies original file")
+            if fingerprint(os.fstat(stream.fileno())) != fingerprint(after):
+                raise ValueError("inventory changed during verification")
+            if os.name != "nt" and fingerprint(last) != fingerprint(verified):
+                raise ValueError("inventory path metadata changed")
+        finally:
+            os.close(other)
     return raw
 
 class PlanningSession:
