@@ -53,7 +53,7 @@ def collect_manifest(raw,*,authorized=False):
     if authorized is not True:raise PermissionError("explicit collection authorization required")
     d=parse_manifest(raw)
     # Validate all platform-specific tasks before any collection.
-    if any(t["kind"]=="windows-certificates" for t in d["tasks"]) and sys.platform!="win32":raise ValueError("Windows collector unavailable")
+    if any(t["kind"] in ("windows-certificates","windows-pki") for t in d["tasks"]) and sys.platform!="win32":raise ValueError("Windows collector unavailable")
     register=ObservationRegister(d["tenant"])
     try:
         for t in d["tasks"]:
