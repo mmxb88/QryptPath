@@ -1,0 +1,83 @@
+name: Qualify native application crypto inventory
+on:
+  push:
+    branches: [product/offline-planner-r1]
+    paths: ['.github/workflows/offline-planner-application-inventory.yml','qryptpath/offline_process_mappings.py','qryptpath/offline_windows_mappings.py']
+permissions:
+  contents: read
+jobs:
+  mappings:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.14.10'
+      - name: Retrieve reviewed source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source config core.autocrlf false
+          git -C source fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Verify metadata parsing and real same-user application observation
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          python -B - <<'PY'
+          import json,os,pathlib,subprocess,sys,ssl
+          from qryptpath.offline_process_mappings import parse_maps,parse_snapshot,collect
+          from qryptpath.offline_windows_mappings import normalize_names,collect_windows
+          p=pathlib.Path('evidence')
+          libs=['libsoftokn3.so','libfreebl3.so','libfreeblpriv3.so','libsmime3.so','libssl3.so','libsunec.so','libbotan-3.so.8','libssl.so.3']
+          raw=b''.join(f'{i*4096+4096:x}-{i*4096+8192:x} r-xp 00000000 08:01 {i+1} /private/synthetic/{n}\n'.encode() for i,n in enumerate(libs))
+          assert {r['library'] for r in parse_maps(raw)}==set(libs)
+          for bad in (b'no-range r-xp 00 08:01 1 /a/libssl.so.3',b'1000-1000 r-xp 00 08:01 1 /a/libssl.so.3',b'1000-2000 rwxp wrong 08:01 1 /a/libssl.so.3',b'1000-2000 rwxp 00 wrong 1 /a/libssl.so.3',b'1000-2000 rwxp 00 08:01 -1 /a/libssl.so.3',b'1000-2000 xxxx 00 08:01 1 /a/libssl.so.3'):
+              try:parse_maps(bad)
+              except ValueError:pass
+              else:raise AssertionError('malformed row accepted')
+          windows=['nss3.dll','softokn3.dll','freebl3.dll','freeblpriv3.dll','smime3.dll','ssl3.dll','sunec.dll','libsunec.dll','botan-3.dll','libbotan-3.dll','bcrypt.dll']
+          assert {r['library'] for r in normalize_names([x.upper() for x in windows]+['notcrypto.dll'])}==set(windows)
+          fn=collect_windows if sys.platform=='win32' else collect
+          # Child is our own idle synthetic application; no external process or network.
+          child=subprocess.Popen([sys.executable,'-I','-u','-c','import ssl,sys; print("ready",flush=True); sys.stdin.read()'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+          try:
+              assert child.stdout.readline().strip()=='ready'
+              try:fn(child.pid,'lab-app')
+              except PermissionError:pass
+              else:raise AssertionError('consent guard failed')
+              d=fn(child.pid,'lab-app',authorized=True)
+              assert set(d)=={'schema','application','total','rows'}
+              names={r['library'] for r in d['rows']}
+              assert any(n.startswith('libssl') for n in names),names
+              assert any(n.startswith('libcrypto') for n in names),names
+              r=parse_snapshot(json.dumps(d).encode())
+              assert not r['evidence_verified'] and not r['crypto_operation_verified'] and not r['version_verified'] and not r['migration_authorized']
+              assert all(set(x)=={'library','deleted'} for x in d['rows'])
+              (p/'mapping.json').write_text(json.dumps(d,indent=2,sort_keys=True))
+          finally:
+              child.stdin.close()
+              try:child.wait(timeout=10)
+              except subprocess.TimeoutExpired:child.kill();child.wait()
+          try:fn(child.pid,'lab-app',authorized=True)
+          except (OSError,ValueError):pass
+          else:raise AssertionError('exited process admitted')
+          report=dict(source=os.environ['GITHUB_SHA'],platform=sys.platform,library_name_cases=len(libs)+len(windows),malformed_rows_refused=6,consent_refused=True,exited_process_refused=True,real_same_user_child=True,observed_names=len(names),synthetic_application_only=True,production_qualified=False)
+          (p/'qualification.json').write_text(json.dumps(report,indent=2,sort_keys=True))
+          print('APPLICATION_MAPPING_LAB_OK',json.dumps(report))
+          PY
+      - name: Retain metadata-only evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: QryptPath-application-mapping-${{ matrix.os }}
+          path: source/evidence/
+          if-no-files-found: error
+          retention-days: 14
