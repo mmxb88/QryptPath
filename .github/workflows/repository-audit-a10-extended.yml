@@ -1,0 +1,111 @@
+name: Repository audit A10 extended frozen qualification
+on:
+  push:
+    branches: [audit/consolidation-a10-r1]
+    paths: ['.github/workflows/repository-audit-a10-extended.yml','qryptpath/msp_a10_runtime_diagnostic.py','qryptpath/msp_local_suite.py','tests/windows_frozen_a10_extended.py']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.14.10'
+          architecture: x64
+      - name: Fetch exact candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source config core.autocrlf false
+          git -C source fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Validate consolidated Python sources
+        shell: pwsh
+        working-directory: source
+        run: |
+          python -B -c "import ast,pathlib; files=sorted(set(pathlib.Path('qryptpath').rglob('*.py')) | set(pathlib.Path('tests').rglob('*.py')) | set(pathlib.Path('packaging').rglob('*.py'))); assert files; [ast.parse(p.read_bytes(),filename=str(p)) for p in files]; print('A10_SYNTAX_OK',len(files))"
+          if ($LASTEXITCODE -ne 0) { throw 'Source syntax check failed' }
+      - name: Acquire hash-locked wheelhouse and install offline in fresh environment
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:PIP_CONFIG_FILE='NUL'
+          python -I -m pip --isolated --disable-pip-version-check download --index-url https://pypi.org/simple --only-binary=:all: --no-deps --require-hashes -r packaging/windows/local-suite-requirements-security-r1.txt -d wheelhouse
+          if ($LASTEXITCODE -ne 0) { throw 'Hash locked download refused' }
+          if (@(Get-ChildItem wheelhouse -File).Count -ne 11) { throw 'Unexpected wheelhouse count' }
+          python -m venv build-env
+          if ($LASTEXITCODE -ne 0) { throw 'Fresh environment refused' }
+          & build-env/Scripts/python.exe -I -m pip --isolated --disable-pip-version-check install --no-index --find-links wheelhouse --only-binary=:all: --no-deps --require-hashes -r packaging/windows/local-suite-requirements-security-r1.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Offline wheel installation refused' }
+          & build-env/Scripts/python.exe -m pip check
+          if ($LASTEXITCODE -ne 0) { throw 'Dependency check failed' }
+          Write-Output 'LOCAL_LOCKED_WHEELS_INSTALLED_OK wheels=11'
+      - name: Verify refreshed cryptographic runtime and recovery regression
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          foreach ($pattern in @('test_msp_security_refresh.py','test_msp_initial_key_recovery.py','test_msp_active_portfolio_recovery.py','test_msp_first_run.py')) {
+            & build-env/Scripts/python.exe -B -m unittest discover -s tests -p $pattern -v
+            if ($LASTEXITCODE -ne 0) { throw "Security refresh regression failed: $pattern" }
+          }
+      - name: Build actual frozen application
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          & build-env/Scripts/python.exe -I -m PyInstaller --noconfirm --clean --onedir --console --noupx --name QryptPath-MSP-Local --paths . --collect-all sqlcipher3 --copy-metadata rotki-pysqlcipher3 --add-data "collectors/msp_windows_certificates_v2.ps1:collectors" packaging/windows/msp_local_suite_launcher.py
+          if ($LASTEXITCODE -ne 0) { throw 'Frozen build failed' }
+      - name: Verify frozen native window and diagnostic
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          & build-env/Scripts/python.exe -B tests/windows_frozen_local_suite_smoke.py dist/QryptPath-MSP-Local/QryptPath-MSP-Local.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Frozen window failed' }
+          & build-env/Scripts/python.exe -B tests/windows_frozen_local_suite_diagnostic.py dist/QryptPath-MSP-Local build-evidence "$env:GITHUB_SHA"
+          if ($LASTEXITCODE -ne 0) { throw 'Frozen diagnostic failed' }
+      - name: Execute extended permissions and recovery checks in the frozen executable
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          & build-env/Scripts/python.exe -B tests/windows_frozen_a10_extended.py dist/QryptPath-MSP-Local/QryptPath-MSP-Local.exe build-evidence/extended-frozen.json "$env:GITHUB_SHA"
+          if ($LASTEXITCODE -ne 0) { throw 'Extended frozen audit failed' }
+      - name: Verify system-runtime derivative and extracted portable ZIP
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          & build-env/Scripts/python.exe -B packaging/windows/derive_local_suite_runtime.py dist/QryptPath-MSP-Local build-evidence/build-evidence.json dist/QryptPath-MSP-Local-SystemRuntime build-evidence/system-runtime.json
+          if ($LASTEXITCODE -ne 0) { throw 'System runtime derivative failed' }
+          & build-env/Scripts/python.exe -B packaging/windows/qualify_local_suite_zip.py dist/QryptPath-MSP-Local-SystemRuntime build-evidence/system-runtime.json portable-candidate
+          if ($LASTEXITCODE -ne 0) { throw 'ZIP qualification failed' }
+          Copy-Item portable-candidate/portable-candidate.json build-evidence/portable-candidate.json
+          Copy-Item packaging/windows/local-suite-requirements-security-r1.txt build-evidence/requirements-locked.txt
+      - name: Repeat extended diagnostic from extracted portable ZIP
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          & build-env/Scripts/python.exe -B tests/windows_frozen_a10_extended.py portable-candidate/extracted/QryptPath-MSP-Local.exe build-evidence/extended-portable.json "$env:GITHUB_SHA"
+          if ($LASTEXITCODE -ne 0) { throw 'Extended portable audit failed' }
+      - name: Review exact retained native bytes and embedded module inventory
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          & build-env/Scripts/python.exe -B packaging/windows/review_local_suite_distribution.py dist/QryptPath-MSP-Local-SystemRuntime build-evidence/system-runtime.json wheelhouse packaging/windows/local-suite-requirements-security-r1.txt build-evidence/distribution-review
+          if ($LASTEXITCODE -ne 0) { throw 'Exact distribution review failed' }
+      - name: Retain reports only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: QryptPath-A10-extended-distribution-evidence
+          path: source/build-evidence/
+          if-no-files-found: error
+          retention-days: 14
