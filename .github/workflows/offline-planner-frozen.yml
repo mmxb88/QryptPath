@@ -2,7 +2,7 @@ name: QryptPath standalone frozen Windows qualification
 on:
   push:
     branches: [product/offline-planner-r1]
-    paths: ['.github/workflows/offline-planner-frozen.yml','packaging/windows/offline_planner_launcher.py','packaging/windows/offline-planner-build-locked.txt','packaging/windows/qryptpath-offline-planner-lab.iss','qryptpath/offline_gallery_capture.py','packaging/windows/review_local_suite_distribution.py']
+    paths: ['.github/workflows/offline-planner-frozen.yml','packaging/windows/offline_planner_launcher.py','packaging/windows/offline-planner-build-locked.txt','packaging/windows/qryptpath-offline-planner-lab.iss','qryptpath/offline_gallery_capture.py','packaging/windows/review_local_suite_distribution.py','packaging/windows/derive_offline_planner_runtime.py']
 permissions:
   contents: read
 jobs:
@@ -88,6 +88,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Distribution evidence collection failed' }
           $r=Get-Content evidence/distribution-review/redistribution-review.json -Raw | ConvertFrom-Json
           if ($r.profile -ne 'offline-planner' -or $r.source -ne $env:GITHUB_SHA -or $r.redistribution_authorized -ne $false -or $r.license_review_complete -ne $false -or @($r.wheels.PSObject.Properties).Count -ne 10) { throw 'Distribution evidence mismatch' }
+      - name: Qualify portable system-runtime derivative
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          & build-env/Scripts/python.exe -B packaging/windows/derive_offline_planner_runtime.py dist/QryptPath evidence/runtime.json evidence/diagnostic.json portable-runtime evidence/portable-runtime.json
+          if ($LASTEXITCODE -ne 0) { throw 'Portable derivative qualification failed' }
+          $r=Get-Content evidence/portable-runtime.json -Raw | ConvertFrom-Json
+          if ($r.source -ne $env:GITHUB_SHA -or @($r.retained.PSObject.Properties).Count -ne 38 -or @($r.omitted.PSObject.Properties).Count -ne 45 -or $r.system_path_only -ne $true -or $r.redistribution_authorized -ne $false) { throw 'Portable evidence mismatch' }
       - name: Compile and qualify per-user installer
         shell: pwsh
         working-directory: source
