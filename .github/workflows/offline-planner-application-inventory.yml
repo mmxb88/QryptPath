@@ -2,7 +2,7 @@ name: Qualify native application crypto inventory
 on:
   push:
     branches: [product/offline-planner-r1]
-    paths: ['.github/workflows/offline-planner-application-inventory.yml','qryptpath/offline_process_mappings.py','qryptpath/offline_windows_mappings.py']
+    paths: ['.github/workflows/offline-planner-application-inventory.yml','qryptpath/offline_process_mappings.py','qryptpath/offline_windows_mappings.py','qryptpath/offline_crypto_components.py']
 permissions:
   contents: read
 jobs:
@@ -73,6 +73,49 @@ jobs:
           report=dict(source=os.environ['GITHUB_SHA'],platform=sys.platform,library_name_cases=len(libs)+len(windows),malformed_rows_refused=6,consent_refused=True,exited_process_refused=True,real_same_user_child=True,observed_names=len(names),synthetic_application_only=True,production_qualified=False)
           (p/'qualification.json').write_text(json.dumps(report,indent=2,sort_keys=True))
           print('APPLICATION_MAPPING_LAB_OK',json.dumps(report))
+          PY
+      - name: Verify RPM import, register and CBOM integration
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -B - <<'PY'
+          import json,pathlib,tempfile,os
+          from qryptpath.offline_crypto_components import rpm_inventory,parse_snapshot,main
+          from qryptpath.offline_observation_register import ObservationRegister,encode
+          from qryptpath.offline_cbom import export_cbom
+          raw=b'openssl-libs\t1:3.2.2-8.el9\tx86_64\nnss-softokn-freebl\t0:3.101-2.el9\tx86_64\nbotan3\t0:3.9.0-1.fc43\taarch64\nopenssl-libs\t1:3.2.2-8.el9\ti686\nother\t0:1.0-1\tnoarch\n'
+          try:rpm_inventory(raw)
+          except PermissionError:pass
+          else:raise AssertionError('consent bypass')
+          d=rpm_inventory(raw,authorized=True)
+          assert d['total']==4
+          assert {x['source'] for x in d['rows']}=={'rpm-query'}
+          assert {x['architecture'] for x in d['rows']}=={'x86_64','i686','aarch64'}
+          assert parse_snapshot(encode(d))['usage_verified'] is False
+          bad=[raw[:-1],b'openssl-libs\tbroken\tx86_64\n',b'openssl-libs\t0:3.0-1\t/path\n',raw+b'openssl-libs\t1:3.2.3-1.el9\tx86_64\n',b'openssl-libs\t0:3.0-1\n',b'openssl-libs\t0:3.0-1\tx86_64\textra\n']
+          for x in bad:
+              try:rpm_inventory(x,authorized=True)
+              except ValueError:pass
+              else:raise AssertionError('malformed RPM inventory accepted')
+          p=pathlib.Path('evidence')
+          with tempfile.TemporaryDirectory() as td:
+              f=pathlib.Path(td)/'packages.tsv';f.write_bytes(raw)
+              out=pathlib.Path(td)/'rpm.json'
+              assert main(['--rpm-tsv',str(f),'--output',str(out)])==2 and not out.exists()
+              assert main(['--rpm-tsv',str(f),'--output',str(out),'--authorized'])==0
+              assert main(['--rpm-tsv',str(f),'--output',str(out),'--authorized'])==2
+              assert parse_snapshot(out.read_bytes())['rows']==d['rows']
+              reg=ObservationRegister('lab')
+              reg.add('rpm-host',out.read_bytes(),authorized=True)
+              assert len(reg.snapshot()['rows'])==4
+              export_cbom(reg,(p/'rpm-cbom.json').resolve(),plaintext_confirmed=True)
+              cbom=json.loads((p/'rpm-cbom.json').read_bytes())
+              assert len(cbom['components'])==4
+              assert all(x['type']=='library' for x in cbom['components'])
+          report=dict(source=os.environ['GITHUB_SHA'],synthetic_only=True,rows=4,invalid_refused=6,consent_refused=True,overwrite_refused=True,register_rows=4,cbom_components=4,live_rpm_collection=False)
+          (p/'rpm-qualification.json').write_text(json.dumps(report,indent=2,sort_keys=True))
+          print('RPM_INVENTORY_LAB_OK',json.dumps(report))
           PY
       - name: Retain metadata-only evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
