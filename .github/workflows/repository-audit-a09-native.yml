@@ -7,6 +7,9 @@ on:
       - 'qryptpath/msp_windows_client_desktop.py'
       - 'qryptpath/msp_workspace_desktop.py'
       - 'tests/test_audit_a09_native_export_lab.py'
+      - 'tests/msp_recovery_desktop_lab.py'
+      - 'qryptpath/msp_recovery_admin.py'
+      - 'qryptpath/msp_encrypted_workspace.py'
 permissions:
   contents: read
 jobs:
@@ -55,17 +58,22 @@ jobs:
               ('msp_encrypted_workspace_ui_lab.py',10),
               ('msp_account_gui_lab.py',4),
               ('msp_tls_draft_gui_lab.py',7),
+              ('msp_recovery_admin_lab.py',6),
               ('msp_recovery_desktop_lab.py',4),
               ('test_msp_active_recovery_desktop.py',3),
               ('msp_desktop_ui_lab.py',6),
               ('msp_cert_desktop_ui_lab.py',2),
               ('test_audit_a09_native_export_lab.py',3)]
           total=0
+          failed=[]
           for pattern,n in patterns:
               suite=unittest.TestLoader().discover('tests',pattern=pattern)
               result=unittest.TextTestRunner(verbosity=2).run(suite)
-              assert result.wasSuccessful() and result.testsRun==n and not result.skipped,pattern
+              if not result.wasSuccessful() or result.testsRun!=n or result.skipped:
+                  failed.append(pattern)
               total+=result.testsRun
+          print('A09_NATIVE_EXECUTED',total,flush=True)
+          if failed:raise SystemExit('Native qualification refused: '+', '.join(failed))
           print('A09_NATIVE_COMPLETE',total,flush=True)
           '@ | Set-Content -Encoding utf8 audit-a09-native.py
           & build-env/Scripts/python.exe -B audit-a09-native.py
