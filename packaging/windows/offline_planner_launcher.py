@@ -90,8 +90,14 @@ def diagnostic(gallery=None):
             assert parse_adcs(encode(docs[-1]))["total"]==1
             for doc in docs:v.model.add("machine-a",encode(doc),authorized=True)
             v.model.add("machine-b",encode(docs[0]),authorized=True)
+            editor.acquisition_window.geometry("1000x680+0+0")
             v.refresh();root.update()
             assert len(v.tree.get_children())==6
+            for widget in (v.warning_label,v.close_button,v.details,v.tree):
+                assert widget.winfo_ismapped() and widget.winfo_height()>15
+                assert widget.winfo_rooty()>=editor.acquisition_window.winfo_rooty()
+                assert widget.winfo_rooty()+widget.winfo_height()<=editor.acquisition_window.winfo_rooty()+editor.acquisition_window.winfo_height()
+            assert v.close_button.winfo_rootx()+v.close_button.winfo_width()<=editor.acquisition_window.winfo_rootx()+editor.acquisition_window.winfo_width()
             screenshot("register",editor.acquisition_window)
             v.correlation_mode.set(True);v.refresh();root.update()
             assert v.correlation["unique_reported_fingerprints"]==2 and v.correlation["correlated_groups"]==1
@@ -134,7 +140,7 @@ def diagnostic(gallery=None):
                     "alternative_months":12,"critical_rows":3,"encrypted_reopen":True,
                     "wrong_password_refused":True,"lock_cleared":True,"original_preserved":True,
                     "production_qualified":False,"acquisition_views":7,"register_observations":6,
-                    "register_encrypted_reopen":True,"register_merge_deduplicated":True,"cbom_components":6,"correlated_groups":1}
+                    "register_footer_visible":True,"register_encrypted_reopen":True,"register_merge_deduplicated":True,"cbom_components":6,"correlated_groups":1}
         finally:root.destroy()
 
 def main():
