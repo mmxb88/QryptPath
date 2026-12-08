@@ -216,6 +216,9 @@ def build_register_view(window,on_draft=None,*,tenant):
             choice=ttk.Combobox(filters,textvariable=self.review_filter,values=tuple(self.review_choices),state="readonly",width=24)
             choice.pack(side="left",padx=5);choice.bind("<<ComboboxSelected>>",lambda event:self.refresh())
             ttk.Button(filters,text="Actualiser la revue",command=self.refresh).pack(side="left",padx=5)
+            self.correlation_mode=tk.BooleanVar(master=window,value=False)
+            ttk.Checkbutton(filters,text="Regrouper par empreinte",variable=self.correlation_mode,command=self.refresh).pack(side="left",padx=5)
+            self.analysis=None;self.correlation=None
             self.review_summary=tk.StringVar(master=window,value="")
             ttk.Label(outer,textvariable=self.review_summary,wraplength=850).pack(anchor="w",pady=(0,4))
             pane=ttk.Frame(outer);pane.pack(fill="both",expand=True)
@@ -256,6 +259,17 @@ def build_register_view(window,on_draft=None,*,tenant):
             self.review_summary.set(f"Certificats observés : {vc['expired']} expirés · {vc['renewal-review']} à renouveler (90 j) · {vc['unknown']} validité inconnue | Revue classique : {rc['classical-review']} observations")
             validity_labels={"expired":"Expiré","not-yet-valid":"Pas encore valide","renewal-review":"Renouvellement ≤90 j","within-declared-validity":"Dans la période déclarée","unknown":"Validité inconnue"}
             risk_labels={"classical-review":"Classique à revoir","pqc-reported-review":"PQC déclaré","unknown-review":"Algorithme inconnu","not-assessed":"Non évalué"}
+            if self.correlation_mode.get():
+                from .offline_correlation import correlate
+                self.correlation=correlate(self.model)
+                result=self.correlation
+                for i,g in enumerate(result["groups"]):
+                    self.tree.insert("","end",iid="group-"+str(i),values=(", ".join(g["machines"]),g["family"],g["fingerprint"],g["observations"],g["status"]))
+                self.review_summary.set(f"{result['unique_reported_fingerprints']} empreintes distinctes · {result['correlated_groups']} groupes rapprochés · {result['conflicts']} groupes incohérents")
+                self.save_button.configure(state="normal" if r["sources"] else "disabled")
+                self.status.set("Vue par empreinte déclarée ; filtres de revue non appliqués. Le registre complet reste intact.")
+                return
+            self.correlation=None
             selected=self.review_choices.get(self.review_filter.get())
             for i,row in enumerate(r["rows"]):
                 a=analysis["rows"][i]
@@ -266,8 +280,13 @@ def build_register_view(window,on_draft=None,*,tenant):
             self.status.set(f"{r['sources']} sources · {len(r['rows'])} observations distinctes · {len({x['machine'] for x in r['rows']})} machines avec observations.")
         def detail(self,event=None):
             if self.revoked or not self.tree.selection():return
+            item=self.tree.selection()[0]
+            if item.startswith("group-"):
+                if self.correlation is not None:
+                    self.set_detail(json.dumps(self.correlation["groups"][int(item[6:])],ensure_ascii=False,indent=2))
+                return
             rows=self.model.snapshot()["rows"]
-            index=int(self.tree.selection()[0])
+            index=int(item)
             if index<len(rows):self.set_detail(json.dumps(dict(rows[index],review=self.analysis["rows"][index],review_as_of=self.analysis["as_of"]),ensure_ascii=False,indent=2))
         def load(self):
             if self.revoked or not self.consent.get():return
@@ -351,7 +370,7 @@ def build_register_view(window,on_draft=None,*,tenant):
         def revoke(self):
             self.revoked=True;self.generation+=1;self.dirty=False
             self.model.clear();self.tree.delete(*self.tree.get_children());self.set_detail("")
-            self.analysis=None;self.review_summary.set("");self.review_filter.set("Toutes")
+            self.analysis=None;self.correlation=None;self.correlation_mode.set(False);self.review_summary.set("");self.review_filter.set("Toutes")
             self.machine.set("");self.consent.set(False)
         def close(self):
             if self.discard_ok():self.revoke();window.destroy()
