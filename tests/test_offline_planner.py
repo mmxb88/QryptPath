@@ -1000,6 +1000,65 @@ class PlannerTests(unittest.TestCase):
             print("OFFLINE_REGISTER_DIALOG_REVOKED_OK no_stale_write=true")
         finally:root.destroy()
 
+    def test_ssh_public_keys_and_register(self):
+        from cryptography.hazmat.primitives.asymmetric import rsa,ec,ed25519
+        from cryptography.hazmat.primitives.serialization import Encoding,PublicFormat,PrivateFormat,NoEncryption
+        from qryptpath.offline_ssh_keys import collect_file,parse_snapshot,encode,main
+        from qryptpath.offline_observation_register import ObservationRegister
+        import hashlib,base64
+        keys=[rsa.generate_private_key(public_exponent=65537,key_size=2048),
+              ec.generate_private_key(ec.SECP384R1()),ed25519.Ed25519PrivateKey.generate()]
+        lines=[k.public_key().public_bytes(Encoding.OpenSSH,PublicFormat.OpenSSH) for k in keys]
+        p=self.base/"keys.pub"
+        p.write_bytes(b"\n".join(x+b" private-comment-not-exported" for x in lines+[lines[0]])+b"\n")
+        with self.assertRaises(PermissionError):collect_file(p)
+        report=collect_file(p,authorized=True)
+        self.assertEqual(report["total"],3)
+        self.assertEqual({(x["algorithm"],x["bits"]) for x in report["rows"]},{("RSA",2048),("ECDSA",384),("ED25519",256)})
+        self.assertEqual({x["sha256"] for x in report["rows"]},{hashlib.sha256(base64.b64decode(x.split()[1])).hexdigest() for x in lines})
+        self.assertNotIn(b"private-comment-not-exported",encode(report))
+        self.assertNotIn(lines[0].split()[1],encode(report))
+        for name,raw in (("private.pub",keys[0].private_bytes(Encoding.PEM,PrivateFormat.PKCS8,NoEncryption())),
+                         ("options.pub",b'command="echo" '+lines[0]),("invalid.pub",b"ssh-ed25519 "+lines[0].split()[1])):
+            q=self.base/name;q.write_bytes(raw)
+            with self.assertRaises(ValueError):collect_file(q,authorized=True)
+        out=self.base/"ssh.json"
+        self.assertEqual(main([str(p),"--authorized","--output",str(out)]),0)
+        self.assertEqual(main([str(p),"--authorized","--output",str(out)]),2)
+        r=ObservationRegister("test")
+        r.add("linux-a",out.read_bytes(),authorized=True)
+        self.assertEqual(len(r.snapshot()["rows"]),3)
+        self.assertEqual({x["kind"] for x in r.snapshot()["rows"]},{"ssh-key"})
+        self.assertFalse(parse_snapshot(out.read_bytes())["usage_verified"])
+        print("OFFLINE_SSH_KEYS_OK real_key_types=3 deduplicated=true private_key_refused=true register_import=true")
+
+    def test_ssh_native_import_and_lock(self):
+        import tkinter as tk
+        from qryptpath.offline_ssh_keys import SCHEMA,encode
+        fp="d"*64
+        p=self.base/"ssh.json"
+        p.write_bytes(encode(dict(schema=SCHEMA,total=1,rows=[dict(sha256=fp,key_type="ssh-ed25519",algorithm="ED25519",bits=256)])))
+        root=tk.Tk()
+        try:
+            app=build_desktop(root);app.open_editor();e=app.editor
+            e.ssh_button.invoke();a=e.acquisition
+            with patch("tkinter.filedialog.askopenfilename",return_value=str(p)) as choose:
+                a.load();choose.assert_not_called()
+                a.consent.set(True);a.load()
+            self.assertEqual(len(a.tree.get_children()),1)
+            a.tree.selection_set(fp);a.draft_button.invoke()
+            self.assertIsNone(e.acquisition_window)
+            self.assertEqual(e.vars["algorithm"].get(),"ED25519")
+            self.assertEqual(e.vars["duration_months"].get(),"")
+            e.apply();self.assertEqual(e.model.snapshot()["assets"],[])
+            e.vars["duration_months"].set("4");e.vars["criticality"].set("3");e.apply()
+            self.assertEqual(len(e.model.snapshot()["assets"]),1)
+            e.ssh_button.invoke();a=e.acquisition;a.consent.set(True)
+            with patch("tkinter.filedialog.askopenfilename",return_value=str(p)):a.load()
+            app.lock();self.assertTrue(a.revoked);self.assertIsNone(a.report)
+            print("OFFLINE_SSH_GUI_OK explicit_consent=true manual_review=true lock_revoked=true")
+        finally:root.destroy()
+
     def test_native_window_and_stale_export(self):
         import tkinter as tk
         root=tk.Tk()
