@@ -127,18 +127,44 @@ jobs:
             if ([NativeCapture]::GetForegroundWindow() -eq $hwnd) { throw 'Open dialog unavailable' }
             Set-Clipboard -Value $samplePath
             $shell.SendKeys('^v')
+            Start-Sleep -Milliseconds 350
             $shell.SendKeys('{ENTER}')
             Start-Sleep -Milliseconds 500
             Click-Pilot 245 176
+            $shell.SendKeys('^a')
             $shell.SendKeys('demo-only')
+            Start-Sleep -Milliseconds 400
+            Write-Output 'PUBLIC_PILOT_TENANT_INPUT_SENT'
             Click-Pilot 66 251
             Start-Sleep -Milliseconds 750
             Assert-OwnForeground
-            if ([NativeCapture]::GetForegroundWindow() -ne $hwnd) { throw 'Assessment did not complete in main window' }
+            if ([NativeCapture]::GetForegroundWindow() -ne $hwnd) {
+              $modal=[NativeCapture]::GetForegroundWindow()
+              $title=New-Object System.Text.StringBuilder(512)
+              [void][NativeCapture]::GetWindowText($modal,$title,$title.Capacity)
+              Write-Output ("PUBLIC_PILOT_MODAL_TITLE "+$title.ToString())
+              $mr=New-Object NativeCapture+RECT
+              if ([NativeCapture]::GetWindowRect($modal,[ref]$mr)) {
+                $mw=$mr.R-$mr.L; $mh=$mr.B-$mr.T
+                if ($mw -gt 0 -and $mh -gt 0 -and $mw -le 1600 -and $mh -le 1200) {
+                  $mb=New-Object System.Drawing.Bitmap($mw,$mh)
+                  try {
+                    $mg=[System.Drawing.Graphics]::FromImage($mb)
+                    try {
+                      $dc=$mg.GetHdc()
+                      try { if (-not [NativeCapture]::PrintWindow($modal,$dc,2)) { throw 'Diagnostic capture refused' } }
+                      finally { $mg.ReleaseHdc($dc) }
+                    } finally { $mg.Dispose() }
+                    $mb.Save((Join-Path (Resolve-Path gallery).Path 'diagnostic-modal.png'),[System.Drawing.Imaging.ImageFormat]::Png)
+                  } finally { $mb.Dispose() }
+                }
+              }
+              throw 'Assessment did not complete in main window'
+            }
             # Verify the actual GUI analysis by exporting JSON to a fresh path.
             $resultPath=Join-Path $env:RUNNER_TEMP 'QryptPath-fictional-gallery-result.json'
             if (Test-Path -LiteralPath $resultPath) { throw 'Fresh report path required' }
-            Click-Pilot 327 251
+            Click-Pilot 377 251
             Assert-OwnForeground
             if ([NativeCapture]::GetForegroundWindow() -eq $hwnd) { throw 'Export dialog unavailable' }
             Set-Clipboard -Value $resultPath
@@ -168,9 +194,10 @@ jobs:
             if (-not $p.WaitForExit(15000)) { throw 'Window close timed out' }
           } finally { $p.Refresh(); if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force } }
       - name: Retain actual window capture and receipt only
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: QryptPath-public-pilot-gallery-review
           path: gallery/
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 14
