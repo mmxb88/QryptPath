@@ -1,0 +1,128 @@
+name: Qualify CBOM with independent CycloneDX Python library
+on:
+  push:
+    branches: [product/offline-planner-r1]
+    paths: ['.github/workflows/offline-planner-cbom-python-interop.yml']
+permissions:
+  contents: read
+jobs:
+  python-interop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.14.10'
+      - name: Retrieve exact candidate and schema
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source fetch --depth=1 https://github.com/mmxb88/QryptPath.git "$GITHUB_SHA"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$GITHUB_SHA"
+          git init specification
+          git -C specification fetch --depth=1 https://github.com/CycloneDX/specification.git 55343ba19dee1785acf1ce9191540d5fd7b590db
+          git -C specification checkout --detach FETCH_HEAD
+          test "$(git -C specification rev-parse HEAD)" = 55343ba19dee1785acf1ce9191540d5fd7b590db
+          mkdir evidence
+          python -m venv consumer
+          consumer/bin/python -m pip install --only-binary=:all: cyclonedx-python-lib==11.12.0 jsonschema==4.26.0
+          consumer/bin/python -m pip freeze > evidence/consumer-versions.txt
+      - name: Export synthetic observations with actual QryptPath
+        shell: bash
+        working-directory: source
+        run: |
+          set -euo pipefail
+          python -B - <<'PY'
+          from qryptpath.offline_observation_register import ObservationRegister,encode
+          from qryptpath.offline_cbom import export_cbom
+          from pathlib import Path
+          r=ObservationRegister("synthetic")
+          inputs=[
+            {"schema":"qryptpath-windows-pki-1","location":"LocalMachine","store":"Root","total":1,"rows":[{"sha256":"a"*64,"public_key_oid":"1.2.840.113549.1.1.1","signature_oid":"1.2.840.113549.1.1.11","key_bits":2048,"not_before":"2020-01-01T00:00:00Z","not_after":"2030-01-01T00:00:00Z","ca_declared":True,"key_usage_mask":6}]},
+            {"schema":"qryptpath-ssh-public-keys-1","total":1,"rows":[{"sha256":"b"*64,"key_type":"ssh-ed25519","algorithm":"ED25519","bits":256}]},
+            {"schema":"qryptpath-crypto-components-1","total":1,"rows":[{"source":"debian-dpkg","name":"openssl","version":"3.0.2","architecture":"amd64"}]},
+            {"schema":"qryptpath-process-crypto-mappings-1","application":"app-a","total":1,"rows":[{"library":"libssl.so.3","deleted":False}]},
+            {"schema":"qryptpath-adcs-templates-1","total":1,"rows":[{"template_id":"c"*64,"schema_version":3,"minimum_key_bits":2048,"asymmetric_algorithm":"RSA","request_hash":"SHA256"}]},
+            {"schema":"qryptpath-msp-tls-observation-1","host":"example.test","port":443,"observed_at":"2026-01-01T00:00:00Z","protocol":"TLSv1.3","cipher_suite":"TLS_AES_256_GCM_SHA384","certificate_sha256":"a"*64,"trust_profile":"runtime-default-trust","certificate_hostname_verified":True,"handshake_completed":True,"cipher_classification":"synthetic","negotiated_key_exchange":"X25519","server_handshake_signature":"not-observed","key_exchange_classification":"classical-group-observed","certificate_signature_algorithm":"not-observed","pqc_status":"unknown","migration_authorized":False,"coverage":"one-successful-handshake-only","limitations":"Fictional observation for interoperability test; no connection."}
+          ]
+          for d in inputs:r.add("machine-a",encode(d),authorized=True)
+          export_cbom(r,Path("../evidence/input.json").resolve(),plaintext_confirmed=True)
+          PY
+      - name: Parse and reserialize without manufacturing missing observations
+        shell: bash
+        run: |
+          set -euo pipefail
+          consumer/bin/python - <<'PY'
+          import collections,hashlib,json,os,pathlib,traceback,xml.etree.ElementTree as ET
+          from importlib.metadata import version
+          from cyclonedx.model.bom import Bom
+          from cyclonedx.output.json import JsonV1Dot6
+          from cyclonedx.output.xml import XmlV1Dot6
+          from jsonschema import Draft7Validator,FormatChecker
+          from referencing import Registry,Resource
+          p=pathlib.Path('evidence')
+          original=json.loads((p/'input.json').read_bytes())
+          def index(d):
+              r={c['bom-ref']:c for c in d['components']}
+              assert len(r)==len(d['components'])
+              return r
+          def props(d):
+              return sorted((v['name'],v['value']) for v in d.get('properties',[]))
+          aa=index(original)
+          assert collections.Counter(c.get('cryptoProperties',{}).get('assetType','library') for c in aa.values())=={'certificate':1,'algorithm':2,'related-crypto-material':1,'library':2,'protocol':1}
+          folder=pathlib.Path('specification/schema')
+          registry=Registry()
+          for name in ('bom-1.6.schema.json','spdx.schema.json','jsf-0.82.schema.json'):
+              doc=json.loads((folder/name).read_bytes())
+              resource=Resource.from_contents(doc)
+              for uri in {doc.get('$id',''),'http://cyclonedx.org/schema/'+name,'https://cyclonedx.org/schema/'+name}:
+                  if uri:registry=registry.with_resource(uri,resource)
+          validator=Draft7Validator(json.loads((folder/'bom-1.6.schema.json').read_bytes()),registry=registry,format_checker=FormatChecker())
+          validator.validate(original)
+          def compare(name):
+              d=json.loads((p/name).read_bytes())
+              bb=index(d)
+              errors=[]
+              for k in ('bomFormat','specVersion','version'):
+                  if d.get(k)!=original.get(k): errors.append('document:'+k)
+              if set(aa)!=set(bb):errors.append('component-reference-inventory')
+              for ref,c in aa.items():
+                  if ref not in bb:continue
+                  v=bb[ref]
+                  for k in ('type','name','version','cryptoProperties','hashes'):
+                      if c.get(k)!=v.get(k):errors.append(dict(ref=ref,field=k,expected=c.get(k),actual=v.get(k)))
+                  if props(c)!=props(v):errors.append(ref+':properties')
+              if props(original['metadata'])!=props(d['metadata']):errors.append('metadata-properties')
+              if original['metadata']['tools']!=d['metadata'].get('tools'):errors.append('tool-attribution')
+              # Explicitly report all extra metadata and top-level fields.
+              extras={'document':sorted(set(d)-set(original)), 'metadata':sorted(set(d.get('metadata',{}))-set(original['metadata']))}
+              schema_errors=[dict(path=list(e.absolute_path),message=e.message) for e in validator.iter_errors(d)]
+              return dict(semantic_differences=errors,schema_errors=schema_errors,extra_fields=extras,qualified=not errors and not schema_errors)
+          results={}
+          try:
+              model=Bom.from_json(data=original)
+              results['parse']={'qualified':True,'components':len(model.components)}
+              (p/'python-direct.json').write_text(JsonV1Dot6(model).output_as_string(),encoding='utf-8')
+              results['json']=compare('python-direct.json')
+              (p/'python.xml').write_text(XmlV1Dot6(model).output_as_string(),encoding='utf-8')
+              xml_model=Bom.from_xml(data=ET.parse(p/'python.xml').getroot())
+              (p/'python-roundtrip.json').write_text(JsonV1Dot6(xml_model).output_as_string(),encoding='utf-8')
+              results['xml_roundtrip']=compare('python-roundtrip.json')
+          except Exception as e:
+              results['exception']={'type':type(e).__name__,'message':str(e),'traceback':traceback.format_exc()}
+          report=dict(schema='qryptpath-cbom-python-interop-1',source=os.environ['GITHUB_SHA'],consumer_version=version('cyclonedx-python-lib'),synthetic_only=True,results=results,xml_schema_validation_performed=False,production_import_qualified=False,redistribution_authorized=False,files={f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(p.iterdir()) if f.is_file()})
+          (p/'python-interop.json').write_text(json.dumps(report,indent=2,sort_keys=True)+'\n',encoding='utf-8')
+          print(json.dumps(results,indent=2))
+          if not all(results.get(k,{}).get('qualified') for k in ('parse','json','xml_roundtrip')) or 'exception' in results:raise SystemExit('Independent consumer qualification blocked')
+          print('CBOM_PYTHON_INTEROP_OK json_parity=true xml_roundtrip_json_parity=true xml_schema_not_qualified=true')
+          PY
+      - name: Retain synthetic evidence only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: QryptPath-CBOM-python-interop
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 14
