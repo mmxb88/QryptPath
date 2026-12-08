@@ -10,17 +10,19 @@ In a fresh clone, inspect the candidate branch `product/offline-planner-r1` and 
 python -B -m qryptpath.offline_planner
 ```
 
-Windows: use an authorized Python installation with Tcl/Tk. Linux: Tk must be installed through your distribution. No third-party Python dependencies are required for this profile. Platform qualification must be checked separately; a source command is not proof of installation on every workstation.
+Windows: use an authorized Python installation with Tcl/Tk. Linux: Tk must be installed through your distribution. Basic inventory analysis uses the standard library. Encrypted `.qpp` projects require the `cryptography` package; the qualified Windows build uses the exact locked wheels in `packaging/windows/offline-planner-build-locked.txt`. Platform qualification must be checked separately; a source command is not proof of installation on every workstation.
 
 ## Working with an authorized inventory
 
-1. Create the fictional CSV template from the window, or select your own authorized CSV/JSON inventory. Do not store keys, credentials, certificate private material or secrets in the inventory.
+1. Create the fictional CSV template from the window, or select your own authorized CSV/JSON inventory (CSV accepts comma or semicolon separators with the required header). Alternatively, create or edit an inventory in the native editor. Do not store keys, credentials, certificate private material or secrets in the inventory.
 2. For CSV, enter a short pseudonymous tenant identifier, e.g. `team-a`. JSON already contains the tenant.
 3. Enter hypothetical quantum-capability horizons in months, between 1 and 1200, lower then upper. These are assumptions, not forecasts.
 4. Confirm that you are authorized to process this inventory in your current environment. Analyze.
 5. Review the classification, priority, dependencies, earliest finish and scenario margin for each asset. A missing or unrecognized algorithm is not treated as safe. A declared PQC algorithm does not prove secure implementation.
 6. Export to a new HTML or JSON file only if explicitly authorized. HTML is available in French and English. The output is plaintext; use a private approved directory on a filesystem supporting hardlinks. Existing files are not overwritten.
-7. Changing the selected input or any analysis setting clears the old result. Use **Effacer la session** before starting another inventory. This clears the application state, not OS memory securely; existing exported files are not deleted.
+7. Changing the selected input or any analysis setting clears the old result. Use **Verrouiller** before leaving the workstation. After five minutes of inactivity the application also revokes the current session and discards unsaved changes. This clears application state, not OS memory securely; existing files are not deleted.
+8. Use **Comparer** to vary one asset’s migration duration without modifying the original inventory; use **Chronologie** for dependency-based dates and schedule float. These are conditional lower bounds, not a resource-constrained deployment schedule. Filters affect the view, not the full report export.
+9. Save the analyzed inventory as a new `.qpp` encrypted project with a strong unique passphrase (minimum 16 characters). Reopen it with the passphrase; the software authenticates the file before recalculating. The passphrase cannot be recovered. Save a new file for each revision; existing files are not overwritten.
 
 ## CSV fields
 
@@ -39,6 +41,11 @@ Limits: 4,000,000 input bytes, 10,000 assets and 100,000 dependency references. 
 
 ## Practical and security boundaries
 
-This profile reads an explicitly selected file and performs deterministic local analysis. It makes no network requests and installs no service. OS file access may nevertheless involve mapped or remote filesystems; use an approved local directory. No automatic inventory collection, remediation, data encryption, credential storage, customer authentication or multi-user isolation is supplied. No automatic application persistence. Reports disclose the inventory and are not signed. The user remains responsible for access controls and handling of real confidential data. This is a planning aid, not a production security or compliance decision.
+This profile reads an explicitly selected file and performs deterministic local analysis. It makes no network requests and installs no service. OS file access may nevertheless involve mapped or remote filesystems; use an approved local directory. No automatic inventory collection, remediation, credential storage, customer authentication or multi-user isolation is supplied. Explicit `.qpp` project saves use password-derived AES-256-GCM authenticated encryption. Source CSV/JSON, editor JSON saves and report exports remain plaintext; encryption does not erase those files, guarantee secure memory wiping, or prevent replacement by an older authentic project. No automatic application persistence. Reports disclose the inventory and are not signed. The user remains responsible for access controls and handling of real confidential data. This is a planning aid, not a production security or compliance decision.
 
-The synthetic-only safeguards of the separate advanced encrypted suite remain unchanged. The source candidate is not a signed, independently installed or newly released Windows binary.
+The synthetic-only safeguards of the separate advanced encrypted suite remain unchanged. The candidate was compiled and installed/uninstalled on a disposable Windows Server 2022 qualification runner; see [run 48121340028](https://github.com/mmxb88/QryptPath/actions/runs/48121340028). The installer has not been publicly released, signed, approved for redistribution or qualified on an independent workstation. Do not distribute the laboratory payload.
+
+## Visual review (2026-12-08)
+
+The four native synthetic screenshots in [artifact 16195466393](https://github.com/mmxb88/QryptPath/actions/runs/48121340028/artifacts/16195466393) were inspected. The original dashboard capture (1044 × 788) clipped the status and safety footer; the editor, timeline and comparator were readable but used basic Windows styling. A compact dashboard, reserved safety footer and unified theme are being qualified. The new rendering is not yet visually admitted. The screenshots contain synthetic inventory only. The ZIP SHA-256 is `4c43fe6356abed9864dfe5985175b20dde929436e2ecbcdc4656d702ba052bd5`.
+
