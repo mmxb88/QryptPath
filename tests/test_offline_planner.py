@@ -784,6 +784,42 @@ class PlannerTests(unittest.TestCase):
             print("OFFLINE_COMPONENTS_GUI_OK explicit_consent=true separate_from_assets=true lock_revoked=true")
         finally:root.destroy()
 
+    def test_process_mapping_metadata(self):
+        from qryptpath.offline_process_mappings import parse_maps,parse_snapshot,collect,SCHEMA
+        raw=(b"1000-2000 r--p 00000000 08:01 10 /usr/lib/libssl.so.3\n"
+             b"2000-3000 r-xp 00001000 08:01 10 /usr/lib/libssl.so.3\n"
+             b"3000-4000 r--p 00000000 08:01 11 /private/path/libcrypto.so.3 (deleted)\n"
+             b"4000-5000 rw-p 00000000 00:00 0 [heap]\n"
+             b"5000-6000 r--p 00000000 08:01 12 /private/other.so\n")
+        rows=parse_maps(raw)
+        self.assertEqual(rows,[dict(library="libcrypto.so.3",deleted=True),dict(library="libssl.so.3",deleted=False)])
+        with self.assertRaises(PermissionError):collect(1,"test")
+        d=dict(schema=SCHEMA,application="app-a",total=2,rows=rows)
+        r=parse_snapshot(json.dumps(d).encode())
+        self.assertFalse(r["crypto_operation_verified"]);self.assertFalse(r["version_verified"])
+        self.assertNotIn("/private",json.dumps(r))
+        d["rows"].append(rows[0]);d["total"]=3
+        with self.assertRaises(ValueError):parse_snapshot(json.dumps(d).encode())
+
+    def test_process_mapping_native(self):
+        import tkinter as tk
+        from qryptpath.offline_process_mappings import SCHEMA
+        root=tk.Tk()
+        p=self.base/"mappings.json"
+        p.write_text(json.dumps(dict(schema=SCHEMA,application="app-a",total=1,rows=[dict(library="libssl.so.3",deleted=False)])))
+        try:
+            app=build_desktop(root);app.open_editor();e=app.editor
+            e.mapping_button.invoke();a=e.acquisition
+            with patch("tkinter.filedialog.askopenfilename",return_value=str(p)) as choose:
+                a.load();choose.assert_not_called()
+                a.consent.set(True);a.load()
+            self.assertEqual(len(a.tree.get_children()),1)
+            self.assertEqual(e.model.snapshot()["assets"],[])
+            app.lock()
+            self.assertTrue(a.revoked);self.assertIsNone(a.report)
+            print("OFFLINE_PROCESS_MAPPING_GUI_OK metadata_only=true lock_revoked=true")
+        finally:root.destroy()
+
     def test_native_window_and_stale_export(self):
         import tkinter as tk
         root=tk.Tk()
