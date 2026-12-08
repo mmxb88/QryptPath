@@ -64,6 +64,29 @@ class Controller:
     def require(self):
         if self.workspace is None: raise ValueError('open workspace first')
         return self.workspace
+    def authenticated_export(self,tenant,revision,source,key_file,destination,*,generation):
+        import hashlib
+        import hmac
+        from .msp_report_cli import _read,_encode
+        from .msp_report_manifest import create_bundle
+        from .msp_report_publish import publish_report
+        if generation!=self.generation:raise ValueError('session changed')
+        w=self.require_write()
+        report=w.read(tenant,revision)['report']
+        fmt=Path(source).suffix.lower().lstrip('.')
+        raw=_read(source,MAX_BYTES)
+        if hashlib.sha256(raw).hexdigest()!=report['source_sha256']:
+            raise ValueError('exact source inventory required')
+        key=load_key(key_file)
+        if self.encrypted and hmac.compare_digest(key,w._key):
+            raise ValueError('dedicated report key required')
+        data,manifest=create_bundle(raw,fmt,tenant,revision,
+                                    report['analysis']['horizon_months'],'html','fr',key)
+        if generation!=self.generation or self.require_write() is not w:
+            raise ValueError('session changed')
+        publish_report(destination,_encode(data,manifest))
+        return revision
+
     def save(self,path,tenant,horizon,expected):
         w=self.require_write()
         identifier(tenant)
@@ -145,6 +168,7 @@ def open_window(parent):
             ttk.Entry(bar,textvariable=self.after,width=5).pack(side='left',padx=4)
             ttk.Button(bar,text='Comparer',command=self.compare).pack(side='left')
             ttk.Button(bar,text='Exporter révision HTML',command=self.export).pack(side='left',padx=6)
+            ttk.Button(bar,text='Export authentifié',command=self.export_authenticated).pack(side='left',padx=6)
             self.output=tk.Text(right,height=10,wrap='word',state='disabled')
             self.output.pack(fill='both',expand=True)
             ttk.Label(page,text='© 2026 Maher Daoud-Brikci · MIT · Aucun résultat ne constitue une preuve de remédiation.').pack(anchor='w',pady=8)
@@ -369,7 +393,32 @@ def open_window(parent):
                 if not path:return
                 if generation!=self.controller.generation:raise ValueError('session changed')
                 self.controller.require_write()
-                with Path(path).open('x',encoding='utf-8',newline='\n') as f:f.write(body+'\n')
+                from .msp_report_publish import publish_report
+                publish_report(path,(body+'\n').encode('utf-8'))
                 self.status.set('Rapport enregistré localement.')
+            except ERRORS as exc:self.error(exc)
+        def export_authenticated(self):
+            try:
+                self.controller.require_write()
+                generation=self.controller.generation
+                tenant=self.selected_tenant()
+                items=self.history.selection()
+                if not items:raise ValueError('select revision')
+                revision=int(self.history.item(items[0],'values')[0])
+                if not messagebox.askyesno('Export authentifié',
+                    f'Exporter {tenant}, révision {revision}, avec une clé HMAC dédiée ? Le conteneur reste en clair. Aucune preuve de conformité ou de fraîcheur externe.',
+                    parent=self.window):return
+                source=filedialog.askopenfilename(parent=self.window,title='Inventaire source exact',filetypes=[('Inventaires','*.csv *.json')])
+                if not source:return
+                key=filedialog.askopenfilename(parent=self.window,title='Clé HMAC dédiée (32 octets)',filetypes=[('Clé binaire','*.key')])
+                if not key:return
+                destination=filedialog.asksaveasfilename(parent=self.window,defaultextension='.json',filetypes=[('Conteneur authentifié','*.json')])
+                if not destination:return
+                if (generation!=self.controller.generation or self.selected_tenant()!=tenant
+                        or self.history.selection()!=items
+                        or int(self.history.item(items[0],'values')[0])!=revision):
+                    raise ValueError('selection changed')
+                self.controller.authenticated_export(tenant,revision,source,key,destination,generation=generation)
+                self.status.set('Conteneur authentifié enregistré. Vérification hors ligne requise.')
             except ERRORS as exc:self.error(exc)
     return View()
