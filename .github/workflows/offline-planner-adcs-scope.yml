@@ -83,7 +83,14 @@ jobs:
           $ErrorActionPreference='Stop'
           Import-Module $env:QP_MOCK_MODULE -Force
           if ((Get-Command Get-ADRootDSE).Module.Path -ne $env:QP_MOCK_MODULE) {throw 'Mock isolation failed'}
-          & $Collector -Server dc.example.test -ConfigurationDN 'CN=Configuration,DC=example,DC=test' -AuthorizeReadOnly:$Consent
+          try {
+              $global:LASTEXITCODE=0
+              & $Collector -Server dc.example.test -ConfigurationDN 'CN=Configuration,DC=example,DC=test' -AuthorizeReadOnly:$Consent
+              exit $LASTEXITCODE
+          } catch {
+              [Console]::Error.WriteLine('Collector invocation refused.')
+              exit 2
+          }
           '@ | Set-Content -LiteralPath $wrapper -Encoding utf8
           $cases=@(
             @{name='no-consent';trace='';ok=$false;consent=$false},
@@ -108,11 +115,13 @@ jobs:
               $stderr=Join-Path $PWD 'stderr.txt'
               $proc=Start-Process -FilePath $ps -ArgumentList $arguments -RedirectStandardOutput $stdout -RedirectStandardError $stderr -Wait -PassThru
               $trace=if(Test-Path $env:QP_MOCK_TRACE){(Get-Content -LiteralPath $env:QP_MOCK_TRACE) -join ','}else{''}
+              $result=@{case=$case.name;exit_code=$proc.ExitCode;trace=$trace;expected=$case.ok;expected_trace=$case.trace;stdout_bytes=(Get-Item -LiteralPath $stdout).Length;stderr_bytes=(Get-Item -LiteralPath $stderr).Length}
+              $results+= $result
+              $results | ConvertTo-Json -Depth 5 | Set-Content evidence/cases.json -Encoding utf8
               if (($proc.ExitCode -eq 0) -ne $case.ok -or $trace -cne $case.trace) {throw "Case failed: $($case.name) exit=$($proc.ExitCode) trace=$trace"}
               if ($case.ok) {
                   Copy-Item -LiteralPath $stdout -Destination (Join-Path $PWD "evidence/$($case.name).json")
               } elseif ((Get-Item -LiteralPath $stdout).Length -ne 0) {throw 'Refused query emitted partial inventory'}
-              $results+=@{case=$case.name;exit_code=$proc.ExitCode;trace=$trace;expected=$case.ok}
           }
           $results | ConvertTo-Json -Depth 5 | Set-Content evidence/cases.json -Encoding utf8
       - name: Verify actual Python parser admits only successful snapshots
