@@ -820,6 +820,46 @@ class PlannerTests(unittest.TestCase):
             print("OFFLINE_PROCESS_MAPPING_GUI_OK metadata_only=true lock_revoked=true")
         finally:root.destroy()
 
+    def test_windows_mapping_real_and_native(self):
+        import sys
+        import ssl
+        import tkinter as tk
+        from qryptpath.offline_windows_mappings import collect_windows,normalize_names,SCHEMA
+        from qryptpath.offline_process_mappings import parse_snapshot
+        self.assertEqual(normalize_names(["BCRYPT.DLL","bcrypt.dll","libssl-3-x64.dll","unrelated.dll"]),
+                         [dict(library="bcrypt.dll",deleted=None),dict(library="libssl-3-x64.dll",deleted=None)])
+        with self.assertRaises(PermissionError):collect_windows(os.getpid(),"test")
+        if sys.platform!="win32":self.skipTest("Windows native collection required")
+        r=collect_windows(os.getpid(),"synthetic-runtime",authorized=True)
+        names={x["library"] for x in r["rows"]}
+        self.assertTrue(any(n.startswith("libssl") for n in names),names)
+        self.assertTrue(any(n.startswith("libcrypto") for n in names),names)
+        self.assertTrue(all(x["deleted"] is None for x in r["rows"]))
+        self.assertEqual(set(r),{"schema","application","total","rows"})
+        d=parse_snapshot(json.dumps(r).encode())
+        self.assertFalse(d["crypto_operation_verified"])
+        self.assertFalse(d["version_verified"])
+        root=tk.Tk()
+        try:
+            app=build_desktop(root);app.open_editor();e=app.editor
+            e.mapping_button.invoke();a=e.acquisition
+            a.pid.set(str(os.getpid()));a.alias.set("synthetic-runtime")
+            a.local();self.assertIsNone(a.report)
+            a.consent.set(True);a.collect_button.invoke()
+            self.assertIsNotNone(a.report,a.status.get())
+            self.assertEqual(a.report["schema"],SCHEMA)
+            self.assertGreater(len(a.tree.get_children()),0)
+            p=self.base/"windows-mappings.json"
+            with patch("tkinter.messagebox.askyesno",return_value=True),patch("tkinter.filedialog.asksaveasfilename",return_value=str(p)):
+                a.export()
+            self.assertEqual(parse_snapshot(p.read_bytes())["application"],"synthetic-runtime")
+            a.alias.set("different-scope");self.assertFalse(a.consent.get());self.assertIsNone(a.report)
+            a.consent.set(True);a.local()
+            self.assertIsNotNone(a.report,a.status.get())
+            app.lock();self.assertTrue(a.revoked);self.assertIsNone(a.report);self.assertEqual(a.pid.get(),"")
+            print("OFFLINE_REAL_WINDOWS_MAPPING_OK count="+str(r["total"])+" ssl_and_crypto_observed=true explicit_consent=true lock_revoked=true")
+        finally:root.destroy()
+
     def test_native_window_and_stale_export(self):
         import tkinter as tk
         root=tk.Tk()
