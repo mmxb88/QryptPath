@@ -157,12 +157,18 @@ def qualify_portable(package, before, root, expected_diagnostic):
                 system_path_only=True, requires_system_vc_x64=True,
                 historical_notice_zip_tested=False)
 
-def qualify(git,output,source):
-    require(source==REVIEWED_SOURCE,"exact frozen-qualified candidate required")
+def verify_reference_manifest():
+    """Validate the archived native-reference constants without building."""
+
     require(len(NATIVE_BASELINE)==23 and all(re.fullmatch("[0-9a-f]{64}",r["sha256"]) and type(r["size"]) is int and r["size"]>0 for r in NATIVE_BASELINE.values()),"invalid reviewed native baseline")
     raw=json.dumps(NATIVE_BASELINE,sort_keys=True,separators=(",",":")).encode("ascii")
     require(hashlib.sha256(raw).hexdigest()==BASELINE_MANIFEST_SHA256,
             "reviewed native manifest digest mismatch")
+    return BASELINE_MANIFEST_SHA256
+
+def qualify(git,output,source):
+    require(source==REVIEWED_SOURCE,"exact frozen-qualified candidate required")
+    verify_reference_manifest()
     root=fresh_root(output)
     src=root/"source";src.mkdir()
     command([git,"init"],src)
@@ -238,6 +244,7 @@ def main():
     p.add_argument("--private-acl-confirmed",action="store_true")
     a=p.parse_args()
     require(not os.environ.get("GITHUB_ACTIONS"),"independent workstation required")
+    verify_reference_manifest()
     git=preflight()
     if not a.run:
         require(a.source is None and a.output is None,"source and output require --run")
