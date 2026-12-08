@@ -116,12 +116,13 @@ jobs:
             [void][NativeCapture]::SetForegroundWindow($hwnd)
             Start-Sleep -Milliseconds 400
             Assert-OwnForeground
-            $sample=@(Get-ChildItem pilot -Recurse -File -Filter msp-pilot.csv)
-            if ($sample.Count -ne 1) { throw 'Bundled synthetic inventory unavailable' }
             $samplePath=Join-Path $env:RUNNER_TEMP 'QryptPath-fictional-inventory.csv'
-            if (Test-Path -LiteralPath $samplePath) { throw 'Fresh synthetic input path required' }
-            Copy-Item -LiteralPath $sample[0].FullName -Destination $samplePath
-            Click-Pilot 945 146
+          if (Test-Path -LiteralPath $samplePath) { throw 'Fresh synthetic input path required' }
+          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/mmxb88/QryptPath/v0.1.0-msp-pilot.1-win-lts/examples/msp-pilot.csv' -OutFile $samplePath
+          $blob=(git hash-object --no-filters -- $samplePath)
+          if ($LASTEXITCODE -ne 0 -or $blob -ne 'd679646b00aa3939694c4e479f2df8ab7c1636f0') { throw 'Public synthetic inventory digest mismatch' }
+          Write-Output 'PUBLIC_PILOT_SAMPLE_OK'
+          Click-Pilot 945 146
             Assert-OwnForeground
             if ([NativeCapture]::GetForegroundWindow() -eq $hwnd) { throw 'Open dialog unavailable' }
             Set-Clipboard -Value $samplePath
