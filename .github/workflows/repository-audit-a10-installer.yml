@@ -92,8 +92,19 @@ jobs:
           }
           & $exe --synthetic-only --diagnostics
           if ($LASTEXITCODE -ne 0) { throw 'Installed diagnostic failed' }
+          $evidence = Join-Path (Get-Location).Path 'installer-evidence'
+          New-Item -ItemType Directory -Path $evidence | Out-Null
+          & build-env/Scripts/python.exe -B tests/windows_frozen_local_suite_smoke.py $exe
+          if ($LASTEXITCODE -ne 0) { throw 'Installed native window failed' }
+          & build-env/Scripts/python.exe -B tests/windows_frozen_a10_extended.py $exe (Join-Path $evidence 'installed-extended.json') "$env:GITHUB_SHA"
+          if ($LASTEXITCODE -ne 0) { throw 'Installed extended audit failed' }
           $inside = Join-Path $app 'operator-created.txt'
           [IO.File]::WriteAllText($inside,'synthetic untracked file')
+          $untrackedHash = (Get-FileHash -LiteralPath $inside -Algorithm SHA256).Hash
+          $installedHash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+          $repeat = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOICONS',('/DIR="'+$app+'"')) -Wait -PassThru
+          if ($repeat.ExitCode -eq 0) { throw 'Existing destination unexpectedly accepted' }
+          if ((Get-FileHash -LiteralPath $inside -Algorithm SHA256).Hash -ne $untrackedHash -or (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -ne $installedHash) { throw 'Refused reinstall changed existing files' }
           $uninstaller = @(Get-ChildItem -LiteralPath $app -Filter 'unins*.exe' -File)
           if ($uninstaller.Count -ne 1) { throw 'Unexpected uninstaller count' }
           $p = Start-Process -FilePath $uninstaller[0].FullName -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -Wait -PassThru
@@ -106,3 +117,13 @@ jobs:
           }
           Write-Output "A10_INSTALLER_LAB_OK files=$($files.Count) external_data_preserved=true untracked_data_preserved=true service_installed=false redistribution_authorized=false"
           Write-Output "A10_INSTALLER_SHA256 $((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash)"
+          $receipt = [ordered]@{schema='qryptpath-a10-installed-evidence-1';source=$env:GITHUB_SHA;installer_sha256=(Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant();executable_sha256=$installedHash.ToLowerInvariant();files=$files.Count;existing_destination_refused=$true;extended_diagnostics_verified=$true;external_data_preserved=$true;untracked_data_preserved=$true;service_installed=$false;redistribution_authorized=$false}
+          $receipt | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $evidence 'installer-receipt.json')
+          Write-Output 'A10_INSTALLER_EXTENDED_OK existing_destination_refused=true extended_diagnostics_verified=true'
+      - name: Retain installed qualification reports only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: QryptPath-A10-installed-extended-evidence
+          path: source/installer-evidence/
+          if-no-files-found: error
+          retention-days: 14
