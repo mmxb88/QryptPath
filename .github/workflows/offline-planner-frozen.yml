@@ -2,7 +2,7 @@ name: QryptPath standalone frozen Windows qualification
 on:
   push:
     branches: [product/offline-planner-r1]
-    paths: ['.github/workflows/offline-planner-frozen.yml','packaging/windows/offline_planner_launcher.py','packaging/windows/offline-planner-build-locked.txt','packaging/windows/qryptpath-offline-planner-lab.iss']
+    paths: ['.github/workflows/offline-planner-frozen.yml','packaging/windows/offline_planner_launcher.py','packaging/windows/offline-planner-build-locked.txt','packaging/windows/qryptpath-offline-planner-lab.iss','qryptpath/offline_gallery_capture.py']
 permissions:
   contents: read
 jobs:
@@ -128,6 +128,28 @@ jobs:
           if ((Get-FileHash $inside -Algorithm SHA256).Hash -ne $insideHash -or (Get-FileHash $external -Algorithm SHA256).Hash -ne $externalHash) { throw 'Operator data changed' }
           @{source_commit=$env:GITHUB_SHA;installer_sha256=(Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant();exe_sha256=$exeHash.ToLowerInvariant();payload_files=$files.Count;installed_diagnostic_equal=$true;existing_directory_refused=$true;external_data_preserved=$true;untracked_data_preserved=$true;redistribution_authorized=$false} | ConvertTo-Json | Set-Content -Encoding utf8 evidence/installer.json
           Write-Output "OFFLINE_INSTALLER_LAB_OK files=$($files.Count) installed_diagnostic_equal=true existing_directory_refused=true external_data_preserved=true untracked_data_preserved=true redistribution_authorized=false"
+      - name: Capture actual frozen synthetic application windows
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          $exe=(Resolve-Path dist/QryptPath/QryptPath.exe).Path
+          $dir=(Resolve-Path evidence).Path
+          $receipt=Join-Path $dir gallery-diagnostic.json
+          $gallery=Join-Path $dir gallery
+          $p=Start-Process -FilePath $exe -ArgumentList @('--synthetic-diagnostic',('"'+$receipt+'"'),'--synthetic-gallery',('"'+$gallery+'"')) -PassThru
+          try {
+            if (-not $p.WaitForExit(90000) -or $p.ExitCode -ne 0) { throw 'Frozen gallery failed' }
+          } finally { if (-not $p.HasExited) { $p.Kill() } }
+          if ((Get-Content $receipt -Raw) -cne (Get-Content evidence/diagnostic.json -Raw)) { throw 'Gallery diagnostic differs' }
+          $metadata=Get-Content (Join-Path $gallery capture.json) -Raw | ConvertFrom-Json
+          if ($metadata.synthetic_only -ne $true -or @($metadata.captures.PSObject.Properties).Count -ne 4) { throw 'Gallery scope mismatch' }
+          foreach ($name in @('dashboard','timeline','comparison','editor')) {
+            $c=$metadata.captures.$name
+            $png=Join-Path $gallery ($name+'.png')
+            if ($c.process_owned -ne $true -or $c.visual_review_complete -ne $false -or $c.width -lt 500 -or $c.height -lt 350 -or (Get-FileHash $png -Algorithm SHA256).Hash.ToLowerInvariant() -ne $c.sha256) { throw 'Capture receipt refused' }
+          }
+          Write-Output 'OFFLINE_FROZEN_GALLERY_OK actual_windows=4 synthetic_only=true visual_review_complete=false'
       - name: Retain evidence only
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
