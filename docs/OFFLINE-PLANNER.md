@@ -276,6 +276,23 @@ Reviewed CPython Git blobs: get_externals.bat bc187e7d5653e89ac5818903dedb22bff5
 
 This resolves the source-configuration version and notice-text questions for these components, but not a complete source-to-binary build attestation: default project settings can be overridden and the PE metadata does not attest to every statically linked source. XZ COPYING describes liblzma as public domain, but other parts of XZ have different terms. Review the actual compilation units and applicable license headers, including bundled helpers, before making a license conclusion. No release authorization is granted.
 
+
+### XZ/liblzma source-level review
+
+The dedicated [XZ source review run 48169526058](https://github.com/mmxb88/QryptPath/actions/runs/48169526058) passed on `e20296b0394bec9cfd10edb2483aabdde5ed58e9`. It inspected the exact pinned CPython and XZ source snapshots and verified the expected liblzma project and COPYING Git blobs. The project declares a static library with 73 C translation units and 67 headers. The [evidence artifact 16220972094](https://github.com/mmxb88/QryptPath/actions/runs/48169526058/artifacts/16220972094) was independently downloaded, SHA-256 verified (`d02da8022378c3e4fdf7309ea8a320a7b133e11c89240ce137d108c96bec38be`), and CRC checked.
+
+| Declared source class | Explicit public-domain reference in scanned header | No explicit license in scanned header |
+| --- | ---: | ---: |
+| C compilation units | 71 | 2 |
+| Headers | 60 | 7 |
+| Total | 131 | 9 |
+
+No GPL/LGPL reference was detected in the scanned headers of these 140 declared files. This is a bounded header scan, not a complete legal analysis or evidence of actual linker output. The upstream COPYING document separately describes liblzma as public domain, with different terms for other XZ utilities and build scripts.
+
+The nine exceptions were inspected individually: seven generated lookup-table files (fastpos_table.c, price_table.c, both CRC32 tables, both CRC64 tables and lz_encoder_hash_table.h), a small include-selection header (tuklib_config.h) and the MSVC liblzma configuration header (windows/vs2019/config.h). The four referenced table generators explicitly declare public-domain status in the same pinned XZ snapshot: fastpos_tablegen.c (Git blob d4484c82d0b51fd8911a5eb639ef242af5da92dd), price_tablegen.c (bf08ce39d7e5922a898e5909eca33c9ecca6acf2), crc32_tablegen.c (31a4d2751db2974d812dac730edd9472f56f54d8) and crc64_tablegen.c (fddaa7ed1400cecf74b3860e05cec629dc3f1169). Generator declarations support the provenance review but do not themselves constitute a separate license grant for generated outputs. The two configuration headers do not have explicit license declarations in the inspected excerpts.
+
+The observed project configuration supports a narrower liblzma review rather than applying the XZ command-line utilities' licenses indiscriminately. The complete transitive include closure, compiler-added code, exact binary build attestation and legal review remain open. No redistribution authorization is granted and no Windows binary was rebuilt or published for this review.
+
 ## CSV fields
 
 | Field | Meaning |
