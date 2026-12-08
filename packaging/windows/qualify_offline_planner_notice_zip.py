@@ -8,6 +8,75 @@ from derive_local_suite_runtime import inventory,restricted_environment
 from assemble_security_r1_notice_candidate import require,sha,safe_name
 from review_offline_planner_notice_continuity import review
 
+def standalone_attribution(notices,p,d,provenance):
+    """Classify the notice evidence without claiming legal applicability or clearance."""
+    require(provenance["source"]==p["source"] and provenance["redistribution_authorized"] is False,
+            "native provenance scope")
+    native={r["path"]:r for r in provenance["native"]}
+    expected_native={r["path"]:r for r in d["native"] if r["path"] in p["retained"]}
+    require(len(native)==len(provenance["native"])==24 and set(native)==set(expected_native),
+            "native provenance coverage")
+    require(all(r["sha256"]==expected_native[n]["sha256"]==p["retained"][n]["sha256"]
+                for n,r in native.items()),"native provenance digest mismatch")
+    versions=provenance["build_environment_versions"]
+    require(versions["python"]=="3.14.10" and versions["cryptography"]=="51.0.1"
+            and versions["cpython_openssl"].split()[1]=="3.5.9"
+            and versions["cryptography_openssl"].split()[1]=="4.1.1"
+            and versions["tcl"]==versions["tk"]=="9.0.4"
+            and versions["mpdecimal"]=="4.0.0"
+            and versions["zlib_runtime"]=="1.3.1.zlib-ng"
+            and native["_internal/zlib1.dll"]["file_version"]=="1.3.2",
+            "runtime version changed; review attribution before assembly")
+    require(all(native["_internal/"+n]["file_version"]=="3.5.9"
+                for n in ("libcrypto-3.dll","libssl-3.dll")),"OpenSSL DLL version changed")
+    historical={"repository/repo-ATTRIBUTION.txt","repository/repo-OpenSSL-3.5.10-LICENSE.txt",
+                "repository/repo-SQLCipher-4.21.0-LICENSE.txt",
+                "repository/repo-rotki-pysqlcipher3-LICENSE.txt",
+                "repository/repo-SQLite-3.50.4-LICENSE.md"}
+    require(historical<=set(notices),"historical notice coverage")
+    groups={"project":[],"runtime_candidates":[],"linked_dependency_candidates":[],
+            "build_tool_candidates":[],"historical_not_current_attribution":[]}
+    for name in sorted(notices):
+        if name=="repository/repo-LICENSE":group="project"
+        elif name in historical:group="historical_not_current_attribution"
+        elif name.startswith(("rust/","openssl/")):group="linked_dependency_candidates"
+        elif name.startswith(("wheels/cffi/","wheels/cryptography/","wheels/pyinstaller/",
+                               "wheels/pyinstaller-hooks-contrib/","repository/repo-PyInstaller",
+                               "repository/","supplemental/")):group="runtime_candidates"
+        elif name.startswith("wheels/"):group="build_tool_candidates"
+        else:raise ValueError("unclassified notice: "+name)
+        groups[group].append(name)
+    require(sum(map(len,groups.values()))==len(notices)==114,"notice classification coverage")
+    refs={
+        "CPython": ["repository/repo-CPython-3.14.10-LICENSE.txt"],
+        "CPython OpenSSL 3.5.9": ["repository/repo-OpenSSL-3.5.9-LICENSE.txt"],
+        "Cryptography OpenSSL 4.1.1": ["openssl/OpenSSL-4.1.1-LICENSE.txt"],
+        "Tcl and Tk": ["repository/repo-Tcl-9.0.4-license.terms","repository/repo-Tk-9.0.4-license.terms"],
+        "Tcl zlib 1.3.2": ["supplemental/Tcl-9.0.4.0-vendored-zlib-LICENSE.txt"],
+        "CPython zlib-ng (compatibility version 1.3.1.zlib-ng)": ["repository/repo-zlib-ng-2.2.4-LICENSE.md"],
+        "mpdecimal": ["repository/repo-mpdecimal-4.0.0-COPYRIGHT.txt"],
+        "libtommath": ["repository/repo-LibTomMath-LICENSE.txt","supplemental/Tcl-9.0.4.0-vendored-libtommath-LICENSE.txt"],
+        "libffi": ["repository/repo-libffi-3.4.4-LICENSE.txt"],
+        "bzip2": ["repository/repo-bzip2-1.0.8-LICENSE.txt"],
+        "xz": ["repository/repo-xz-5.2.5-COPYING.txt"],
+        "zstd": ["repository/repo-zstd-1.5.7-LICENSE.txt"],
+        "cffi": ["wheels/cffi/cffi-1.txt"],
+        "Cryptography": ["wheels/cryptography/cryptography-"+str(i)+".txt" for i in (1,2,3)],
+        "PyInstaller": ["wheels/pyinstaller/pyinstaller-1.txt",
+                        "repository/repo-PyInstaller-6.22.3-COPYING.txt",
+                        "repository/repo-PyInstaller-hooks-contrib-2026.10-LICENSE.txt"]
+    }
+    require(all(n in notices for names in refs.values() for n in names),"broken attribution reference")
+    return dict(schema="qryptpath-standalone-attribution-review-1",source=p["source"],
+                versions=versions,native_provenance_sha256=provenance["_receipt_sha256"],
+                groups=groups,component_notice_candidates=refs,
+                limitations=["Build-tool candidates are not proof of absence from runtime.",
+                    "Rust notice candidates do not prove actual static linkage.",
+                    "zlib-ng compatibility version does not establish upstream release 2.2.4.",
+                    "Historical SQLite and SQLCipher notices are not current product attribution.",
+                    "Exact linked source versions and license applicability remain subject to review."],
+                license_review_complete=False,redistribution_authorized=False)
+
 def main(package,receipt,distribution,current,security,rust,folder,output):
     package=Path(package).resolve();receipt=Path(receipt);distribution=Path(distribution);out=Path(output).absolute()
     require(package not in out.parents and out not in package.parents and package!=out,"separate output required")
@@ -39,12 +108,17 @@ def main(package,receipt,distribution,current,security,rust,folder,output):
             raw=z.read("NOTICE-CANDIDATES/"+name)
             require(len(raw)==rec["bytes"] and sha(raw)==rec["sha256"] and name not in notices,"notice mismatch")
             notices[name]=raw
+    provenance_raw=(receipt.parent/"native-provenance.json").read_bytes()
+    provenance=json.loads(provenance_raw.decode("utf-8-sig"))
+    provenance["_receipt_sha256"]=sha(provenance_raw)
+    attribution=standalone_attribution(notices,p,d,provenance)
+    historical["standalone_attribution"]=attribution
     for name,raw in notices.items():
         dest=stage/"THIRD-PARTY-NOTICES"/safe_name(name);dest.parent.mkdir(parents=True,exist_ok=True)
         with dest.open("xb") as f:f.write(raw)
     with (stage/"LICENSE").open("xb") as f:f.write(notices["repository/repo-LICENSE"])
     with (stage/"LAB-README.txt").open("x",encoding="utf-8") as f:
-        f.write("QryptPath standalone portable — laboratory candidate only. Unsigned. Not approved for production or redistribution. Windows x64 and compatible installed Microsoft Visual C++ v14 x64 runtime required. Keep _internal beside QryptPath.exe. Use only fictional diagnostic data and a private trusted workspace. THIRD-PARTY-NOTICES contains technical notice candidates; applicability and legal sufficiency remain under review. Source: https://github.com/mmxb88/QryptPath/tree/"+p["source"]+"\n")
+        f.write("QryptPath standalone portable — laboratory candidate only. Unsigned. Not approved for production or redistribution. Windows x64 and compatible installed Microsoft Visual C++ v14 x64 runtime required. Keep _internal beside QryptPath.exe. Use only fictional diagnostic data and a private trusted workspace. THIRD-PARTY-NOTICES contains technical notice candidates; applicability and legal sufficiency remain under review. The current standalone attribution and component-to-notice candidate index are in THIRD-PARTY-NOTICES/REVIEW.json, under standalone_attribution. The older MSP Pilot attribution and SQLCipher notices are retained as historical evidence only, not claims about this standalone product. Distinct CPython and Cryptography OpenSSL versions and Tcl/CPython zlib variants are identified separately. Source: https://github.com/mmxb88/QryptPath/tree/"+p["source"]+"\n")
     with (stage/"THIRD-PARTY-NOTICES/REVIEW.json").open("x",encoding="utf-8") as f:json.dump(historical,f,sort_keys=True,indent=2)
     files=inventory(stage)
     require(len(files)==38+114+3 and all(files[n]==r for n,r in expected.items()),"assembly coverage")
@@ -66,7 +140,7 @@ def main(package,receipt,distribution,current,security,rust,folder,output):
     require(json.loads(diagnostic.read_bytes())==p["diagnostic"],"extracted diagnostic mismatch")
     require(inventory(dest)==files and inventory(stage)==files and inventory(package)==expected,"runtime mutation")
     with archive.open("rb") as f:digest=hashlib.file_digest(f,"sha256").hexdigest()
-    result=dict(schema="qryptpath-standalone-notice-zip-lab-1",source=p["source"],archive=dict(name=archive.name,bytes=archive.stat().st_size,sha256=digest),files=files,notice_count=114,runtime_files=38,diagnostic=p["diagnostic"],license_review_complete=False,redistribution_authorized=False,binaries_uploaded=False)
+    result=dict(schema="qryptpath-standalone-notice-zip-lab-1",source=p["source"],archive=dict(name=archive.name,bytes=archive.stat().st_size,sha256=digest),files=files,notice_count=114,runtime_files=38,attribution_review_sha256=files["THIRD-PARTY-NOTICES/REVIEW.json"]["sha256"],diagnostic=p["diagnostic"],license_review_complete=False,redistribution_authorized=False,binaries_uploaded=False)
     with (out/"zip-receipt.json").open("x",encoding="utf-8") as f:json.dump(result,f,sort_keys=True,indent=2)
     print("OFFLINE_NOTICE_ZIP_OK files="+str(len(files))+" notices=114 bytes="+str(archive.stat().st_size)+" sha256="+digest+" redistribution_authorized=false")
 if __name__=="__main__":
