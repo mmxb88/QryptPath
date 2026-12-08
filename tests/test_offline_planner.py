@@ -167,6 +167,81 @@ class PlannerTests(unittest.TestCase):
             print("OFFLINE_EDITOR_NATIVE_OK edited_assets=5 original_preserved=true fresh_authorization=true")
         finally:root.destroy()
 
+    def test_hypothetical_comparison_preserves_input_and_scope(self):
+        self.assess()
+        raw=self.csv.read_bytes()
+        r=self.s.compare("ca",2)
+        self.assertEqual((r["before_critical_path"],r["after_critical_path"]),(18,12))
+        self.assertEqual(r["source_sha256"],hashlib.sha256(raw).hexdigest())
+        self.assertFalse(r["evidence_verified"])
+        self.assertFalse(r["migration_authorized"])
+        row=next(a for a in r["rows"] if a["id"]=="gateway")
+        self.assertEqual((row["before_finish"],row["after_finish"],row["delta_months"]),(12,6,-6))
+        self.assertEqual((row["before_margin"],row["after_margin"]),([-48,72],[-54,66]))
+        self.assertEqual(self.csv.read_bytes(),raw)
+        with self.assertRaises(ValueError):self.s.compare("absent",2)
+        with self.assertRaises(ValueError):self.s.compare("ca",1201)
+        # Compare the analyzed snapshot, not a later disk revision.
+        self.csv.write_bytes(raw.replace(b",RSA,8,",b",RSA,4,"))
+        self.assertEqual(self.s.compare("ca",2),r)
+        self.s.clear()
+        with self.assertRaises(ValueError):self.s.compare("ca",2)
+
+    def test_comparator_native_roundtrip_and_stale_export(self):
+        import tkinter as tk
+        root=tk.Tk()
+        try:
+            app=build_desktop(root)
+            app.file.set(str(self.csv));app.tenant.set("demo-only");app.authorized.set(True)
+            app.analyze_button.invoke()
+            app.compare_button.invoke()
+            root.update()
+            c=app.comparator
+            c.asset.set("ca");c.duration.set("2");c.run_button.invoke()
+            self.assertEqual(len(c.tree.get_children()),5)
+            self.assertIn("18 → 12",c.summary.get())
+            p=self.base/"comparison.json"
+            with patch("tkinter.messagebox.askyesno",return_value=True),patch("tkinter.filedialog.asksaveasfilename",return_value=str(p)):
+                c.export_button.invoke()
+            self.assertEqual(json.loads(p.read_text())["after_critical_path"],12)
+            stale=self.base/"stale-comparison.json"
+            def change(**kw):
+                c.duration.set("3")
+                return str(stale)
+            with patch("tkinter.messagebox.askyesno",return_value=True),patch("tkinter.filedialog.asksaveasfilename",side_effect=change):
+                c.export_button.invoke()
+            self.assertFalse(stale.exists())
+            self.assertEqual(len(c.tree.get_children()),0)
+            app.comparison_window.destroy()
+            root.update()
+            self.assertIsNone(app.comparison_window)
+            app.reset()
+            self.assertEqual(str(app.compare_button.cget("state")),"disabled")
+            print("OFFLINE_SCENARIO_NATIVE_OK baseline=18 alternative=12 stale_export_refused=true")
+        finally:root.destroy()
+
+    def test_editor_unsaved_fields_are_protected(self):
+        import tkinter as tk
+        root=tk.Tk()
+        try:
+            app=build_desktop(root);app.open_editor()
+            e=app.editor;e.example()
+            e.tree.selection_set("ca");e.select()
+            e.vars["duration_months"].set("2")
+            self.assertTrue(e.form_changed())
+            with patch("tkinter.messagebox.askyesno",return_value=False):
+                e.new();e.close()
+                self.assertEqual(e.vars["duration_months"].get(),"2")
+                self.assertIsNotNone(app.editor_window)
+            e.save()
+            self.assertIsNone(e.saved_path)
+            self.assertIn("Validez",e.status.get())
+            e.apply()
+            self.assertFalse(e.form_changed())
+            with patch("tkinter.messagebox.askyesno",return_value=True):e.close()
+            self.assertIsNone(app.editor_window)
+        finally:root.destroy()
+
     def test_native_window_and_stale_export(self):
         import tkinter as tk
         root=tk.Tk()
