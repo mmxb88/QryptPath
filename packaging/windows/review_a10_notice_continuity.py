@@ -4,6 +4,7 @@ This is a technical continuity check, not legal approval or permission to
 redistribute. No binary is acquired, rebuilt or published.
 """
 import json
+import re
 import sys
 import zipfile
 from pathlib import Path
@@ -13,6 +14,19 @@ from prepare_security_r2_notice_review import supplement
 SOURCE='6d8a66f0a148c5519d0354361078aab0ba0c6e64'
 EVIDENCE='a5e5166566c9823c49053be8567ac89abc5b8acc3004dc0f5273ef1843b60f57'
 ZIP_SHA='44b686e61c78db3764489f2c5cb5b0da24f5630d2973df4b72aad45f4ce72642'
+
+def locked_pins(raw):
+    # Only CRLF/LF normalization, with a strict eleven-pin grammar.
+    normalized=raw.replace(b'\r\n',b'\n')
+    require(b'\r' not in normalized,'invalid lock line endings')
+    pins={}
+    for line in normalized.decode('ascii').split('\n'):
+        if not line or line.startswith('#'):continue
+        m=re.fullmatch(r'([a-z0-9-]+)==([0-9.]+) --hash=sha256:([0-9a-f]{64})',line)
+        require(m is not None and m[1] not in pins,'invalid or duplicate lock entry')
+        pins[m[1]]=(m[2],m[3])
+    require(len(pins)==11,'lock coverage')
+    return normalized,pins
 
 def review(current,security,rust,folder,output):
     notices,prior,lock=collect(security,rust)
@@ -24,7 +38,16 @@ def review(current,security,rust,folder,output):
         require(runtime['source']==report['source']==portable['source']==SOURCE,'A10 source mismatch')
         require(report['retained_files']==runtime['retained'],'A10 runtime mismatch')
         require(report['system_runtime_sha256']==sha(z.read('system-runtime.json')),'A10 runtime receipt mismatch')
-        require(z.read('requirements-locked.txt')==lock and report['requirements_sha256']==sha(lock),'dependency lock changed')
+        current_lock=z.read('requirements-locked.txt')
+        require(report['requirements_sha256']==sha(current_lock),'current lock receipt mismatch')
+        old_text,old_pins=locked_pins(lock)
+        new_text,new_pins=locked_pins(current_lock)
+        require(old_pins==new_pins,'dependency versions or wheel hashes changed')
+        require(old_text==new_text,'lock content changed beyond CRLF/LF')
+        print('A10_LOCK_CONTINUITY_OK pins=11 raw_equal='+str(current_lock==lock),flush=True)
+        require(set(report['wheels'])==set(new_pins),'wheel inventory mismatch')
+        for name,w in report['wheels'].items():
+            require((w['version'],w['sha256'])==new_pins[name],'wheel receipt mismatch')
         require(portable['system_runtime_report_sha256']==sha(z.read('system-runtime.json')),'portable receipt mismatch')
         require(portable['archive']['sha256']==ZIP_SHA and portable['archive']['bytes']==19784886,'portable archive mismatch')
         require(all(r['redistribution_authorized'] is False for r in (runtime,report,portable)),'review scope')
@@ -34,6 +57,7 @@ def review(current,security,rust,folder,output):
         require(set(current_files)==set(old_files) and len(current_files)==48,'runtime file set changed')
         changed=sorted(n for n in current_files if current_files[n]!=old_files[n])
         # Review candidates must not silently reuse notices for changed native libraries.
+        print('A10_RUNTIME_DIFFERENCES',changed,flush=True)
         require(set(changed)<=GENERATED,'non-generated runtime changed; new review required')
         prefix='distribution-review/notice-candidates/'
         observed={}
@@ -46,12 +70,23 @@ def review(current,security,rust,folder,output):
             raw=z.read(prefix+r['file'])
             require(len(raw)==r['bytes'] and sha(raw)==r['sha256'],'repository notice mismatch')
             observed['repository/'+r['file']]=raw
-        require(observed=={n:v for n,v in notices.items() if n.startswith(('wheels/','repository/'))},'notice bytes changed')
+        prior_notices={n:v for n,v in notices.items() if n.startswith(('wheels/','repository/'))}
+        require(set(observed)==set(prior_notices),'notice file set changed')
+        line_ending_changes=[]
+        for name,raw in observed.items():
+            old=prior_notices[name]
+            if raw==old:continue
+            require(name.startswith('repository/') and raw.replace(b'\r\n',b'\n')==old.replace(b'\r\n',b'\n'),'notice content changed: '+name)
+            line_ending_changes.append(name)
+            notices[name]=raw
+        print('A10_NOTICE_LINE_ENDINGS',sorted(line_ending_changes),flush=True)
         result=dict(schema='qryptpath-a10-notice-continuity-1',source=SOURCE,
                     evidence_sha256=EVIDENCE,portable_sha256=ZIP_SHA,
                     runtime_files=len(current_files),unchanged_runtime_files=len(current_files)-len(changed),
                     changed_generated_files=changed,notice_count=len(notices),
                     current_notice_matches=len(observed),index_references=refs,
+                    lock_raw_equal=current_lock==lock,lock_sha256=sha(current_lock),
+                    historical_lock_sha256=sha(lock),notice_line_ending_changes=sorted(line_ending_changes),
                     attribution_sha256=sha(index),native_files=len(report['native']),
                     native_unmatched=report['native_unmatched'],license_review_complete=False,
                     redistribution_authorized=False,binaries_uploaded=False,
