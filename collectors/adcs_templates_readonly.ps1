@@ -15,8 +15,12 @@ try {
     $objects=@(Get-ADObject -Server $Server -AuthType Negotiate -LDAPFilter '(objectClass=pKICertificateTemplate)' -SearchBase $base -SearchScope OneLevel -ResultPageSize 128 -ResultSetSize 1025 -Properties @('objectGUID','msPKI-Minimal-Key-Size','msPKI-Template-Schema-Version','msPKI-RA-Application-Policies'))
     if ($objects.Count -gt 1024) {throw 'Template count limit'}
     $rows=@(foreach ($obj in $objects) {Convert-QryptPathTemplate -Template $obj})
-    if (@($rows | Group-Object -Property template_id | Where-Object {$_.Count -gt 1}).Count -ne 0) {throw 'Duplicate template'}
-    [ordered]@{schema='qryptpath-adcs-templates-1';total=$rows.Count;rows=@($rows | Sort-Object -Property template_id)} | ConvertTo-Json -Depth 4 -Compress
+    $seen=@{}
+    foreach ($row in $rows) {
+        if ($seen.ContainsKey($row.template_id)) {throw 'Duplicate template'}
+        $seen[$row.template_id]=$true
+    }
+    [ordered]@{schema='qryptpath-adcs-templates-1';total=$rows.Count;rows=@($rows | Sort-Object -Property {$_.template_id})} | ConvertTo-Json -Depth 4 -Compress
 } catch {
     [Console]::Error.WriteLine('Template collection refused; check explicit directory scope, permissions and RSAT.')
     exit 2
