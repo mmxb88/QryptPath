@@ -7,6 +7,12 @@ permissions:
   contents: read
 jobs:
   python-interop:
+    strategy:
+      fail-fast: false
+      matrix:
+        fixture: [baseline, conflicting-certificate]
+    env:
+      CBOM_FIXTURE: ${{ matrix.fixture }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -38,6 +44,7 @@ jobs:
           from qryptpath.offline_observation_register import ObservationRegister,encode
           from qryptpath.offline_cbom import export_cbom
           from pathlib import Path
+          import os
           r=ObservationRegister("synthetic")
           inputs=[
             {"schema":"qryptpath-windows-pki-1","location":"LocalMachine","store":"Root","total":1,"rows":[{"sha256":"a"*64,"public_key_oid":"1.2.840.113549.1.1.1","signature_oid":"1.2.840.113549.1.1.11","key_bits":2048,"not_before":"2020-01-01T00:00:00Z","not_after":"2030-01-01T00:00:00Z","ca_declared":True,"key_usage_mask":6}]},
@@ -48,6 +55,15 @@ jobs:
             {"schema":"qryptpath-msp-tls-observation-1","host":"example.test","port":443,"observed_at":"2026-01-01T00:00:00Z","protocol":"TLSv1.3","cipher_suite":"TLS_AES_256_GCM_SHA384","certificate_sha256":"a"*64,"trust_profile":"runtime-default-trust","certificate_hostname_verified":True,"handshake_completed":True,"cipher_classification":"synthetic","negotiated_key_exchange":"X25519","server_handshake_signature":"not-observed","key_exchange_classification":"classical-group-observed","certificate_signature_algorithm":"not-observed","pqc_status":"unknown","migration_authorized":False,"coverage":"one-successful-handshake-only","limitations":"Fictional observation for interoperability test; no connection."}
           ]
           for d in inputs:r.add("machine-a",encode(d),authorized=True)
+          if os.environ['CBOM_FIXTURE']=='conflicting-certificate':
+              import copy
+              one=copy.deepcopy(inputs[0])
+              one['rows'][0]['sha256']='d'*64
+              two=copy.deepcopy(one)
+              two['rows'][0]['key_bits']=4096
+              two['rows'][0]['not_after']='2031-01-01T00:00:00Z'
+              r.add("machine-a",encode(one),authorized=True)
+              r.add("machine-b",encode(two),authorized=True)
           export_cbom(r,Path("../evidence/input.json").resolve(),plaintext_confirmed=True)
           PY
       - name: Parse and reserialize without manufacturing missing observations
@@ -75,7 +91,23 @@ jobs:
           def props(d):
               return sorted((v['name'],v['value']) for v in d.get('properties',[]))
           aa=index(original)
-          assert collections.Counter(c.get('cryptoProperties',{}).get('assetType','library') for c in aa.values())=={'certificate':1,'algorithm':2,'related-crypto-material':1,'library':2,'protocol':1}
+          fixture=os.environ['CBOM_FIXTURE']
+          expected={'certificate':1,'algorithm':2,'related-crypto-material':1,'library':2,'protocol':1}
+          if fixture=='conflicting-certificate':expected['certificate']=2
+          assert collections.Counter(c.get('cryptoProperties',{}).get('assetType','library') for c in aa.values())==expected
+          def conflict_guard(doc):
+              matches=[c for c in doc['components'] if dict(props(c)).get('qryptpath:fingerprint-sha256')=='d'*64]
+              if fixture=='baseline':
+                  assert not matches
+                  return
+              assert len(matches)==1
+              c=matches[0]
+              pp=dict(props(c))
+              assert pp['qryptpath:correlation-status']=='conflicting-metadata'
+              assert set(json.loads(pp['qryptpath:conflicting-fields']))=={'key_bits','not_after'}
+              assert len(json.loads(pp['qryptpath:observations']))==2
+              assert c['cryptoProperties']=={'assetType':'certificate','certificateProperties':{'certificateFormat':'X.509'}}
+          conflict_guard(original)
           folder=pathlib.Path('specification/schema')
           registry=Registry()
           for name in ('bom-1.6.schema.json','spdx.schema.json','jsf-0.82.schema.json'):
@@ -100,6 +132,8 @@ jobs:
               d=json.loads((p/name).read_bytes())
               bb=index(d)
               errors=[]
+              try:conflict_guard(d)
+              except (AssertionError,KeyError,ValueError):errors.append('conflicting observation guard')
               for k in ('bomFormat','specVersion','version'):
                   if d.get(k)!=original.get(k): errors.append('document:'+k)
               if set(aa)!=set(bb):errors.append('component-reference-inventory')
@@ -126,7 +160,25 @@ jobs:
                   if t.tzinfo is None:errors.append('invalid generated document timestamp')
               schema_errors=[dict(path=list(e.absolute_path),message=e.message) for e in validator.iter_errors(d)]
               return dict(semantic_differences=errors,schema_errors=schema_errors,extra_fields=extras,qualified=not errors and not schema_errors)
-          results={}
+          # Negative controls: prove that the comparator rejects invented security
+          # strength, a fabricated dependency edge and a changed certificate instant.
+          import copy
+          for name in ('strength','edge','date'):
+              altered=copy.deepcopy(original)
+              if name=='strength':
+                  alg=next(c for c in altered['components'] if c.get('cryptoProperties',{}).get('assetType')=='algorithm')
+                  alg['cryptoProperties'].setdefault('algorithmProperties',{})['classicalSecurityLevel']=0
+              elif name=='edge':
+                  refs=list(aa)
+                  altered['dependencies']=[{'ref':ref,'dependsOn':[refs[1]]} if ref==refs[0] else {'ref':ref} for ref in refs]
+              else:
+                  cert=next(c for c in altered['components'] if 'notValidAfter' in c.get('cryptoProperties',{}).get('certificateProperties',{}))
+                  cert['cryptoProperties']['certificateProperties']['notValidAfter']='2040-01-01T00:00:00Z'
+              temp=p/('negative-'+name+'.json')
+              temp.write_text(json.dumps(altered),encoding='utf-8')
+              assert not compare(temp.name)['qualified'], 'negative control admitted: '+name
+              temp.unlink()
+          results={'negative_controls':{'qualified':True,'rejected':3}}
           try:
               model=Bom.from_json(data=original)
               results['parse']={'qualified':True,'components':len(model.components)}
@@ -141,17 +193,17 @@ jobs:
               results['xml_roundtrip']=compare('python-roundtrip.json')
           except Exception as e:
               results['exception']={'type':type(e).__name__,'message':str(e),'traceback':traceback.format_exc()}
-          report=dict(schema='qryptpath-cbom-python-interop-1',source=os.environ['GITHUB_SHA'],consumer_version=version('cyclonedx-python-lib'),synthetic_only=True,results=results,xml_schema_validation_performed='xml_schema' in results,production_import_qualified=False,redistribution_authorized=False,files={f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(p.iterdir()) if f.is_file()})
+          report=dict(schema='qryptpath-cbom-python-interop-1',source=os.environ['GITHUB_SHA'],consumer_version=version('cyclonedx-python-lib'),fixture=fixture,synthetic_only=True,results=results,xml_schema_validation_performed='xml_schema' in results,production_import_qualified=False,redistribution_authorized=False,files={f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(p.iterdir()) if f.is_file()})
           (p/'python-interop.json').write_text(json.dumps(report,indent=2,sort_keys=True)+'\n',encoding='utf-8')
           print(json.dumps(results,indent=2))
-          if not all(results.get(k,{}).get('qualified') for k in ('parse','json','xml_schema','xml_roundtrip')) or 'exception' in results:raise SystemExit('Independent consumer qualification blocked')
+          if not all(results.get(k,{}).get('qualified') for k in ('negative_controls','parse','json','xml_schema','xml_roundtrip')) or 'exception' in results:raise SystemExit('Independent consumer qualification blocked')
           print('CBOM_PYTHON_INTEROP_OK json_parity=true xml_roundtrip_json_parity=true xml_schema_valid=true')
           PY
       - name: Retain synthetic evidence only
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: QryptPath-CBOM-python-interop
+          name: QryptPath-CBOM-python-interop-${{ matrix.fixture }}
           path: evidence/
           if-no-files-found: error
           retention-days: 14
