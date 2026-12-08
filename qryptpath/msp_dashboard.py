@@ -3,20 +3,23 @@
 No new risk score, verified-evidence claim, migration authorization, or
 quantum-computer forecast. Counts reflect the supplied inventory only.
 """
-from .core import identifier,integer
-from .msp_pilot import CLASS_ORDER,LABELS,ACTIONS
+import re
+from .core import identifier,integer,plan,MAX_DEPENDENCY_REFERENCES
+from .msp_pilot import CLASS_ORDER,LABELS,ACTIONS,VERSION
 
 def dashboard(report,tenant):
     identifier(tenant)
     if type(report) is not dict or report.get('evidence_verified') is not False or report.get('migration_authorized') is not False:
         raise ValueError('unverified report required')
+    if report.get('version')!=VERSION or type(report.get('source_sha256')) is not str or not re.fullmatch('[0-9a-f]{64}',report['source_sha256']):
+        raise ValueError('invalid report version or source digest')
     a=report['analysis']
     if a['tenant']!=tenant:raise ValueError('tenant mismatch')
     horizon=a['horizon_months']
     if type(horizon) is not list or len(horizon)!=2 or integer(horizon[0],1,1200)>integer(horizon[1],1,1200):raise ValueError('invalid horizon')
     rows=a['assets']
     if type(rows) is not list or len(rows)!=integer(report['inventory_size'],0,10000):raise ValueError('invalid inventory size')
-    counts={k:0 for k in CLASS_ORDER};by_id={}
+    counts={k:0 for k in CLASS_ORDER};by_id={};inventory=[];references=0
     for r in rows:
         k=identifier(r['id']);classification=r['classification']
         if k in by_id or classification not in counts:raise ValueError('invalid asset')
@@ -24,16 +27,34 @@ def dashboard(report,tenant):
         integer(r['earliest_finish_months'],0,12000000)
         identifier(r['algorithm']);identifier(r['role']);identifier(r['evidence'])
         if type(r['depends_on']) is not list or len(r['depends_on'])>10000:raise ValueError('invalid dependencies')
+        references+=len(r['depends_on'])
+        if references>MAX_DEPENDENCY_REFERENCES:raise ValueError('dependency reference limit')
         for dep in r['depends_on']:identifier(dep)
         margin=r['margin_months']
         if margin is not None:
             if type(margin) is not list or len(margin)!=2 or any(type(x) is not int for x in margin) or margin[0]>margin[1]:raise ValueError('invalid scenario margin')
+        duration=integer(r['duration_months'],0,1200)
+        confidentiality=None
+        if margin is not None:
+            confidentiality=integer(margin[0]+horizon[1]-r['earliest_finish_months'],0,1200)
+        inventory.append(dict(id=k,role=r['role'],algorithm=r['algorithm'],duration_months=duration,
+                              confidentiality_months=confidentiality,criticality=r['criticality'],
+                              depends_on=r['depends_on'],evidence=r['evidence']))
         counts[classification]+=1;by_id[k]=r
     for r in rows:
         if any(dep not in by_id for dep in r['depends_on']):raise ValueError('unknown dependency')
-    if report['counts']!=counts:raise ValueError('inconsistent classification totals')
+    expected=plan(dict(tenant=tenant,assets=inventory),horizon)
+    for row in expected['assets']:
+        supplied=by_id[row['id']]
+        if any(supplied.get(field)!=value for field,value in row.items()):
+            raise ValueError('inconsistent analysis result')
+    if a.get('schedule')!=expected['schedule'] or a.get('assurance')!=expected['assurance']:
+        raise ValueError('invalid analysis assurance')
+    totals=report['counts']
+    if type(totals) is not dict or set(totals)!=set(counts) or any(integer(totals[k],0,10000)!=v for k,v in counts.items()):
+        raise ValueError('inconsistent classification totals')
     critical=max((r['earliest_finish_months'] for r in rows),default=0)
-    if report['critical_path_months']!=critical:raise ValueError('inconsistent schedule')
+    if integer(report['critical_path_months'],0,12000000)!=critical:raise ValueError('inconsistent schedule')
     order=sorted(by_id,key=lambda k:(CLASS_ORDER[by_id[k]['classification']],-by_id[k]['criticality'],k))
     if report['review_order']!=order:raise ValueError('inconsistent review order')
     return dict(tenant=tenant,size=len(rows),counts=counts,horizon=horizon,critical_path=critical,
