@@ -48,14 +48,20 @@ class Client:
             if type(r) is not dict or set(r)!= {'tenant','revision'} or type(r['tenant']) is not str or type(r['revision']) is not int or not 1<=r['revision']<=1000 or r['tenant'] in result:
                 raise Refused('invalid inventory index')
             result[r['tenant']]=r['revision']
+        from .core import identifier
+        for tenant in result:
+            try:identifier(tenant)
+            except ValueError:raise Refused('invalid inventory identifier') from None
         self.tenants=result
         return list(result)
     def read(self,tenant):
         if self.token is None or tenant not in self.tenants:raise Refused('selection refused')
         revision=self.tenants[tenant]
         result=self.call('read',token=self.token,tenant=tenant,revision=revision)
-        if type(result) is not dict or result.get('tenant')!=tenant or result.get('revision')!=revision or type(result.get('report')) is not dict:
+        if type(result) is not dict or result.get('tenant')!=tenant or type(result.get('revision')) is not int or result.get('revision')!=revision or type(result.get('report')) is not dict:
             raise Refused('invalid report')
+        try:dashboard(result['report'],tenant)
+        except (ValueError,TypeError,KeyError,AttributeError):raise Refused('invalid report content') from None
         return result['report']
     def export(self,tenant,destination,language='fr'):
         # Fetch again through the service; never export a cached or revoked session.
@@ -240,7 +246,7 @@ class Desktop:
         active=self.client.token is not None
         self.connect.configure(state='normal' if not active and not self.pending else 'disabled')
         self.disconnect.configure(state='normal' if active and not self.pending else 'disabled')
-        self.read_button.configure(state='normal' if active and not self.pending else 'disabled')
+        self.read_button.configure(state='normal' if active and not self.pending and self.tenant.get() in self.client.tenants else 'disabled')
         self.tenant.configure(state='readonly' if active and not self.pending else 'disabled')
         available=active and not self.pending
         self.discovery_button.configure(state='normal' if available else 'disabled')
@@ -259,10 +265,10 @@ class Desktop:
         self.account_fields['tenant'].configure(values=tuple(self.client.tenants) if admin else ())
         for k,w in self.account_fields.items():w.configure(state=('readonly' if k in ('role','tenant') else 'normal') if admin else 'disabled')
         ready=available and self.history_tenant==self.tenant.get() and len(self.history_rows)>1
-        self.history_button.configure(state='normal' if available else 'disabled')
+        self.history_button.configure(state='normal' if available and self.tenant.get() in self.client.tenants else 'disabled')
         permitted=available and self.tenant.get() in self.client.tenants
         self.preview_button.configure(state='normal' if permitted else 'disabled')
-        self.save_button.configure(state='normal' if permitted and self.prepared is not None else 'disabled')
+        self.save_button.configure(state='normal' if permitted and self.prepared is not None and self.prepared.tenant==self.tenant.get() and self.prepared.expected_revision==self.client.tenants[self.tenant.get()] else 'disabled')
         for widget in (self.horizon_lo,self.horizon_hi):widget.configure(state='normal' if permitted else 'disabled')
         self.export_button.configure(state='normal' if available and self.tenant.get() in self.client.tenants else 'disabled')
         self.compare_button.configure(state='normal' if ready else 'disabled')
@@ -435,6 +441,10 @@ class Desktop:
         p=self.prepared
         if p.tenant!=self.tenant.get():self.clear_import();self.sync();return
         if not messagebox.askyesno('Nouvelle révision','Confirmez les données synthétiques et la création d’une nouvelle révision, y compris toute référence de certificat ou TLS présente. Aucun nouvel essai automatique en cas d’échec.',parent=self.root):return
+        if (self.closed or self.closing or self.pending or self.client.token is None
+                or self.prepared is not p or self.tenant.get()!=p.tenant
+                or self.client.tenants.get(p.tenant)!=p.expected_revision):
+            self.clear_import();self.sync();return
         self.clear_import();self.start('save',lambda:self.client.commit_import(p))
     def tenant_changed(self,event=None):
         if self.pending:return
@@ -443,9 +453,10 @@ class Desktop:
         if self.pending or self.closed:return
         tenant=self.tenant.get()
         if tenant not in self.client.tenants or self.client.token is None:return
+        token=self.client.token;revision=self.client.tenants[tenant]
         if not messagebox.askyesno('Export confidentiel','Le rapport HTML sera en clair, hors de la base chiffrée. Confirmez un dossier local autorisé et des données synthétiques.',parent=self.root):return
         path=filedialog.asksaveasfilename(parent=self.root,defaultextension='.html',filetypes=[('Rapport HTML','*.html')])
-        if not path:return
+        if not path or self.closed or self.closing or self.pending or self.client.token!=token or self.tenant.get()!=tenant or self.client.tenants.get(tenant)!=revision:return
         self.start('export',lambda:self.client.export(tenant,path))
     def history(self):
         if self.pending or self.closed:return
@@ -515,7 +526,9 @@ class Desktop:
         self.start('login',lambda:self.client.login(user,password))
     def read(self):
         if self.pending or self.closed:return
-        tenant=self.tenant.get();self.display('')
+        tenant=self.tenant.get()
+        if self.client.token is None or tenant not in self.client.tenants:return
+        self.display('')
         self.start('read',lambda:self.client.read(tenant))
     def logout(self):
         if self.pending or self.closed:return
