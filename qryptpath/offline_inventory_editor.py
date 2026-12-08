@@ -192,7 +192,20 @@ def build_editor(window,on_saved=None):
                 for k,v in self.vars.items():v.set(fields[k])
                 self.status.set("Observation préremplie : confirmez le rôle, renseignez durée, criticité et dépendances, puis validez l’actif.")
                 return True
-            try:self.acquisition=build_acquisition(w,draft,**({} if collector is None else {"collector":collector}))
+            def reviewed(fields):
+                if self.revoked or self.acquisition_window is not w:return False
+                if self.tenant.get()!=self.model.snapshot()["tenant"]:
+                    self.acquisition.status.set("Appliquez le périmètre dans l’éditeur avant de valider.");return False
+                try:self.model.put(fields)
+                except (ValueError,TypeError):
+                    self.acquisition.status.set("Actif refusé : identifiant existant ou dépendances invalides.");return False
+                self.dirty=True
+                self.refresh()
+                self.status.set("Actif issu d’une observation TLS validé manuellement. Enregistrement non effectué.")
+                return True
+            options={} if collector is None else {"collector":collector}
+            if batch:options["on_reviewed"]=reviewed
+            try:self.acquisition=build_acquisition(w,draft,**options)
             except Exception:
                 w.destroy();self.status.set("Acquisition indisponible.");return
             w.grab_set()
