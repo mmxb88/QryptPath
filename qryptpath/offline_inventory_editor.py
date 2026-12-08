@@ -107,6 +107,8 @@ def build_editor(window,on_saved=None):
             self.batch_button.pack(side="left",padx=5)
             self.public_cert_button=ttk.Button(top,text="Certificats / Linux…",command=self.open_public_certificates)
             self.public_cert_button.pack(side="left",padx=5)
+            self.components_button=ttk.Button(top,text="Composants…",command=self.open_components)
+            self.components_button.pack(side="left",padx=5)
             scope=ttk.Frame(outer);scope.pack(fill="x",pady=(4,0))
             ttk.Label(scope,text="Périmètre").pack(side="left",padx=(0,4))
             self.tenant=tk.StringVar(master=window,value="inventory")
@@ -167,12 +169,17 @@ def build_editor(window,on_saved=None):
         def open_public_certificates(self):
             self.open_acquisition(public_certificates=True)
 
-        def open_acquisition(self,collector=None,*,tls=False,batch=False,public_certificates=False):
+        def open_components(self):
+            self.open_acquisition(components=True)
+
+        def open_acquisition(self,collector=None,*,tls=False,batch=False,public_certificates=False,components=False):
             if self.revoked:return
             if self.acquisition_window is not None:
                 self.acquisition_window.lift();return
             if not self.discard_form_ok():return
-            if public_certificates:
+            if components:
+                from .offline_crypto_components import build_component_acquisition as build_acquisition
+            elif public_certificates:
                 from .offline_public_certificates import build_public_acquisition as build_acquisition
             elif batch:
                 from .offline_tls_batch import build_batch_acquisition as build_acquisition
