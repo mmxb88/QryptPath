@@ -932,19 +932,72 @@ class PlannerTests(unittest.TestCase):
             a.consent.set(True)
             with patch("tkinter.filedialog.askopenfilename",return_value=str(p)):a.load()
             self.assertEqual(len(a.tree.get_children()),2)
-            dest=self.base/"registry.json"
-            with patch("tkinter.messagebox.askyesno",return_value=True),patch("tkinter.filedialog.asksaveasfilename",return_value=str(dest)):
+            dest=self.base/"registry.qpr"
+            password="synthetic-register-passphrase"
+            with patch("tkinter.simpledialog.askstring",return_value=password),patch("tkinter.filedialog.asksaveasfilename",return_value=str(dest)):
                 a.save()
             self.assertFalse(a.dirty)
             a.close();self.assertIsNone(e.acquisition_window)
             e.register_button.invoke();a=e.acquisition
             a.consent.set(True)
-            with patch("tkinter.filedialog.askopenfilename",return_value=str(dest)):a.restore()
+            with patch("tkinter.filedialog.askopenfilename",return_value=str(dest)),patch("tkinter.simpledialog.askstring",return_value="incorrect-passphrase"):a.restore()
+            self.assertEqual(a.model.snapshot()["sources"],0)
+            with patch("tkinter.filedialog.askopenfilename",return_value=str(dest)),patch("tkinter.simpledialog.askstring",return_value=password):a.restore()
             self.assertEqual(len(a.tree.get_children()),2)
             self.assertEqual(e.model.snapshot()["assets"],[])
             app.lock()
             self.assertTrue(a.revoked);self.assertEqual(a.model.snapshot()["sources"],0)
-            print("OFFLINE_REGISTER_GUI_OK reopen=true no_automatic_assets=true lock_revoked=true")
+            print("OFFLINE_REGISTER_GUI_OK encrypted_reopen=true wrong_password_refused=true no_automatic_assets=true lock_revoked=true")
+        finally:root.destroy()
+
+    def test_encrypted_observation_register(self):
+        from qryptpath.offline_observation_register import ObservationRegister,encode
+        from qryptpath.offline_register_crypto import seal_register,open_register,save_register,MAGIC
+        from qryptpath.offline_crypto_components import SCHEMA
+        password="synthetic-register-passphrase"
+        r=ObservationRegister("tenant-a")
+        r.add("machine-a",encode(dict(schema=SCHEMA,total=1,rows=[dict(source="debian-dpkg",name="openssl",version="3.0.2",architecture="amd64")])),authorized=True)
+        envelope=seal_register(r,password)
+        self.assertTrue(envelope.startswith(MAGIC))
+        self.assertNotIn(b"machine-a",envelope)
+        self.assertNotIn(b"tenant-a",envelope)
+        self.assertNotEqual(envelope,seal_register(r,password))
+        with self.assertRaises(PermissionError):open_register(envelope,"tenant-a",password)
+        self.assertEqual(open_register(envelope,"tenant-a",password,authorized=True).snapshot(),r.snapshot())
+        with self.assertRaises(PermissionError):open_register(envelope,"tenant-b",password,authorized=True)
+        with self.assertRaises(PermissionError):open_register(envelope,"tenant-a","incorrect-passphrase",authorized=True)
+        for pos in (len(MAGIC),len(envelope)-1):
+            tampered=bytearray(envelope);tampered[pos]^=1
+            with self.assertRaises(PermissionError):open_register(bytes(tampered),"tenant-a",password,authorized=True)
+        with self.assertRaises(ValueError):open_register(r.serialize(),"tenant-a",password,authorized=True)
+        with self.assertRaises(ValueError):seal_register(r,"short")
+        p=self.base/"encrypted.qpr"
+        save_register(p,r,password)
+        before=p.read_bytes()
+        with self.assertRaises(FileExistsError):save_register(p,r,password)
+        self.assertEqual(p.read_bytes(),before)
+        self.assertEqual(open_register(before,"tenant-a",password,authorized=True).serialize(),r.serialize())
+        print("OFFLINE_REGISTER_CRYPTO_OK salt_nonce_random=true wrong_password_refused=true tenant_bound=true tamper_refused=true no_overwrite=true")
+
+    def test_register_lock_during_password_dialog(self):
+        import tkinter as tk
+        from qryptpath.offline_observation_register import encode
+        from qryptpath.offline_crypto_components import SCHEMA
+        root=tk.Tk()
+        try:
+            app=build_desktop(root);app.open_editor();e=app.editor
+            e.register_button.invoke();a=e.acquisition
+            a.model.add("machine-a",encode(dict(schema=SCHEMA,total=1,rows=[dict(source="debian-dpkg",name="openssl",version="3.0.2",architecture="amd64")])),authorized=True)
+            dest=self.base/"must-not-write.qpr"
+            def revoke_during_password(*args,**kwargs):
+                app.lock()
+                return "synthetic-register-passphrase"
+            with patch("tkinter.filedialog.asksaveasfilename",return_value=str(dest)),patch("tkinter.simpledialog.askstring",side_effect=revoke_during_password):
+                a.save()
+            self.assertFalse(dest.exists())
+            self.assertTrue(a.revoked)
+            self.assertEqual(a.model.snapshot()["sources"],0)
+            print("OFFLINE_REGISTER_DIALOG_REVOKED_OK no_stale_write=true")
         finally:root.destroy()
 
     def test_native_window_and_stale_export(self):
