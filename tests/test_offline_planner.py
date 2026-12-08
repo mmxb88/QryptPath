@@ -728,6 +728,62 @@ class PlannerTests(unittest.TestCase):
             print("OFFLINE_PUBLIC_CERT_GUI_OK explicit_consent=true manual_review=true lock_revoked=true")
         finally:root.destroy()
 
+    def test_crypto_component_inventory(self):
+        from qryptpath.offline_crypto_components import debian_inventory,python_inventory,parse_snapshot,main
+        from importlib.metadata import version
+        raw=(b"Package: libssl3t64\nStatus: install ok installed\nArchitecture: amd64\nVersion: 3.0.2-1ubuntu1.20\n\n"
+             b"Package: openssl\nStatus: deinstall ok config-files\nArchitecture: amd64\nVersion: 3.0.2\n\n"
+             b"Package: libgnutls30t64\nStatus: install ok installed\nArchitecture: amd64\nVersion: 3.8.3-1\n\n"
+             b"Package: unrelated\nStatus: install ok installed\nArchitecture: amd64\nVersion: 1\n")
+        with self.assertRaises(PermissionError):debian_inventory(raw)
+        with self.assertRaises(PermissionError):python_inventory()
+        d=debian_inventory(raw,authorized=True)
+        self.assertEqual(d["total"],2)
+        self.assertEqual({r["name"] for r in d["rows"]},{"libssl3t64","libgnutls30t64"})
+        r=parse_snapshot(json.dumps(d).encode())
+        self.assertFalse(r["usage_verified"]);self.assertFalse(r["vulnerability_assessed"])
+        self.assertFalse(r["migration_authorized"])
+        self.assertFalse(r["evidence_verified"])
+        d["rows"].append(d["rows"][0]);d["total"]+=1
+        with self.assertRaises(ValueError):parse_snapshot(json.dumps(d).encode())
+        p=python_inventory(authorized=True)
+        self.assertTrue(any(x["name"]=="cryptography" and x["version"]==version("cryptography") for x in p["rows"]))
+        inp=self.base/"status";inp.write_bytes(raw)
+        out=self.base/"components.json"
+        self.assertEqual(main(["--dpkg-status",str(inp),"--authorized","--output",str(out)]),0)
+        self.assertEqual(main(["--dpkg-status",str(inp),"--authorized","--output",str(out)]),2)
+        self.assertEqual(parse_snapshot(out.read_bytes())["total"],2)
+        self.assertEqual(inp.read_bytes(),raw)
+        print("OFFLINE_COMPONENTS_OK real_python_metadata=true installed_only=true no_usage_claim=true")
+
+    def test_crypto_component_inventory_native(self):
+        import tkinter as tk
+        from qryptpath.offline_crypto_components import SCHEMA
+        root=tk.Tk()
+        p=self.base/"components.json"
+        p.write_text(json.dumps(dict(schema=SCHEMA,total=1,rows=[dict(source="debian-dpkg",name="openssl",version="3.0.2",architecture="amd64")])))
+        try:
+            app=build_desktop(root);app.open_editor()
+            e=app.editor;e.components_button.invoke();a=e.acquisition
+            with patch("tkinter.filedialog.askopenfilename",return_value=str(p)) as choose:
+                a.load();choose.assert_not_called()
+                a.consent.set(True);a.load()
+            self.assertEqual(len(a.tree.get_children()),1)
+            self.assertEqual(e.model.snapshot()["assets"],[])
+            out=self.base/"export-components.json"
+            with patch("tkinter.messagebox.askyesno",return_value=True),patch("tkinter.filedialog.asksaveasfilename",return_value=str(out)):
+                a.export()
+            self.assertEqual(json.loads(out.read_text())["total"],1)
+            a.consent.set(False)
+            self.assertIsNone(a.report)
+            self.assertEqual(len(a.tree.get_children()),0)
+            a.consent.set(True)
+            with patch("tkinter.filedialog.askopenfilename",return_value=str(p)):a.load()
+            app.lock()
+            self.assertTrue(a.revoked);self.assertIsNone(a.report)
+            print("OFFLINE_COMPONENTS_GUI_OK explicit_consent=true separate_from_assets=true lock_revoked=true")
+        finally:root.destroy()
+
     def test_native_window_and_stale_export(self):
         import tkinter as tk
         root=tk.Tk()
