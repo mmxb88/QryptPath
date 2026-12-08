@@ -131,6 +131,18 @@ class ObservationRegister:
             self._rows[k]["sources"].sort()
         return True
 
+    def merge(self,other,*,authorized=False):
+        if authorized is not True:raise PermissionError("explicit merge consent required")
+        if not isinstance(other,ObservationRegister) or other.tenant!=self.tenant:raise ValueError("register scope mismatch")
+        staged=ObservationRegister.restore(self.serialize(),self.tenant,authorized=True)
+        added=0
+        for (machine,digest),raw in sorted(other._sources.items()):
+            if hashlib.sha256(raw).hexdigest()!=digest:raise ValueError("source digest mismatch")
+            added+=int(staged.add(machine,raw,authorized=True))
+        self._sources=staged._sources
+        self._rows=staged._rows
+        return added
+
     def snapshot(self):
         return dict(tenant=self.tenant,sources=len(self._sources),rows=copy.deepcopy([self._rows[k] for k in sorted(self._rows)]),
                     evidence_verified=False,migration_authorized=False)
@@ -180,6 +192,8 @@ def build_register_view(window,on_draft=None,*,tenant):
             self.import_button=ttk.Button(bar,text="Ajouter une observation…",command=self.load);self.import_button.pack(side="left",padx=4)
             self.open_button=ttk.Button(bar,text="Ouvrir registre…",command=self.restore);self.open_button.pack(side="left",padx=4)
             self.save_button=ttk.Button(bar,text="Enregistrer chiffré…",command=self.save,state="disabled");self.save_button.pack(side="left",padx=4)
+            mergebar=ttk.Frame(outer);mergebar.pack(fill="x",pady=3)
+            self.merge_button=ttk.Button(mergebar,text="Fusionner un registre chiffré…",command=self.merge);self.merge_button.pack(side="left")
             self.consent=tk.BooleanVar(master=window,value=False)
             ttk.Checkbutton(outer,text="Je suis autorisé à importer ces observations dans ce périmètre.",variable=self.consent).pack(anchor="w")
             self.status=tk.StringVar(master=window,value="Ajoutez les instantanés JSON des collecteurs, machine par machine.")
@@ -262,6 +276,25 @@ def build_register_view(window,on_draft=None,*,tenant):
             if self.revoked or g!=self.generation:r.clear();return
             self.model=r;self.dirty=migrated;self.refresh()
             if migrated:self.status.set("Ancien registre importé ; enregistrez une copie chiffrée. L’original reste en clair.")
+        def merge(self):
+            if self.revoked or not self.consent.get():return
+            g=self.generation
+            p=filedialog.askopenfilename(parent=window,filetypes=[("Registre chiffré QPR","*.qpr")])
+            if not p or self.revoked or g!=self.generation:return
+            if Path(p).suffix.lower()!=".qpr":
+                self.status.set("Fusion refusée : fichier .qpr requis.");return
+            password=simpledialog.askstring("Fusion de registre","Phrase secrète du registre source :",show="*",parent=window)
+            if password is None or self.revoked or g!=self.generation:return
+            try:
+                from .offline_register_crypto import open_register
+                other=open_register(read_selected_file(p,limit=MAX_REGISTER),tenant,password,authorized=True)
+                try:added=self.model.merge(other,authorized=True)
+                finally:other.clear()
+            except (OSError,ValueError,TypeError,RecursionError,ImportError):
+                self.status.set("Fusion refusée : aucun changement. Vérifiez périmètre, phrase secrète et limites.");return
+            finally:password=None
+            if added:self.dirty=True;self.refresh()
+            self.status.set(f"{added} nouvelles sources fusionnées. Les doublons exacts sont ignorés.")
         def save(self):
             if self.revoked or not self.model.snapshot()["sources"]:return
             g=self.generation
