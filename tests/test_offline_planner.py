@@ -1227,6 +1227,57 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(len(registry.snapshot()["rows"]),2)
         print("OFFLINE_ADCS_POLICY_OK synthetic_templates=2 no_directory_access=true policy_not_issuance=true")
 
+    def test_fingerprint_correlation_and_conflicts(self):
+        from qryptpath.offline_observation_register import ObservationRegister,encode
+        from qryptpath.offline_correlation import correlate
+        from qryptpath.offline_ssh_keys import SCHEMA
+        fp="a"*64
+        row=dict(sha256=fp,public_key_oid="1.2.840.113549.1.1.1",signature_oid="1.2.840.113549.1.1.11")
+        raw=encode(dict(schema="qryptpath-public-certificates-1",total=1,rows=[row]))
+        r=ObservationRegister("lab")
+        r.add("machine-a",raw,authorized=True)
+        r.add("machine-b",raw,authorized=True)
+        r.add("machine-b",encode(dict(schema="qryptpath-public-certificates-1",total=1,rows=[dict(row,public_key_oid="1.2.840.10045.2.1")])),authorized=True)
+        r.add("machine-a",encode(dict(schema=SCHEMA,total=1,rows=[dict(sha256=fp,key_type="ssh-ed25519",algorithm="ED25519",bits=256)])),authorized=True)
+        before=r.serialize()
+        report=correlate(r)
+        self.assertEqual(report["unique_reported_fingerprints"],2)
+        self.assertEqual(report["correlated_groups"],1)
+        self.assertEqual(report["conflicts"],1)
+        g=next(x for x in report["groups"] if x["family"]=="x509-certificate")
+        self.assertEqual(g["machines"],["machine-a","machine-b"])
+        self.assertEqual(g["observations"],3)
+        self.assertEqual(g["conflicts"],["public-key"])
+        self.assertEqual(g["status"],"conflicting-metadata")
+        self.assertFalse(report["evidence_verified"])
+        self.assertEqual(r.serialize(),before)
+        print("OFFLINE_CORRELATION_OK exact_fingerprint=true families_separate=true conflicts_detected=true")
+
+    def test_native_fingerprint_correlation(self):
+        import tkinter as tk
+        from qryptpath.offline_observation_register import encode
+        root=tk.Tk()
+        try:
+            app=build_desktop(root);app.open_editor();e=app.editor
+            e.register_button.invoke();a=e.acquisition
+            raw=encode(dict(schema="qryptpath-public-certificates-1",total=1,rows=[dict(sha256="a"*64,public_key_oid="1.2.840.113549.1.1.1",signature_oid="1.2.840.113549.1.1.11")]))
+            a.model.add("machine-a",raw,authorized=True)
+            a.model.add("machine-b",raw,authorized=True)
+            a.refresh()
+            self.assertEqual(len(a.tree.get_children()),2)
+            a.correlation_mode.set(True);a.refresh()
+            self.assertEqual(len(a.tree.get_children()),1)
+            a.tree.selection_set("group-0");a.detail()
+            self.assertIn("machine-b",a.details.get("1.0","end"))
+            self.assertEqual(a.correlation["correlated_groups"],1)
+            a.correlation_mode.set(False);a.refresh()
+            self.assertEqual(len(a.tree.get_children()),2)
+            self.assertIsNone(a.correlation)
+            a.correlation_mode.set(True);a.refresh()
+            app.lock();self.assertTrue(a.revoked);self.assertIsNone(a.correlation)
+            print("OFFLINE_CORRELATION_GUI_OK grouping_non_destructive=true lock_revoked=true")
+        finally:root.destroy()
+
     def test_native_window_and_stale_export(self):
         import tkinter as tk
         root=tk.Tk()
