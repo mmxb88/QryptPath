@@ -860,6 +860,79 @@ class PlannerTests(unittest.TestCase):
             print("OFFLINE_REAL_WINDOWS_MAPPING_OK count="+str(r["total"])+" ssl_and_crypto_observed=true explicit_consent=true lock_revoked=true")
         finally:root.destroy()
 
+    def test_observation_register_roundtrip(self):
+        from qryptpath.offline_observation_register import ObservationRegister,encode
+        from qryptpath.offline_crypto_components import SCHEMA
+        from qryptpath.offline_process_mappings import SCHEMA as MAPPING
+        from qryptpath.msp_certificate_review import review_queue
+        fp="a"*64
+        certificate=dict(schema="qryptpath-windows-certificates-2",location="LocalMachine",store="Root",total=1,
+                         rows=[dict(sha256=fp,public_key_oid="1.2.840.113549.1.1.1",signature_oid="1.2.840.113549.1.1.11")])
+        cert=encode(certificate)
+        comp=dict(schema=SCHEMA,total=1,rows=[dict(source="debian-dpkg",name="openssl",version="3.0.2",architecture="amd64")])
+        raw=encode(comp)
+        mapping=encode(dict(schema=MAPPING,application="app-a",total=1,rows=[dict(library="libssl.so.3",deleted=False)]))
+        r=ObservationRegister("tenant-a")
+        with self.assertRaises(PermissionError):r.add("machine-a",raw)
+        self.assertTrue(r.add("machine-a",raw,authorized=True))
+        self.assertFalse(r.add("machine-a",raw,authorized=True))
+        self.assertTrue(r.add("machine-a",json.dumps(comp,indent=2).encode(),authorized=True))
+        self.assertTrue(r.add("machine-b",raw,authorized=True))
+        r.add("machine-a",mapping,authorized=True)
+        r.add("machine-b",cert,authorized=True)
+        r.add("machine-b",encode(review_queue(cert)),authorized=True)
+        snap=r.snapshot()
+        self.assertEqual(snap["sources"],6)
+        self.assertEqual(len(snap["rows"]),4)
+        self.assertFalse(snap["evidence_verified"])
+        self.assertEqual(sorted(len(x["sources"]) for x in snap["rows"]),[1,1,2,2])
+        p=self.base/"register.json"
+        with self.assertRaises(PermissionError):r.save(p)
+        r.save(p,plaintext_confirmed=True)
+        self.assertEqual(ObservationRegister.restore(p.read_bytes(),"tenant-a",authorized=True).snapshot(),snap)
+        with self.assertRaises(ValueError):ObservationRegister.restore(p.read_bytes(),"tenant-b",authorized=True)
+        tampered=json.loads(p.read_bytes());tampered["sources"][0]["sha256"]="0"*64
+        with self.assertRaises(ValueError):ObservationRegister.restore(encode(tampered),"tenant-a",authorized=True)
+        with self.assertRaises(FileExistsError):r.save(p,plaintext_confirmed=True)
+        with self.assertRaises(ValueError):r.add("machine-a",b'{"schema":"invalid"}',authorized=True)
+        self.assertEqual(r.snapshot(),snap)
+        print("OFFLINE_REGISTER_OK sources=6 rows=4 machine_scope_preserved=true digest_tamper_refused=true")
+
+    def test_observation_register_native(self):
+        import tkinter as tk
+        from qryptpath.offline_observation_register import encode
+        from qryptpath.offline_crypto_components import SCHEMA
+        p=self.base/"components.json"
+        p.write_bytes(encode(dict(schema=SCHEMA,total=1,rows=[dict(source="debian-dpkg",name="openssl",version="3.0.2",architecture="amd64")])))
+        root=tk.Tk()
+        try:
+            app=build_desktop(root);app.open_editor();e=app.editor
+            e.register_button.invoke();a=e.acquisition
+            a.machine.set("machine-a")
+            with patch("tkinter.filedialog.askopenfilename",return_value=str(p)) as choose:
+                a.load();choose.assert_not_called()
+                a.consent.set(True);a.load();a.load()
+            self.assertEqual(len(a.tree.get_children()),1)
+            self.assertEqual(a.model.snapshot()["sources"],1)
+            a.machine.set("machine-b");self.assertFalse(a.consent.get())
+            a.consent.set(True)
+            with patch("tkinter.filedialog.askopenfilename",return_value=str(p)):a.load()
+            self.assertEqual(len(a.tree.get_children()),2)
+            dest=self.base/"registry.json"
+            with patch("tkinter.messagebox.askyesno",return_value=True),patch("tkinter.filedialog.asksaveasfilename",return_value=str(dest)):
+                a.save()
+            self.assertFalse(a.dirty)
+            a.close();self.assertIsNone(e.acquisition_window)
+            e.register_button.invoke();a=e.acquisition
+            a.consent.set(True)
+            with patch("tkinter.filedialog.askopenfilename",return_value=str(dest)):a.restore()
+            self.assertEqual(len(a.tree.get_children()),2)
+            self.assertEqual(e.model.snapshot()["assets"],[])
+            app.lock()
+            self.assertTrue(a.revoked);self.assertEqual(a.model.snapshot()["sources"],0)
+            print("OFFLINE_REGISTER_GUI_OK reopen=true no_automatic_assets=true lock_revoked=true")
+        finally:root.destroy()
+
     def test_native_window_and_stale_export(self):
         import tkinter as tk
         root=tk.Tk()
