@@ -110,6 +110,8 @@ def build_editor(window,on_saved=None):
             self.components_button=ttk.Button(top,text="Composants…",command=self.open_components)
             self.components_button.pack(side="left",padx=5)
             scope=ttk.Frame(outer);scope.pack(fill="x",pady=(4,0))
+            self.mapping_button=ttk.Button(scope,text="Cartographie applicative…",command=self.open_mappings)
+            self.mapping_button.pack(side="right")
             ttk.Label(scope,text="Périmètre").pack(side="left",padx=(0,4))
             self.tenant=tk.StringVar(master=window,value="inventory")
             ttk.Entry(scope,textvariable=self.tenant,width=22).pack(side="left")
@@ -172,12 +174,17 @@ def build_editor(window,on_saved=None):
         def open_components(self):
             self.open_acquisition(components=True)
 
-        def open_acquisition(self,collector=None,*,tls=False,batch=False,public_certificates=False,components=False):
+        def open_mappings(self):
+            self.open_acquisition(mappings=True)
+
+        def open_acquisition(self,collector=None,*,tls=False,batch=False,public_certificates=False,components=False,mappings=False):
             if self.revoked:return
             if self.acquisition_window is not None:
                 self.acquisition_window.lift();return
             if not self.discard_form_ok():return
-            if components:
+            if mappings:
+                from .offline_process_mappings import build_mapping_view as build_acquisition
+            elif components:
                 from .offline_crypto_components import build_component_acquisition as build_acquisition
             elif public_certificates:
                 from .offline_public_certificates import build_public_acquisition as build_acquisition
