@@ -210,7 +210,7 @@ class Desktop:
         self.discovery_tree.bind('<<TreeviewSelect>>',lambda e:self.sync())
         self.discovery_draft=ttk.Button(discovery,text='Préparer un actif à partir de la sélection',command=self.draft_discovery);self.discovery_draft.pack(anchor='w',pady=6)
         tls=ttk.Frame(self.tabs,padding=8);self.tabs.add(tls,text='Observation TLS')
-        self.tls_result=None;self.tls_tenant=None
+        self.tls_result=None;self.tls_tenant=None;self.tls_scope=None;self.discovery_scope=None
         ttk.Label(tls,text='Un service autorisé à la fois. Pas de balayage réseau, pas de requête applicative, aucune conclusion PQC.',wraplength=940).pack(anchor='w',pady=6)
         tls_controls=ttk.Frame(tls);tls_controls.pack(fill='x')
         ttk.Label(tls_controls,text='DNS / IP').pack(side='left')
@@ -251,8 +251,8 @@ class Desktop:
         available=active and not self.pending
         self.discovery_button.configure(state='normal' if available else 'disabled')
         for w in (self.tls_host,self.tls_port,self.tls_button):w.configure(state='normal' if available else 'disabled')
-        self.tls_draft.configure(state='normal' if available and self.tls_result is not None and self.tls_tenant==self.tenant.get() and self.tls_tenant in self.client.tenants else 'disabled')
-        self.discovery_draft.configure(state='normal' if available and self.discovery.raw is not None and self.discovery_tree.selection() and self.tenant.get() in self.client.tenants else 'disabled')
+        self.tls_draft.configure(state='normal' if available and self.tls_result is not None and self.scope_current(self.tls_scope) and self.tls_tenant==self.tenant.get() and self.tls_tenant in self.client.tenants else 'disabled')
+        self.discovery_draft.configure(state='normal' if available and self.scope_current(self.discovery_scope) and self.discovery.raw is not None and self.discovery_tree.selection() and self.tenant.get() in self.client.tenants else 'disabled')
         for w in (self.discovery_location,self.discovery_store):w.configure(state='readonly' if available else 'disabled')
         admin=available and bool(self.account_rows)
         self.account_load.configure(state='normal' if available else 'disabled')
@@ -273,28 +273,43 @@ class Desktop:
         self.export_button.configure(state='normal' if available and self.tenant.get() in self.client.tenants else 'disabled')
         self.compare_button.configure(state='normal' if ready else 'disabled')
         for widget in (self.before,self.after):widget.configure(state='readonly' if ready else 'disabled')
+    def observation_scope(self):
+        tenant=self.tenant.get()
+        if self.client.token is None or tenant not in self.client.tenants:return None
+        return (self.client.token,tenant,self.client.tenants[tenant])
+    def scope_current(self,scope):
+        return scope is not None and not self.closed and not self.closing and scope==self.observation_scope()
     def clear_tls(self):
-        self.tls_result=None;self.tls_tenant=None
+        self.tls_result=None;self.tls_tenant=None;self.tls_scope=None
         self.tls_draft.configure(state='disabled')
         self.tls_text.configure(state='normal');self.tls_text.delete('1.0','end');self.tls_text.configure(state='disabled')
     def collect_tls(self):
         if self.pending or self.closed or self.client.token is None:return
         self.clear_tls()
+        scope=self.observation_scope()
+        if scope is None:return
         try:
             host,port=validate_endpoint(self.tls_host.get(),int(self.tls_port.get()))
         except (ValueError,TypeError):
             self.status.configure(text='Un nom DNS ou une adresse IP et un port valides sont requis.');return
         if not messagebox.askyesno('Observation TLS autorisée',f'Confirmez-vous la permission de contacter {host}:{port}, y compris ses adresses résolues ? Une observation TLS avec vérification du certificat, sans requête applicative.',parent=self.root):return
-        self.tls_tenant=self.tenant.get()
-        self.start('tls',lambda:observe_tls(host,port,authorized=True))
+        if self.pending or not self.scope_current(scope):return
+        self.tls_tenant=scope[1];self.tls_scope=scope
+        def collect():
+            result=observe_tls(host,port,authorized=True)
+            if type(result) is not dict or (result.get('host'),result.get('port'))!=(host,port):raise ValueError('TLS endpoint mismatch')
+            return result
+        self.start('tls',collect)
     def present_tls(self,r):
         self.tls_result=r
-        lines=[f"{r['host']}:{r['port']}",f"Protocole : {r['protocol']}",f"Suite : {r['cipher_suite']}",f"SHA-256 du certificat : {r['certificate_sha256']}",f"UTC : {r['observed_at']}",'Confiance : profil local et nom du serveur vérifiés.',f"Groupe négocié : {r.get('negotiated_key_exchange','not-observed')}",f"Classification du groupe : {r.get('key_exchange_classification','unknown')}",f"Signature de la poignée de main : {r.get('server_handshake_signature','not-observed')}",'Signature du certificat : non observée.','Statut postquantique : inconnu.','Aucune conclusion de conformité, de révocation ou de couverture complète.']
+        lines=[f"{r['host']}:{r['port']}",f"Protocole : {r['protocol']}",f"Suite : {r['cipher_suite']}",f"SHA-256 du certificat : {r['certificate_sha256']}",f"UTC : {r['observed_at']}",('Confiance : profil local et nom du serveur vérifiés.' if r.get('certificate_hostname_verified') is True and r.get('handshake_completed') is True else 'Confiance : vérification non établie.'),f"Groupe négocié : {r.get('negotiated_key_exchange','not-observed')}",f"Classification du groupe : {r.get('key_exchange_classification','unknown')}",f"Signature de la poignée de main : {r.get('server_handshake_signature','not-observed')}",'Signature du certificat : non observée.','Statut postquantique : inconnu.','Aucune conclusion de conformité, de révocation ou de couverture complète.']
         lines.extend(['','Prochaine action : '+migration_action(r)])
         self.tls_text.configure(state='normal');self.tls_text.insert('1.0','\n'.join(lines));self.tls_text.configure(state='disabled')
     def draft_tls(self):
         tenant=self.tenant.get()
         if self.pending or self.closed or self.client.token is None or self.tls_result is None or self.tls_tenant!=tenant or tenant not in self.client.tenants:return
+        scope=self.tls_scope
+        if not self.scope_current(scope):return
         self.clear_import();self.sync()
         from tkinter import simpledialog
         ask=lambda title,prompt:simpledialog.askstring(title,prompt,parent=self.root)
@@ -314,22 +329,26 @@ class Desktop:
         if deps is None:return
         path=filedialog.askopenfilename(parent=self.root,title='Fichier source exact de la révision actuelle',filetypes=[('Inventaires','*.csv *.json')])
         if not path:return
-        if self.tls_tenant!=tenant or self.tenant.get()!=tenant or self.client.token is None:return
+        if self.pending or not self.scope_current(scope) or self.tls_scope!=scope or self.tls_result!=observation:return
         self.start('tls-draft',lambda:self.client.prepare_tls(tenant,observation,path,asset_id=asset,duration=duration,criticality=criticality,confidentiality=confidentiality,dependencies=deps.split('|') if deps else [],confirmed=True))
     def clear_discovery(self):
         self.clear_tls()
         for w in (self.tls_host,self.tls_port):
             w.configure(state='normal');w.delete(0,'end')
         self.tls_port.insert(0,'443')
-        self.discovery.clear()
+        self.discovery.clear();self.discovery_scope=None
         self.discovery_tree.delete(*self.discovery_tree.get_children())
         self.discovery_summary.configure(text='')
     def discovery_scope_changed(self,event=None):
         if not self.pending:self.clear_discovery()
     def collect_discovery(self):
         if self.pending or self.closed or self.client.token is None:return
+        scope=self.observation_scope()
+        if scope is None:return
         location=self.discovery_location.get();store=self.discovery_store.get()
         if not messagebox.askyesno('Découverte locale',f'Autorisez-vous la lecture du magasin {location}/{store} de cette machine de laboratoire ? Les empreintes restent dans cette fenêtre.',parent=self.root):return
+        if self.pending or not self.scope_current(scope) or (location,store)!=(self.discovery_location.get(),self.discovery_store.get()):return
+        self.discovery_scope=scope
         self.discovery_tree.delete(*self.discovery_tree.get_children())
         self.discovery_summary.configure(text='')
         self.start('discovery',lambda:self.discovery.collect(location,store,authorized=True))
@@ -338,6 +357,8 @@ class Desktop:
         selected=self.discovery_tree.selection()
         tenant=self.tenant.get()
         if not selected or tenant not in self.client.tenants:return
+        scope=self.discovery_scope;raw=self.discovery.raw
+        if not self.scope_current(scope):return
         fingerprint=self.discovery_tree.item(selected[0],'values')[0]
         from tkinter import simpledialog
         ask=lambda title,prompt:simpledialog.askstring(title,prompt,parent=self.root)
@@ -360,8 +381,8 @@ class Desktop:
         if deps is None:return
         path=filedialog.askopenfilename(parent=self.root,title='Fichier source exact de la révision actuelle',filetypes=[('Inventaires','*.csv *.json')])
         if not path:return
+        if self.pending or not self.scope_current(scope) or self.discovery_scope!=scope or self.discovery.raw!=raw or self.discovery_tree.selection()!=selected:return
         self.clear_import()
-        raw=self.discovery.raw
         self.start('discovery-draft',lambda:self.client.prepare_discovered(tenant,raw,fingerprint,path,asset_id=asset,role=role,duration=duration,criticality=criticality,confidentiality=confidentiality,dependencies=deps.split('|') if deps else [],confirmed=True))
     def present_discovery(self,value):
         q,delta=value
@@ -556,11 +577,13 @@ class Desktop:
                 if ok:
                     self.status.configure(text='Entreprise créée. Recharger les utilisateurs pour attribuer les accès.')
             if kind=='tls':
-                if ok and not self.closing:self.present_tls(value)
-                else:self.clear_tls()
+                if ok and self.scope_current(self.tls_scope):
+                    try:self.present_tls(value)
+                    except (ValueError,TypeError,KeyError):self.clear_tls();ok=False
+                else:self.clear_tls();ok=False
             if kind=='discovery':
-                if ok and not self.closing:self.present_discovery(value)
-                else:self.clear_discovery()
+                if ok and self.scope_current(self.discovery_scope):self.present_discovery(value)
+                else:self.clear_discovery();ok=False
             if ok and kind=='accounts':
                 self.account_rows=value
                 for name,row in value.items():
