@@ -23,6 +23,7 @@ MAX_TRACKED_NAMES=512
 
 def password_bytes(password):
     if type(password) is not str: raise ValueError('password required')
+    if len(password)>1024:raise ValueError('password length')
     raw=password.encode('utf-8')
     if not 12<=len(raw)<=1024: raise ValueError('password length')
     return raw
