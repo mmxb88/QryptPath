@@ -126,9 +126,11 @@ def input_guidance(exc):
 class PlanningSession:
     def __init__(self):
         self._report = None
+        self._source = None
 
     def clear(self):
         self._report = None
+        self._source = None
 
     def analyze(self, path, horizon, tenant=None, *, authorized=False):
         self.clear()
@@ -144,7 +146,23 @@ class PlanningSession:
         if not report["inventory_size"]:
             raise ValueError("empty inventory refused")
         self._report = report
+        self._source = (raw, fmt, tenant, tuple(horizon), delimiter)
         return copy.deepcopy(report)
+
+    def comparison_assets(self):
+        if self._source is None or self._report is None:
+            raise ValueError('fresh analysis required')
+        return {r['id']:r['duration_months'] for r in self._report['analysis']['assets']}
+
+    def compare(self, asset_id, duration):
+        if self._source is None or self._report is None:
+            raise ValueError('fresh analysis required')
+        from .offline_scenario import compare_duration
+        raw, fmt, tenant, horizon, delimiter = self._source
+        result = compare_duration(raw, fmt, tenant, horizon, asset_id, duration, csv_delimiter=delimiter)
+        if result['source_sha256'] != self._report['source_sha256']:
+            raise ValueError('source mismatch')
+        return result
 
     def export(self, path, *, plaintext_confirmed=False, language="fr"):
         if language not in ("fr", "en"):
@@ -185,6 +203,7 @@ def build_desktop(root):
             self.language = tk.StringVar(master=root,value="fr")
             self.generation = 0
             self.editor_window = None
+            self.comparison_window = None
             self.status = tk.StringVar(value="Choisissez un inventaire CSV ou JSON, ou créez le modèle fictif.")
             self.summary = tk.StringVar(value="Aucun inventaire analysé.")
             outer = ttk.Frame(root, padding=20)
@@ -218,6 +237,8 @@ def build_desktop(root):
             ttk.Combobox(actions,textvariable=self.language,values=("fr","en"),state="readonly",width=5).pack(side="right")
             self.export_button=ttk.Button(actions,text="Exporter le rapport…",command=self.export,state="disabled")
             self.export_button.pack(side="left",padx=8)
+            self.compare_button=ttk.Button(actions,text="Comparer…",command=self.open_comparator,state="disabled")
+            self.compare_button.pack(side="left",padx=(0,8))
             ttk.Button(actions,text="Effacer la session",command=self.reset).pack(side="left")
             ttk.Label(outer,textvariable=self.summary,font=("TkDefaultFont",12,"bold"),wraplength=1000).pack(anchor="w",pady=(0,8))
             panel=ttk.LabelFrame(outer,text="2. Priorités de revue",padding=5)
@@ -248,6 +269,7 @@ def build_desktop(root):
             if children:self.tree.delete(*children)
             self.summary.set("Aucun résultat valide pour les paramètres actuels.")
             self.export_button.configure(state="disabled")
+            self.compare_button.configure(state="disabled")
             self.status.set("Analyse requise.")
         
         def choose(self):
@@ -258,7 +280,26 @@ def build_desktop(root):
                 self.file.set(p)
                 self.tenant_entry.configure(state="normal" if Path(p).suffix.lower()==".csv" else "disabled")
 
+        def open_comparator(self):
+            if self.editor_window is not None:return
+            if self.comparison_window is not None:
+                self.comparison_window.lift();return
+            try:self.session.comparison_assets()
+            except ValueError:return
+            from .offline_scenario import build_comparator
+            w=tk.Toplevel(self.root)
+            self.comparison_window=w
+            w.transient(self.root)
+            def destroyed(event):
+                if event.widget is w:self.comparison_window=None
+            w.bind("<Destroy>",destroyed,add="+")
+            try:self.comparator=build_comparator(w,self.session)
+            except Exception:
+                w.destroy();self.status.set("Comparateur indisponible.");return
+            w.grab_set()
+
         def open_editor(self):
+            if self.comparison_window is not None:return
             if self.editor_window is not None:
                 self.editor_window.lift();return
             from .offline_inventory_editor import build_editor
@@ -305,6 +346,7 @@ def build_desktop(root):
                     self.tree.insert("","end",values=(key,a["algorithm"],LABELS[a["classification"]][0],a["criticality"],a["earliest_finish_months"]," / ".join(map(str,m)) if m is not None else "—"," | ".join(a["depends_on"])))
                 self.summary.set(f"{r['inventory_size']} actifs · {r['counts']['quantum-vulnerable']} vulnérables au quantique · {r['counts']['unknown-review-required']} inconnus · {r['critical_path_months']} mois")
                 self.export_button.configure(state="normal")
+                self.compare_button.configure(state="normal")
                 self.status.set("Analyse terminée. Aucun rapport écrit automatiquement.")
 
         def export(self):
@@ -330,6 +372,8 @@ def build_desktop(root):
             self.status.set("Session effacée de l'interface ; aucun fichier supprimé.")
 
         def close(self):
+            if self.comparison_window is not None:
+                self.comparison_window.lift();return
             if self.editor_window is not None:
                 self.editor_window.lift()
                 return
