@@ -141,4 +141,36 @@ class AccessTests(unittest.TestCase):
         with self.assertRaises(PermissionError):self.b.clients(self.admin)
         self.assertFalse(self.b._sessions)
 
+    def test_closed_broker_is_terminal(self):
+        token=self.user()
+        self.b.close()
+        self.b.close()
+        self.assertFalse(self.b._sessions)
+        self.assertFalse(self.b._attempts)
+        self.assertFalse(self.b._global_attempts)
+        for username,password in [('admin',ADMIN),('testuser',PW)]:
+            with self.assertRaisesRegex(PermissionError,'broker closed'):
+                self.b.login(username,password)
+        for value in (token,self.admin):
+            with self.assertRaisesRegex(PermissionError,'broker closed'):
+                self.b.clients(value)
+        new=AccessBroker(self.w,self.r)
+        try:
+            self.assertEqual(len(new.clients(new.login('admin',ADMIN))),2)
+        finally:new.close()
+
+    def test_unknown_actions_fail_closed_for_every_role(self):
+        viewer=self.user('viewer','viewer-a')
+        analyst=self.user('analyst','analyst-a')
+        for token in (viewer,analyst,self.admin):
+            for action in ('delete','export','READ','',None,[],True):
+                with self.subTest(action=action):
+                    with self.assertRaises(PermissionError):
+                        self.b._authorize(token,action,'alpha')
+            with self.assertRaises(PermissionError):
+                self.b._authorize(token,'write')
+        self.assertEqual(self.b._authorize(viewer,'read','alpha'),('viewer','alpha'))
+        self.assertEqual(self.b._authorize(analyst,'write','alpha'),('analyst','alpha'))
+        self.assertEqual(self.b._authorize(self.admin,'admin'),('admin',None))
+
 if __name__=='__main__':unittest.main()
