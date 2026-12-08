@@ -1278,6 +1278,53 @@ class PlannerTests(unittest.TestCase):
             print("OFFLINE_CORRELATION_GUI_OK grouping_non_destructive=true lock_revoked=true")
         finally:root.destroy()
 
+    def test_cbom_projection_and_native_export(self):
+        import tkinter as tk
+        from qryptpath.offline_observation_register import ObservationRegister,encode
+        from qryptpath.offline_cbom import build_cbom,export_cbom
+        fp="a"*64
+        cert=dict(schema="qryptpath-public-certificates-1",total=1,rows=[dict(sha256=fp,public_key_oid="1.2.840.113549.1.1.1",signature_oid="1.2.840.113549.1.1.11")])
+        key=dict(schema="qryptpath-ssh-public-keys-1",total=1,rows=[dict(sha256=fp,key_type="ssh-ed25519",algorithm="ED25519",bits=256)])
+        r=ObservationRegister("lab")
+        for d in (cert,key):r.add("machine-a",encode(d),authorized=True)
+        r.add("machine-b",encode(cert),authorized=True)
+        b=build_cbom(r)
+        self.assertEqual(b["specVersion"],"1.6")
+        self.assertNotIn("dependencies",b)
+        comps=b["components"];refs={c["bom-ref"] for c in comps}
+        self.assertEqual(len(refs),len(comps))
+        self.assertEqual(len(comps),4)
+        x=next(c for c in comps if c["cryptoProperties"]["assetType"]=="certificate")
+        self.assertIn(x["cryptoProperties"]["certificateProperties"]["signatureAlgorithmRef"],refs)
+        self.assertNotIn("subjectPublicKeyRef",x["cryptoProperties"]["certificateProperties"])
+        self.assertEqual(x["hashes"],[dict(alg="SHA-256",content=fp)])
+        self.assertEqual(len(json.loads(next(p["value"] for p in x["properties"] if p["name"]=="qryptpath:observations"))),2)
+        p=self.base/"test.cdx.json"
+        with self.assertRaises(PermissionError):export_cbom(r,p)
+        export_cbom(r,p,plaintext_confirmed=True)
+        self.assertEqual(json.loads(p.read_bytes()),b)
+        with self.assertRaises(FileExistsError):export_cbom(r,p,plaintext_confirmed=True)
+        root=tk.Tk()
+        try:
+            app=build_desktop(root);app.open_editor();e=app.editor
+            e.register_button.invoke();v=e.acquisition
+            v.model.add("machine-a",encode(cert),authorized=True)
+            v.model.add("machine-a",encode(key),authorized=True)
+            v.review_filter.set("Expirés");v.refresh()
+            self.assertEqual(len(v.tree.get_children()),0)
+            output=self.base/"gui.cdx.json"
+            with patch("tkinter.messagebox.askyesno",return_value=True),patch("tkinter.filedialog.asksaveasfilename",return_value=str(output)):
+                v.export_cbom()
+            self.assertEqual(len(json.loads(output.read_bytes())["components"]),4)
+            blocked=self.base/"blocked.cdx.json"
+            def revoke(*args,**kwargs):
+                app.lock();return str(blocked)
+            with patch("tkinter.messagebox.askyesno",return_value=True),patch("tkinter.filedialog.asksaveasfilename",side_effect=revoke):
+                v.export_cbom()
+            self.assertFalse(blocked.exists())
+            print("OFFLINE_CBOM_GUI_OK full_register=true stale_export_refused=true")
+        finally:root.destroy()
+
     def test_native_window_and_stale_export(self):
         import tkinter as tk
         root=tk.Tk()
