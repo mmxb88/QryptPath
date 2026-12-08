@@ -22,6 +22,7 @@ on:
       - 'qryptpath/offline_ssh_keys.py'
       - 'qryptpath/offline_collection.py'
       - 'qryptpath/offline_pki.py'
+      - 'qryptpath/offline_observation_review.py'
       - 'qryptpath/msp_tls_discovery.py'
       - 'qryptpath/tls_evidence.py'
       - 'tests/msp_tls_discovery_lab.py'
