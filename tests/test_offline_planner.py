@@ -1125,6 +1125,31 @@ class PlannerTests(unittest.TestCase):
             print("OFFLINE_REGISTER_MERGE_GUI_OK wrong_password_refused=true deduplicated=true lock_revoked=true")
         finally:root.destroy()
 
+    def test_extended_windows_pki_metadata(self):
+        import sys
+        from qryptpath.offline_pki import collect,parse_snapshot,encode,SCHEMA
+        from qryptpath.offline_observation_register import ObservationRegister
+        row=dict(sha256="a"*64,public_key_oid="1.2.840.113549.1.1.1",signature_oid="1.2.840.113549.1.1.11",
+                 key_bits=2048,not_before="2020-01-01T00:00:00Z",not_after="2030-01-01T00:00:00Z",ca_declared=True,key_usage_mask=6)
+        d=dict(schema=SCHEMA,location="LocalMachine",store="Root",total=1,rows=[row])
+        self.assertFalse(parse_snapshot(encode(d))["usage_verified"])
+        for change in (dict(key_bits=True),dict(not_after="2019-01-01T00:00:00Z"),dict(key_usage_mask=256),dict(ca_declared=1)):
+            with self.assertRaises(ValueError):parse_snapshot(encode(dict(d,rows=[dict(row,**change)])))
+        with self.assertRaises(PermissionError):collect("LocalMachine","Root")
+        r=ObservationRegister("test")
+        r.add("machine-a",encode(d),authorized=True)
+        self.assertEqual(r.snapshot()["rows"][0]["detail"]["key_bits"],2048)
+        if sys.platform!="win32":self.skipTest("native Windows PKI")
+        actual=collect("LocalMachine","Root",authorized=True)
+        self.assertGreater(actual["total"],0)
+        sized=[x for x in actual["rows"] if x["key_bits"] is not None]
+        self.assertGreater(len(sized),0)
+        self.assertTrue(all(x["not_before"]<=x["not_after"] for x in actual["rows"]))
+        self.assertTrue(all(set(x)==set(row) for x in actual["rows"]))
+        r.add("machine-b",encode(actual),authorized=True)
+        self.assertEqual(len(r.snapshot()["rows"]),1+actual["total"])
+        print("OFFLINE_REAL_PKI_OK count="+str(actual["total"])+" sizes_observed="+str(len(sized))+" metadata_only=true register_import=true")
+
     def test_native_window_and_stale_export(self):
         import tkinter as tk
         root=tk.Tk()
