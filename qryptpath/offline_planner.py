@@ -184,6 +184,7 @@ def build_desktop(root):
             self.authorized = tk.BooleanVar(master=root,value=False)
             self.language = tk.StringVar(master=root,value="fr")
             self.generation = 0
+            self.editor_window = None
             self.status = tk.StringVar(value="Choisissez un inventaire CSV ou JSON, ou créez le modèle fictif.")
             self.summary = tk.StringVar(value="Aucun inventaire analysé.")
             outer = ttk.Frame(root, padding=20)
@@ -197,6 +198,8 @@ def build_desktop(root):
             ttk.Entry(controls,textvariable=self.file,state="readonly").grid(row=0,column=1,sticky="ew",padx=6)
             ttk.Button(controls,text="Parcourir…",command=self.choose).grid(row=0,column=2,padx=3)
             ttk.Button(controls,text="Modèle CSV fictif",command=self.template).grid(row=0,column=3,padx=3)
+            self.editor_button=ttk.Button(controls,text="Éditer un inventaire…",command=self.open_editor)
+            self.editor_button.grid(row=1,column=2,columnspan=2,sticky="e",padx=3)
             ttk.Label(controls,text="Client / périmètre (CSV)").grid(row=1,column=0,sticky="w",pady=5)
             self.tenant_entry=ttk.Entry(controls,textvariable=self.tenant)
             self.tenant_entry.grid(row=1,column=1,sticky="ew",padx=6,pady=5)
@@ -255,6 +258,25 @@ def build_desktop(root):
                 self.file.set(p)
                 self.tenant_entry.configure(state="normal" if Path(p).suffix.lower()==".csv" else "disabled")
 
+        def open_editor(self):
+            if self.editor_window is not None:
+                self.editor_window.lift();return
+            from .offline_inventory_editor import build_editor
+            w=tk.Toplevel(self.root)
+            self.editor_window=w
+            w.transient(self.root)
+            def destroyed(event):
+                if event.widget is w:self.editor_window=None
+            w.bind("<Destroy>",destroyed,add="+")
+            def saved(path):
+                self.authorized.set(False)
+                self.tenant.set("")
+                self.file.set(path)
+                self.tenant_entry.configure(state="disabled")
+                self.status.set("Nouvel inventaire sélectionné. Confirmez l’autorisation puis analysez.")
+            self.editor=build_editor(w,saved)
+            w.grab_set()
+
         def template(self):
             p=filedialog.asksaveasfilename(parent=self.root,defaultextension=".csv",filetypes=[("CSV","*.csv")])
             if not p:return
@@ -308,6 +330,9 @@ def build_desktop(root):
             self.status.set("Session effacée de l'interface ; aucun fichier supprimé.")
 
         def close(self):
+            if self.editor_window is not None:
+                self.editor_window.lift()
+                return
             self.reset()
             self.root.destroy()
 
