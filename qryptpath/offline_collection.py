@@ -25,6 +25,7 @@ FIELDS={
     "public-certificates":{"path"},
     "ssh-public-keys":{"path"},
     "windows-certificates":{"location","store"},
+    "windows-pki":{"location","store"},
 }
 
 def parse_manifest(raw):
@@ -42,7 +43,7 @@ def parse_manifest(raw):
             if type(p) is not str or not 1<=len(p)<=1024 or any(ord(c)<32 for c in p) or not Path(p).is_absolute() or p.startswith(("//","\\\\")):
                 raise ValueError("explicit absolute local path required")
             if ".." in Path(p).parts:raise ValueError("parent traversal refused")
-        if t["kind"]=="windows-certificates" and (t["location"] not in ("CurrentUser","LocalMachine") or t["store"] not in ("My","CA","Root")):raise ValueError("unsupported store")
+        if t["kind"] in ("windows-certificates","windows-pki") and (t["location"] not in ("CurrentUser","LocalMachine") or t["store"] not in ("My","CA","Root")):raise ValueError("unsupported store")
         key=encode(t)
         if key in seen:raise ValueError("duplicate task")
         seen.add(key)
@@ -61,6 +62,9 @@ def collect_manifest(raw,*,authorized=False):
             elif kind=="dpkg":result=read_dpkg(t["path"],authorized=True)
             elif kind=="public-certificates":result=collect_cert(t["path"],authorized=True)
             elif kind=="ssh-public-keys":result=collect_ssh(t["path"],authorized=True)
+            elif kind=="windows-pki":
+                from .offline_pki import collect
+                result=collect(t["location"],t["store"],authorized=True)
             else:result=CertificateAcquisition().collect(t["location"],t["store"],authorized=True)
             register.add(d["machine"],encode(result),authorized=True)
         return register
