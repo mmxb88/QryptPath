@@ -29,6 +29,8 @@ def parse_kex(source: str, text: str) -> dict:
         raise ValueError('invalid evidence input')
     if any(ord(c) < 32 and c not in '\r\n' for c in text) or '\x7f' in text:
         raise ValueError('control character')
+    if '\r' in text.replace('\r\n', ''):
+        raise ValueError('bare carriage return')
     lines = text.splitlines()
     if source == 'capability':
         names = lines
