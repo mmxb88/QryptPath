@@ -8,7 +8,7 @@
 
 The post-quantum transition requires more than identifying classical algorithms. Teams must understand which services depend on them, when sensitive data may be exposed, which replacements are compatible, what resources are available and how to preserve a trustworthy record of decisions.
 
-QryptPath addresses those questions through four complementary capabilities. For evaluation today, start with the Windows pilot: import an inventory, review dependency-based timing exposure, compare revisions and export a report. Advanced capabilities below describe research, not additional features of that binary.
+QryptPath addresses those questions through four complementary capabilities. For evaluation today, start with the [guided public assessment](docs/MSP-EVALUATION-PATH.md) using the portable planning engine, or use the separate Windows pilot to import an inventory, review dependency-based timing exposure, compare revisions and export a report. Advanced capabilities below describe research, not additional features of that binary.
 
 ## Understand. Plan. Assure.
 
@@ -70,7 +70,7 @@ The Windows pilot is a portable, unsigned, single-operator evaluation release. V
 
 ## Evaluate with your team
 
-Start with the published Windows pilot and fictional inventory. Identify the assessment decision you want to improve, review the resulting report, and tell us which workflow is missing. We welcome feedback from MSPs, infrastructure and security teams.
+Start with the [guided evaluation (EN/FR)](docs/MSP-EVALUATION-PATH.md) using the public source engine or the separate published Windows pilot and fictional inventory. Identify the assessment decision you want to improve, review the resulting report, and tell us which workflow is missing. We welcome non-binding interest in future guided evaluations, training and MSP integration.
 
 [Share evaluation feedback (EN/FR)](https://github.com/mmxb88/QryptPath/issues/new?template=msp-evaluation.yml) · [Evaluation guide](docs/WINDOWS-PILOT-EVALUATION.md).
 
@@ -82,7 +82,7 @@ Feedback is public. Do not submit client data, credentials, real infrastructure 
 
 ## Français
 
-QryptPath est une plateforme open source d’aide à la décision pour la migration cryptographique et post-quantique. Il associe inventaire, analyse des dépendances, scénarios de transition post-quantique, recherche d’interopérabilité et conservation protégée des preuves. Le pilote Windows est disponible pour évaluation locale; les mécanismes avancés restent des profils de recherche distincts. [Découvrir QryptPath en français](https://mmxb88.github.io/QryptPath/fr.html).
+QryptPath est une plateforme open source d’aide à la décision pour la migration cryptographique et post-quantique. Il associe inventaire, analyse des dépendances, scénarios de transition post-quantique, recherche d’interopérabilité et conservation protégée des preuves. Le pilote Windows est disponible pour évaluation locale; les mécanismes avancés restent des profils de recherche distincts. [Découvrir QryptPath en français](https://mmxb88.github.io/QryptPath/fr.html) · [Évaluer QryptPath](docs/MSP-EVALUATION-PATH.md).
 
 ## Authorship
 
