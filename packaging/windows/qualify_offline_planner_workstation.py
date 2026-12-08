@@ -9,10 +9,11 @@ import json
 import os
 import platform
 import re
+import shutil
 import sys
 from pathlib import Path
 from qualify_a10_workstation import preflight,require,fresh_root,command
-from derive_local_suite_runtime import inventory
+from derive_local_suite_runtime import inventory, OMIT, restricted_environment
 
 REMOTE="https://github.com/mmxb88/QryptPath.git"
 LOCK="packaging/windows/offline-planner-build-locked.txt"
@@ -23,6 +24,37 @@ REQUIRED={"synthetic_only":True,"native_tk":True,"assets":5,"critical_path_month
           "production_qualified":False,"acquisition_views":7,"register_observations":6,
           "register_footer_visible":True,"register_encrypted_reopen":True,
           "register_merge_deduplicated":True,"cbom_components":6,"correlated_groups":1}
+
+def qualify_portable(package, before, root, expected_diagnostic):
+    """Test locally rebuilt portable runtime; not the historical notice ZIP."""
+    observed={n for n in before if Path(n).name.lower().startswith(
+        ("api-ms-win-", "vcruntime", "ucrtbase"))}
+    require(observed==OMIT and len(observed)==45, "unexpected Microsoft runtime layout")
+    retained={n:r for n,r in before.items() if n not in observed}
+    require(len(retained)==38, "unexpected portable file count")
+    destination=root/"portable-runtime"
+    destination.mkdir(exist_ok=False)
+    for name in sorted(retained):
+        target=destination/name
+        target.parent.mkdir(parents=True,exist_ok=True)
+        with (package/name).open("rb") as src,target.open("xb") as dst:
+            shutil.copyfileobj(src,dst)
+    require(inventory(destination)==retained and inventory(package)==before,
+            "portable copy mismatch")
+    diagnostic=root/"portable-diagnostic.json"
+    require(not diagnostic.exists(), "new portable diagnostic required")
+    import subprocess
+    subprocess.run([str(destination/"QryptPath.exe"),"--synthetic-diagnostic",str(diagnostic)],
+                   cwd=destination,env=restricted_environment(),check=True,timeout=120)
+    raw=diagnostic.read_bytes()
+    require(json.loads(raw)==expected_diagnostic, "portable diagnostic mismatch")
+    require(inventory(destination)==retained and inventory(package)==before,
+            "runtime changed during portable diagnostic")
+    return dict(runtime_files=len(retained), omitted_files=len(observed),
+                retained=retained, omitted={n:before[n] for n in sorted(observed)},
+                diagnostic_sha256=hashlib.sha256(raw).hexdigest(),
+                system_path_only=True, requires_system_vc_x64=True,
+                historical_notice_zip_tested=False)
 
 def qualify(git,output,source):
     require(re.fullmatch("[0-9a-f]{40}",source) is not None,"exact reviewed commit required")
@@ -54,14 +86,15 @@ def qualify(git,output,source):
     result=json.loads(raw)
     require(result==REQUIRED,"frozen synthetic diagnostic mismatch")
     require(inventory(package)==before,"runtime changed during diagnostic")
-    receipt=dict(schema="qryptpath-standalone-independent-source-qualification-1",source=source,
+    portable=qualify_portable(package,before,root,result)
+    receipt=dict(schema="qryptpath-standalone-independent-source-qualification-2",source=source,
                  architecture=platform.machine(),windows_version=platform.version(),python=platform.python_version(),
                  executable_sha256=before[exe.name]["sha256"],file_count=len(before),files=before,
                  diagnostic_sha256=hashlib.sha256(raw).hexdigest(),diagnostic=result,
-                 independent_source_build=True,manual_gui_evaluation_complete=False,
+                 independent_source_build=True,portable_runtime=portable,manual_gui_evaluation_complete=False,
                  clean_workstation_verified=False,license_review_complete=False,redistribution_authorized=False)
     with (root/"qualification.json").open("x",encoding="utf-8") as f:json.dump(receipt,f,sort_keys=True,indent=2)
-    print("Independent synthetic build passed. Review qualification.json and perform manual GUI evaluation. No binary distribution authorized.")
+    print("Independent synthetic full and portable builds passed. Review qualification.json and perform manual GUI evaluation. No binary distribution authorized.")
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
