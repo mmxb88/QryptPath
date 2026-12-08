@@ -256,6 +256,26 @@ The attribution-bearing ZIP qualification [48165254073](https://github.com/mmxb8
 
 Outstanding native provenance gaps include versionless libffi and libtommath PE resources and the exact embedded versions in _bz2, _lzma and _zstd. Those extensions report the CPython version, not the linked component version. The XZ candidate COPYING file describes mixed licensing and requires checking applicable individual source files; the CPython LICENSE candidate is not a substitute for every embedded third-party notice. The zlib-ng compatibility version does not identify the exact upstream release. Do not treat any of these remaining candidates as cleared merely because their text and hashes are preserved.
 
+
+### Exact CPython source configuration and notice continuity
+
+The attribution retention qualification [48167315002](https://github.com/mmxb88/QryptPath/actions/runs/48167315002) passed all stages. Artifact 16221640634 (69 entries, 423,864 bytes) was independently downloaded, SHA-256 verified as `1ab4e7fadd73b02faa505b264781d9e76458765ad69953f99bcb2efbe17ab9f2` and CRC checked. Its actual extracted standalone attribution JSON is 29,572 bytes, SHA-256 `6ff504036ff779f594240e18b055eab1ad5a9d24a7cb09403600a0991180e8ae`, identical to the receipt. The laboratory ZIP is 17,377,628 bytes with SHA-256 `ff9c2b4d2c0fc69efdfb7e6d7bb84de1fdf735ab0cb6aae1d387f1112dbb70ce`; it was not published.
+
+Source review used CPython tag v3.14.10 resolved to [b703b2c5e704341d61e367b9b940b77ed11dded0](https://github.com/python/cpython/tree/b703b2c5e704341d61e367b9b940b77ed11dded0), not the moving main branch. The reviewed [get_externals.bat](https://github.com/python/cpython/blob/b703b2c5e704341d61e367b9b940b77ed11dded0/PCbuild/get_externals.bat) and [python.props](https://github.com/python/cpython/blob/b703b2c5e704341d61e367b9b940b77ed11dded0/PCbuild/python.props) identify the following default Windows dependency versions. Individual project files confirm the relevant compile/link configuration. The source-dependency commits and exact Git blob IDs below were retrieved through GitHub. The Git blob hashes were independently recomputed over the actual notice bytes in the qualified evidence ZIP; seven copies (including the duplicate Tcl libtommath supplement) match.
+
+| Dependency | Source configuration | Exact cpython-source-deps commit | Notice Git blob |
+| --- | --- | --- | --- |
+| bzip2 1.0.8 | _bz2.vcxproj | [0530199](https://github.com/python/cpython-source-deps/tree/05301997b2f9590f49c672cf3dfd3d3dfa7ad521) | LICENSE: 81a37eab7a5be1a34456f38adb74928cc9073e9b |
+| xz 5.2.5 | _lzma.vcxproj / liblzma.vcxproj | [c6bc0c6](https://github.com/python/cpython-source-deps/tree/c6bc0c612605622aaef101a33a751f9de2ecc193) | COPYING: 20e60d5b2427334e1fec6701e7c5ad0da0bc8a5d |
+| zstd 1.5.7 | _zstd.vcxproj | [eef946a](https://github.com/python/cpython-source-deps/tree/eef946ae8cf1591c0e5cc5f43486210768647c2e) | LICENSE: 75800288cc243f164b9d130f125e2ffae28f8e39 |
+| zlib-ng 2.2.4 | zlib-ng.vcxproj | [a502e04](https://github.com/python/cpython-source-deps/tree/a502e047655c31db29601def76ad6539acacf43d) | LICENSE.md: e866d7ac18620a2229727e3a0512ab688176cbd8 |
+| libffi 3.4.4 | _ctypes.vcxproj imports libffi.props | [73b247f](https://github.com/python/cpython-source-deps/tree/73b247f34ef3ae1859b8c2c34d321d34ebc5db15) | LICENSE: 75d1bce11f9118ccfd96b24a2e49af078da1b469 |
+| libtommath 1.3.0 vendored in Tcl 9.0.4.0 | Tcl source snapshot makefile_include.mk and CMakeLists.txt | [53c758c](https://github.com/python/cpython-source-deps/tree/53c758cbf2cc178b359abc03fdd912c5e66ed74f) | libtommath/LICENSE: b23b3c8672b1937923c7f800b5f1d0ddd1c6cc28 |
+
+Reviewed CPython Git blobs: get_externals.bat bc187e7d5653e89ac5818903dedb22bff5c34a7b; python.props e255ac58c98d3ce14a7df66eaa24d3594f13d170; _bz2.vcxproj e0dc6ec187a08d4b7afe95ccfee47b36760f89ce; _lzma.vcxproj 40107d4b76cd53b339a1acba0885e72449743f6b; liblzma.vcxproj 9793869232849596ef99413d7737ac8a73549d12; _zstd.vcxproj 6f91b8d05cca20b7eb648c6a8b906ed086cf2eb6; _ctypes.vcxproj 63d5fa49cd4e17acd12ac8392e68f443b1e0f59a; tcltk.props 1ab8e96122aa2a999584ad6fbc7a40659f3e9bd5; zlib-ng.vcxproj de1698ae718473a43da20965c4229bb0d71583e7. Tcl vendored makefile_include.mk df51a1238e039ce705f9efa75eaa181a18d6726c and CMakeLists.txt 0b84e7959def971483775e582acdd692f4d3e12c both declare libtommath 1.3.0.
+
+This resolves the source-configuration version and notice-text questions for these components, but not a complete source-to-binary build attestation: default project settings can be overridden and the PE metadata does not attest to every statically linked source. XZ COPYING describes liblzma as public domain, but other parts of XZ have different terms. Review the actual compilation units and applicable license headers, including bundled helpers, before making a license conclusion. No release authorization is granted.
+
 ## CSV fields
 
 | Field | Meaning |
