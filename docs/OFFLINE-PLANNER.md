@@ -165,7 +165,13 @@ Replace the example values with the authorized server and configuration naming c
 
 References: [MS-CRTD minimum key size](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-crtd/58943ff1-024f-46f3-8a6f-baae06de8351), [MS-CRTD syntax option 2](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-crtd/c55ec697-be3f-4117-8316-8895e4399237), [MS-WCCE policy processing](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-wcce/b083a3c4-f57e-4925-b3f8-3dba81dae946).
 
-The source collector and offline adapter require qualification. Tests use synthetic directory objects only; a real authorized domain with AD CS is required to qualify live connectivity, directory permissions and actual policy representation. No directory connection is performed by CI.
+The offline adapter and PowerShell policy projection passed [Windows qualification 48149391506](https://github.com/mmxb88/QryptPath/actions/runs/48149391506), with 45 tests. Tests use synthetic directory objects only; a real authorized domain with AD CS is required to qualify live connectivity, directory permissions and actual policy representation. No directory connection is performed by CI.
+
+## Fingerprint correlation
+
+Select **Regrouper par empreinte** in the observation register to switch from the individual-observation table to the correlated view. The view groups reported X.509 certificate fingerprints from certificate stores, public certificate files and TLS observations. SSH public-key fingerprints occupy a distinct namespace. All normalized occurrences, source hashes and machine aliases are retained. Select a group to examine the original observations and contradictions in reported OIDs, key sizes, validity intervals and other comparable metadata.
+
+The correlation uses exact reported SHA-256 fingerprints, not similar names, and does not authenticate imported metadata. A TLS observation may have been made from a different machine than the endpoint. A matching certificate is not proof of shared private-key custody, application dependency or simultaneous deployment. Conflicting reports are preserved rather than overwritten. Grouped views do not alter the register; filters apply only in the individual-observation view. Package-to-process and AD CS policy-to-certificate relationships are not inferred automatically. The new correlation view awaits qualification.
 
 ## CSV fields
 
