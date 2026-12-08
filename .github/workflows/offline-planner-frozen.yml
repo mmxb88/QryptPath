@@ -56,7 +56,7 @@ jobs:
             if ($p.ExitCode -ne 0 -or -not (Test-Path $receipt)) { throw 'frozen diagnostic refused' }
           } finally { if (-not $p.HasExited) { $p.Kill() } }
           $r=Get-Content $receipt -Raw | ConvertFrom-Json
-          if ($r.assets -ne 5 -or $r.critical_path_months -ne 18 -or $r.alternative_months -ne 12 -or $r.critical_rows -ne 3 -or $r.encrypted_reopen -ne $true -or $r.wrong_password_refused -ne $true -or $r.lock_cleared -ne $true -or $r.original_preserved -ne $true -or $r.native_tk -ne $true -or $r.production_qualified -ne $false -or $r.synthetic_only -ne $true -or $r.acquisition_views -ne 7 -or $r.register_observations -ne 6 -or $r.register_encrypted_reopen -ne $true -or $r.register_merge_deduplicated -ne $true -or $r.cbom_components -ne 6 -or $r.correlated_groups -ne 1) { throw 'unexpected diagnostic' }
+          if ($r.assets -ne 5 -or $r.critical_path_months -ne 18 -or $r.alternative_months -ne 12 -or $r.critical_rows -ne 3 -or $r.encrypted_reopen -ne $true -or $r.wrong_password_refused -ne $true -or $r.lock_cleared -ne $true -or $r.original_preserved -ne $true -or $r.native_tk -ne $true -or $r.production_qualified -ne $false -or $r.synthetic_only -ne $true -or $r.acquisition_views -ne 7 -or $r.register_observations -ne 6 -or $r.register_footer_visible -ne $true -or $r.register_encrypted_reopen -ne $true -or $r.register_merge_deduplicated -ne $true -or $r.cbom_components -ne 6 -or $r.correlated_groups -ne 1) { throw 'unexpected diagnostic' }
           $p=Start-Process -FilePath $exe -PassThru
           try {
             $limit=(Get-Date).AddSeconds(30)
