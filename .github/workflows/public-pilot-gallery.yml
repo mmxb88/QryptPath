@@ -1,0 +1,88 @@
+name: QryptPath published pilot gallery capture
+on:
+  push:
+    branches: [launch/msp-evaluation-path]
+    paths: ['.github/workflows/public-pilot-gallery.yml']
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: windows-2022
+    timeout-minutes: 5
+    steps:
+      - name: Download and verify exact published Windows pilot
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $url='https://github.com/mmxb88/QryptPath/releases/download/v0.1.0-msp-pilot.1-win-lts/QryptPath-MSP-pilot.1-win-lts-x64.zip'
+          Invoke-WebRequest -Uri $url -OutFile pilot.zip
+          if ((Get-Item pilot.zip).Length -ne 15330265 -or (Get-FileHash pilot.zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne '9c9558fdec2326d682400962df7a0dbacf8c9fa9a70bfdc9d01baec648b562fb') { throw 'Public archive digest mismatch' }
+          Expand-Archive -LiteralPath pilot.zip -DestinationPath pilot
+      - name: Capture only the actual public pilot window
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          Add-Type -AssemblyName System.Drawing
+          Add-Type -TypeDefinition @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class NativeCapture {
+            [StructLayout(LayoutKind.Sequential)]
+            public struct RECT { public int L,T,R,B; }
+            [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string cls,string title);
+            [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd,out RECT rect);
+            [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd,IntPtr dc,uint flags);
+            [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd,uint msg,IntPtr w,IntPtr l);
+          }
+          '@
+          $exe=@(Get-ChildItem pilot -Recurse -File -Filter QryptPath.exe)
+          if ($exe.Count -ne 1) { throw 'Expected one public executable' }
+          $p=Start-Process -FilePath $exe[0].FullName -WorkingDirectory $exe[0].DirectoryName -PassThru
+          try {
+            $hwnd=[IntPtr]::Zero
+            $deadline=[DateTime]::UtcNow.AddSeconds(30)
+            while ([DateTime]::UtcNow -lt $deadline) {
+              $p.Refresh()
+              if ($p.HasExited) { throw 'Public application exited early' }
+              $candidate=[NativeCapture]::FindWindow($null,'QryptPath | MSP Pilot')
+              if ($candidate -ne [IntPtr]::Zero) {
+                [uint32]$owner=0
+                [void][NativeCapture]::GetWindowThreadProcessId($candidate,[ref]$owner)
+                if ($owner -eq $p.Id) { $hwnd=$candidate; break }
+              }
+              Start-Sleep -Milliseconds 250
+            }
+            if ($hwnd -eq [IntPtr]::Zero) { throw 'Exact process-owned window unavailable' }
+            Start-Sleep -Milliseconds 750
+            $r=New-Object NativeCapture+RECT
+            if (-not [NativeCapture]::GetWindowRect($hwnd,[ref]$r)) { throw 'Window dimensions unavailable' }
+            $w=$r.R-$r.L; $h=$r.B-$r.T
+            if ($w -lt 700 -or $h -lt 480 -or $w -gt 3000 -or $h -gt 2000) { throw 'Unexpected window dimensions' }
+            $bitmap=New-Object System.Drawing.Bitmap($w,$h)
+            try {
+              $graphics=[System.Drawing.Graphics]::FromImage($bitmap)
+              try {
+                $dc=$graphics.GetHdc()
+                try { if (-not [NativeCapture]::PrintWindow($hwnd,$dc,2)) { throw 'Native window capture refused' } }
+                finally { $graphics.ReleaseHdc($dc) }
+              } finally { $graphics.Dispose() }
+              $colors=[System.Collections.Generic.HashSet[int]]::new()
+              for ($x=0;$x -lt $w;$x+=7) { for ($y=0;$y -lt $h;$y+=7) { [void]$colors.Add($bitmap.GetPixel($x,$y).ToArgb()) } }
+              if ($colors.Count -lt 16) { throw 'Blank or incomplete candidate capture' }
+              New-Item -ItemType Directory -Path gallery | Out-Null
+              $png=Join-Path (Resolve-Path gallery).Path 'qryptpath-public-pilot-window.png'
+              $bitmap.Save($png,[System.Drawing.Imaging.ImageFormat]::Png)
+              [ordered]@{release='v0.1.0-msp-pilot.1-win-lts';archive_sha256='9c9558fdec2326d682400962df7a0dbacf8c9fa9a70bfdc9d01baec648b562fb';capture_sha256=(Get-FileHash $png -Algorithm SHA256).Hash.ToLowerInvariant();width=$w;height=$h;window_only=$true;visual_review_complete=$false} | ConvertTo-Json | Set-Content -Encoding utf8 gallery/capture.json
+              Write-Output "PUBLIC_PILOT_CAPTURE_OK width=$w height=$h visual_review_complete=false"
+            } finally { $bitmap.Dispose() }
+            [void][NativeCapture]::PostMessage($hwnd,16,[IntPtr]::Zero,[IntPtr]::Zero)
+            if (-not $p.WaitForExit(15000)) { throw 'Window close timed out' }
+          } finally { $p.Refresh(); if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force } }
+      - name: Retain actual window capture and receipt only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: QryptPath-public-pilot-gallery-review
+          path: gallery/
+          if-no-files-found: error
+          retention-days: 14
