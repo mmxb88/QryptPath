@@ -18,11 +18,21 @@ def member_hash(z,m):
     if m.file_size>128*1024*1024:raise ValueError("member capacity")
     with z.open(m) as f:return hashlib.file_digest(f,"sha256").hexdigest()
 
-def main(package,receipt,wheels,lock,out):
+def main(package,receipt,wheels,lock,out,profile="local-suite"):
+    if profile not in ("local-suite","offline-planner"):raise ValueError("unsupported review profile")
     package=Path(package).absolute()
     receipt=Path(receipt)
-    report=json.loads(receipt.read_text(encoding="utf-8"))
-    expected=report["retained"]
+    report=json.loads(receipt.read_text(encoding="utf-8-sig"))
+    if profile=="offline-planner":
+        if report["native_window"] is not True or type(report["files"]) is not list:raise ValueError("frozen evidence required")
+        expected={r["path"]:dict(size=r["bytes"],sha256=r["sha256"]) for r in report["files"]}
+        if len(expected)!=len(report["files"]) or expected["QryptPath.exe"]["sha256"]!=report["exe_sha256"]:raise ValueError("runtime receipt mismatch")
+        source=report["source_commit"]
+        executable="QryptPath.exe"
+    else:
+        expected=report["retained"]
+        source=report["source"]
+        executable="QryptPath-MSP-Local.exe"
     if report["redistribution_authorized"] is not False or inventory(package)!=expected:
         raise ValueError("retained package mismatch")
     lock=Path(lock)
@@ -32,7 +42,7 @@ def main(package,receipt,wheels,lock,out):
         m=re.fullmatch(r"([a-z0-9-]+)==([0-9.]+) --hash=sha256:([0-9a-f]{64})",line)
         if not m or m[1] in pins:raise ValueError("lock syntax refused")
         pins[m[1]]=(m[2],m[3])
-    if len(pins)!=11:raise ValueError("eleven locked wheels required")
+    if len(pins)!=(10 if profile=="offline-planner" else 11):raise ValueError("locked wheel count mismatch")
     out=Path(out)
     out.mkdir(exist_ok=False)
     notices=out/"notice-candidates";notices.mkdir()
@@ -96,7 +106,7 @@ def main(package,receipt,wheels,lock,out):
         pe=inspect_pe(package/name,dict(bytes=rec["size"],sha256=h))
         native_rows.append(dict(path=name,**rec,**pe,wheel_matches=native.get(h,[]),python_runtime_matches=runtime.get(h,[]),
                            license_status="review-required"))
-    carchive,pyz=exe_rows(package/"QryptPath-MSP-Local.exe")
+    carchive,pyz=exe_rows(package/executable)
     base_rows=zip_rows(package/"_internal/base_library.zip")
     # Preserve known source notices as candidates; not an exhaustive legal bundle.
     repo=Path(__file__).resolve().parents[2]
@@ -110,7 +120,7 @@ def main(package,receipt,wheels,lock,out):
         with dest.open("xb") as f:f.write(raw)
         known.append(dict(source=p.relative_to(repo).as_posix(),file=dest.name,sha256=digest(dest),bytes=len(raw)))
     if inventory(package)!=expected:raise ValueError("review changed package")
-    result=dict(schema="qryptpath-local-redistribution-review-1",source=report["source"],
+    result=dict(schema="qryptpath-local-redistribution-review-1",source=source,profile=profile,
         system_runtime_sha256=digest(receipt),requirements_sha256=digest(lock),
         retained_files=expected,native=native_rows,wheels=wheel_rows,
         carchive_entries=carchive,pyz_modules=pyz,base_library_entries=base_rows,
