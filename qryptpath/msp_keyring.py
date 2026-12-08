@@ -36,9 +36,29 @@ def _locked(path):
 
 
 def _state(db):
-    rows = db.execute('SELECT epoch,active,admin,state FROM keyring WHERE id=1').fetchall()
-    if len(rows)!=1: raise ValueError('keyring state missing')
-    return rows[0]
+    rows = db.execute('SELECT id,epoch,active,admin,state FROM keyring LIMIT 2').fetchall()
+    if len(rows) != 1 or rows[0][0] != 1:
+        raise ValueError('keyring state missing or ambiguous')
+    _, epoch, active, admin, state = rows[0]
+    valid_digest = lambda value: type(value) is str and HEX.fullmatch(value) is not None
+    if (type(epoch) is not int or not 1 <= epoch <= 2 * MAX_KEYS
+            or not valid_digest(admin) or not valid_digest(state) or admin == state
+            or (active is not None and not valid_digest(active))):
+        raise ValueError('invalid keyring state')
+    history = db.execute('SELECT digest FROM used_keys LIMIT ?', (MAX_KEYS + 1,)).fetchall()
+    if not 1 <= len(history) <= MAX_KEYS or any(not valid_digest(row[0]) for row in history):
+        raise ValueError('invalid keyring history')
+    used = {row[0] for row in history}
+    if len(used) != len(history) or admin in used or state in used:
+        raise ValueError('invalid keyring history')
+    if active is not None and active not in used:
+        raise ValueError('active key absent from history')
+    # Each admitted key advances the epoch once; each explicit revocation
+    # advances it once more. A revoked final key requires one extra transition.
+    revoked = int(active is None)
+    if not len(used) + revoked <= epoch <= 2 * len(used) - 1 + revoked:
+        raise ValueError('inconsistent keyring epoch')
+    return epoch, active, admin, state
 
 
 class KeyringWitness:
