@@ -32,7 +32,7 @@ ACTIONS = {
 }
 
 
-def read_inventory(raw, fmt, tenant=None):
+def read_inventory(raw, fmt, tenant=None, *, csv_delimiter=","):
     if type(raw) is not bytes or len(raw) > MAX_BYTES:
         raise ValueError("inventory too large or invalid")
     text = raw.decode("utf-8-sig")
@@ -42,19 +42,21 @@ def read_inventory(raw, fmt, tenant=None):
         return json.loads(text, object_pairs_hook=unique_pairs)
     if fmt != "csv" or tenant is None:
         raise ValueError("CSV requires explicit tenant")
-    reader = csv.DictReader(io.StringIO(text, newline=""), strict=True)
+    if csv_delimiter not in (",", ";"):
+        raise ValueError("invalid CSV separator")
+    reader = csv.DictReader(io.StringIO(text, newline=""), delimiter=csv_delimiter, strict=True)
     if reader.fieldnames is None or len(reader.fieldnames) != len(FIELDS) or set(reader.fieldnames) != set(FIELDS):
         raise ValueError("invalid CSV columns")
     rows = []
     for row in reader:
         if len(rows) >= 10000 or None in row or any(v is None for v in row.values()):
-            raise ValueError("invalid CSV row")
+            raise ValueError(f"invalid CSV row at line {reader.line_num}")
         for field in ("duration_months", "confidentiality_months", "criticality"):
             val = row[field]
             if field == "confidentiality_months" and val == "":
                 row[field] = None
             elif not val.isascii() or not val.isdecimal() or len(val) > 4:
-                raise ValueError("invalid CSV integer")
+                raise ValueError(f"invalid CSV integer at line {reader.line_num}: {field}")
             else:
                 row[field] = int(val)
         row["depends_on"] = row["depends_on"].split("|") if row["depends_on"] else []
@@ -62,8 +64,8 @@ def read_inventory(raw, fmt, tenant=None):
     return {"tenant": tenant, "assets": rows}
 
 
-def assess(raw, fmt, horizon, tenant=None):
-    doc = read_inventory(raw, fmt, tenant)
+def assess(raw, fmt, horizon, tenant=None, *, csv_delimiter=","):
+    doc = read_inventory(raw, fmt, tenant, csv_delimiter=csv_delimiter)
     result = plan(doc, horizon)
     source = {a["id"]: a for a in doc["assets"]}
     rows = result["assets"]
