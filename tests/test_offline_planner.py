@@ -339,6 +339,37 @@ class PlannerTests(unittest.TestCase):
             print("OFFLINE_LOCK_REVOCATION_OK stale_editor_export_refused=true stale_comparison_export_refused=true")
         finally:root.destroy()
 
+    def test_dashboard_filters_and_lock(self):
+        import tkinter as tk
+        root=tk.Tk()
+        try:
+            app=build_desktop(root)
+            app.file.set(str(self.csv));app.tenant.set("demo-only");app.authorized.set(True)
+            app.analyze_button.invoke();root.update()
+            self.assertEqual(app.metrics["size"].get(),"5")
+            self.assertEqual(app.metrics["quantum-vulnerable"].get(),"2")
+            self.assertEqual(app.metrics["critical_path"].get(),"18")
+            self.assertIn("demo-only",app.scope.get())
+            self.assertEqual(len(app.distribution.find_all()),4)
+            app.class_filter.set("Vulnérable au quantique")
+            self.assertEqual(len(app.tree.get_children()),2)
+            app.search.set("ECDH")
+            self.assertEqual(len(app.tree.get_children()),1)
+            self.assertEqual(app.visible_count.get(),"1 / 5 actifs affichés")
+            p=self.base/"full-report.json"
+            app.session.export(p,plaintext_confirmed=True)
+            self.assertEqual(json.loads(p.read_text())["inventory_size"],5)
+            app.lock()
+            self.assertIsNone(app.dashboard_data)
+            self.assertEqual(app.metrics["size"].get(),"—")
+            self.assertEqual(app.search.get(),"")
+            self.assertEqual(app.class_filter.get(),"Toutes les classifications")
+            self.assertEqual(len(app.distribution.find_all()),0)
+            self.assertEqual(len(app.tree.get_children()),0)
+            self.assertNotIn("demo-only",app.scope.get())
+            print("OFFLINE_DASHBOARD_NATIVE_OK full_inventory=5 filtered=1 full_export=5 lock_cleared=true")
+        finally:root.destroy()
+
     def test_native_window_and_stale_export(self):
         import tkinter as tk
         root=tk.Tk()
