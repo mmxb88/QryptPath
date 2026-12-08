@@ -47,6 +47,10 @@ def normalize(raw):
     d=json.loads(raw.decode("utf-8-sig"),object_pairs_hook=unique_pairs)
     if type(d) is not dict:raise ValueError("invalid source")
     schema=d.get("schema")
+    if schema=="qryptpath-adcs-templates-1":
+        from .offline_adcs import parse_snapshot
+        r=parse_snapshot(raw)
+        return [dict(kind="adcs-template",identity=x["template_id"],detail={k:v for k,v in x.items() if k!="template_id"}) for x in r["rows"]]
     if schema=="qryptpath-windows-pki-1":
         from .offline_pki import parse_snapshot
         r=parse_snapshot(raw)
@@ -243,7 +247,7 @@ def build_register_view(window,on_draft=None,*,tenant):
             if self.revoked:return
             self.tree.delete(*self.tree.get_children());self.set_detail("")
             r=self.model.snapshot()
-            labels={"pki":"Certificat PKI","ssh-key":"Clé SSH","certificate":"Certificat","component":"Composant","mapping":"Bibliothèque","tls":"TLS observé","tls-refused":"TLS refusé"}
+            labels={"adcs-template":"Modèle AD CS","pki":"Certificat PKI","ssh-key":"Clé SSH","certificate":"Certificat","component":"Composant","mapping":"Bibliothèque","tls":"TLS observé","tls-refused":"TLS refusé"}
             from datetime import datetime,timezone
             from .offline_observation_review import review
             analysis=review(self.model,datetime.now(timezone.utc))
