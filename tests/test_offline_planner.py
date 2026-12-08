@@ -591,6 +591,77 @@ class PlannerTests(unittest.TestCase):
             print("OFFLINE_TLS_GUI_OK explicit_consent=true scope_invalidated=true manual_draft=true lock_revoked=true")
         finally:root.destroy()
 
+    def test_tls_batch_scope_and_cancellation(self):
+        from qryptpath.offline_tls_batch import parse_endpoints,acquire_list
+        import threading
+        endpoints=parse_endpoints(b"host;port\nAlpha.test;443\nbeta.test;8443\n")
+        self.assertEqual(endpoints,(("alpha.test",443),("beta.test",8443)))
+        for raw in (b"host,port\na.test,443\nA.TEST,443\n",b"host,port\n192.168.1.0/24,443\n",
+                    b"host,port\n*.test,443\n",b"host,port\na.test,0\n",b"host,port\n"):
+            with self.assertRaises(ValueError):parse_endpoints(raw)
+        with self.assertRaises(ValueError):parse_endpoints(("host,port\n"+"".join(f"h{i}.test,443\n" for i in range(33))).encode())
+        calls=[]
+        def collector(host,port,*,authorized):
+            calls.append((host,port,authorized))
+            raise OSError("synthetic failure")
+        with self.assertRaises(PermissionError):acquire_list(endpoints,collector=collector)
+        self.assertEqual(calls,[])
+        r=acquire_list(endpoints,authorized=True,collector=collector)
+        self.assertTrue(r["complete"])
+        self.assertEqual(r["attempted"],2)
+        self.assertEqual([x["status"] for x in r["rows"]],["refused","refused"])
+        self.assertEqual(calls,[("alpha.test",443,True),("beta.test",8443,True)])
+        stop=threading.Event();calls.clear()
+        def cancel(host,port,*,authorized):
+            calls.append(host);stop.set();raise OSError("synthetic stop")
+        r=acquire_list(endpoints,authorized=True,collector=cancel,stop=stop)
+        self.assertFalse(r["complete"]);self.assertEqual(r["attempted"],1)
+        self.assertEqual(r["completed"],0);self.assertEqual(calls,["alpha.test"])
+
+    def test_tls_batch_native_review(self):
+        import tkinter as tk
+        import time
+        from datetime import datetime,timezone
+        root=tk.Tk()
+        calls=[]
+        def collector(host,port,*,authorized):
+            calls.append((host,port))
+            if host=="bad.test":raise OSError("synthetic refusal")
+            return dict(schema="qryptpath-msp-tls-observation-1",host=host,port=port,observed_at=datetime.now(timezone.utc).isoformat(),
+                        protocol="TLSv1.3",cipher_suite="TLS_AES_256_GCM_SHA384",certificate_sha256="a"*64,
+                        trust_profile="runtime-default-trust",certificate_hostname_verified=True,handshake_completed=True,
+                        negotiated_key_exchange="X25519",server_handshake_signature="not-observed",key_exchange_classification="classical-group-observed",
+                        pqc_status="unknown",migration_authorized=False,coverage="one-successful-handshake-only")
+        try:
+            app=build_desktop(root);app.open_editor();e=app.editor;e.open_batch(collector)
+            a=e.acquisition
+            p=self.base/"endpoints.csv";p.write_text("host,port\na.test,443\nb.test,443\nbad.test,443\n")
+            with patch("tkinter.filedialog.askopenfilename",return_value=str(p)):a.load()
+            self.assertEqual(len(a.tree.get_children()),3)
+            a.start();self.assertEqual(calls,[])
+            a.consent.set(True);a.start()
+            deadline=time.monotonic()+5
+            while a.pending is not None and time.monotonic()<deadline:
+                root.update();time.sleep(.02)
+            self.assertIsNotNone(a.report)
+            self.assertEqual([r["status"] for r in a.report["rows"]],["observed","observed","refused"])
+            for i in (0,1):
+                a.tree.selection_set(str(i));root.update();a.selection_changed()
+                a.apply_review()
+                self.assertEqual(len(e.model.snapshot()["assets"]),i)
+                a.duration.set("4");a.criticality.set("3");a.apply_review()
+                self.assertEqual(len(e.model.snapshot()["assets"]),i+1)
+                a.apply_review()
+                self.assertEqual(len(e.model.snapshot()["assets"]),i+1)
+            self.assertEqual(len(calls),3)
+            out=self.base/"batch-evidence.json"
+            with patch("tkinter.messagebox.askyesno",return_value=True),patch("tkinter.filedialog.asksaveasfilename",return_value=str(out)):a.export()
+            self.assertEqual(json.loads(out.read_text())["completed"],3)
+            app.lock();self.assertTrue(a.revoked);self.assertIsNone(a.report)
+            self.assertEqual(a.endpoints,());self.assertEqual(e.model.snapshot()["assets"],[])
+            print("OFFLINE_TLS_BATCH_NATIVE_OK observed=2 refused=1 reviewed=2 no_repeat_connections=true lock_revoked=true")
+        finally:root.destroy()
+
     def test_native_window_and_stale_export(self):
         import tkinter as tk
         root=tk.Tk()
