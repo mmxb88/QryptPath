@@ -106,7 +106,34 @@ Choose a public `.pub` file with bare OpenSSH public-key records (one key per li
 python -B -m qryptpath.offline_ssh_keys /etc/ssh/ssh_host_ed25519_key.pub --authorized --output ssh-public.json
 ```
 
-Only select an existing public key file on a machine you are authorized to inspect. No private key files, certificate records, known_hosts format or authorized_keys options are supported. The adapter recognizes RSA, ECDSA and Ed25519, and declares legacy DSA metadata support subject to runtime parser availability. It parses canonical public key encodings, deduplicates fingerprints and retains algorithm, size and SHA-256 fingerprint (hexadecimal), not key bodies or comments. No SSH connection is made. Export the JSON to an approved private directory and import it into the machine's observation register. The supplied metadata remains unverified and does not establish account access, active use, negotiated KEX or session signature algorithms. To create a migration asset, explicitly review the selected signature-key draft and supply the missing assumptions. SSH acquisition is newly integrated and awaits native qualification.
+Only select an existing public key file on a machine you are authorized to inspect. No private key files, certificate records, known_hosts format or authorized_keys options are supported. The adapter recognizes RSA, ECDSA and Ed25519, and declares legacy DSA metadata support subject to runtime parser availability. It parses canonical public key encodings, deduplicates fingerprints and retains algorithm, size and SHA-256 fingerprint (hexadecimal), not key bodies or comments. No SSH connection is made. Export the JSON to an approved private directory and import it into the machine's observation register. The supplied metadata remains unverified and does not establish account access, active use, negotiated KEX or session signature algorithms. To create a migration asset, explicitly review the selected signature-key draft and supply the missing assumptions. SSH public-key acquisition passed [Windows qualification 48142218072](https://github.com/mmxb88/QryptPath/actions/runs/48142218072), 39 tests including real RSA, ECDSA and Ed25519 keys. The legacy DSA parser remains unqualified and its dependency is deprecated.
+
+## One-shot authorized local acquisition
+
+Create a UTF-8 JSON manifest that lists only sources you are authorized to inspect, on the machine where the collector will run. Example for Debian/Ubuntu (adapt the paths and aliases to your own authorized machine):
+
+```json
+{
+  "schema": "qryptpath-local-collection-1",
+  "tenant": "company-a",
+  "machine": "server-a",
+  "tasks": [
+    {"kind": "python"},
+    {"kind": "dpkg", "path": "/var/lib/dpkg/status"},
+    {"kind": "public-certificates", "path": "/etc/ssl/certs/ca-certificates.crt"}
+  ]
+}
+```
+
+On Windows, a task can be `{"kind":"windows-certificates","location":"LocalMachine","store":"Root"}`. SSH tasks specify `{"kind":"ssh-public-keys","path":"/absolute/public-key.pub"}`. All input paths must be explicit absolute paths in an approved local filesystem; mapped drives and mounts are not independently verified as local. No arbitrary commands, recursive discovery, elevation, remote execution or automatic network scanning are supported. Run with the candidate Python source and required dependencies:
+
+```sh
+python -B -m qryptpath.offline_collection manifest.json --authorized --output server-a.qpr
+```
+
+Enter and confirm a passphrase in the interactive terminal. The collector publishes a new encrypted register only after all selected collectors succeed. It does not produce intermediate plaintext snapshot files or retain credentials. A failed task aborts publication rather than silently claiming completeness. The manifest itself remains plaintext and needs appropriate access protection. Use unique, operator-assigned aliases and the same tenant alias for machines belonging to one inventory.
+
+In the editor, open **Registre des observations… → Fusionner un registre chiffré…**. Confirm authorization, choose a collected QPR and enter its passphrase. The original register is unchanged on authentication, validation or size failure. Exact duplicate sources are ignored; distinct machine aliases are preserved. Save the merged register as a new QPR. The existing per-register limits still apply. This is a one-shot collector, not a continuously running managed agent or remote deployment system. Native qualification is pending.
 
 ## CSV fields
 
