@@ -27,7 +27,7 @@ jobs:
           test "$(git -C source hash-object qryptpath/msp_coordinated_backup.py)" = ebb34345fa55a42f5d60fbe145a499059a5b7b81
           test "$(git -C source hash-object qryptpath/core.py)" = 68248716f08f6e76f5d3897ffedc92fe4791985c
           test "$(git -C source hash-object qryptpath/ssh_evidence.py)" = f3e7deb35480e787edc18bd1037c791f7550ba28
-          test "$(git -C source hash-object qryptpath/msp_tls_discovery.py)" = c0f212837e70633ae342a966027d1236ecc4b3c1
+          test "$(git -C source hash-object qryptpath/msp_tls_discovery.py)" = e72a5bb3e72d258306f5b578d78fd93e1dde7413
           test "$(git -C source hash-object qryptpath/msp_tls_draft.py)" = b50a231df9de86e6b16dd39fd9bd570493e56f66
           test "$(git -C source hash-object tests/test_audit_a06_tls.py)" = f3c5baeff11055e358fb10bf933947b840ce160b
           test "$(git -C source hash-object tests/test_audit_portable.py)" = ea7de3643e56890ed5a634449492ebe5c4cd1c68
