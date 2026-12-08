@@ -1,0 +1,95 @@
+name: Repository audit A01-A02 R1
+on:
+  push:
+    branches: [audit/consolidation-a01-r1]
+    paths: ['.github/workflows/repository-audit-a01-r1.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.14.10'
+      - name: Fetch exact audit source and public historical refs
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init repository
+          git -C repository remote add origin https://github.com/mmxb88/QryptPath.git
+          git -C repository fetch --depth=1 --no-tags origin '+refs/heads/*:refs/remotes/origin/*'
+          git -C repository fetch --depth=1 origin '+refs/tags/*:refs/tags/*'
+          git -C repository checkout --detach "$GITHUB_SHA"
+          test "$(git -C repository rev-parse HEAD)" = "$GITHUB_SHA"
+          python --version
+      - name: Execute full portable regression and exact CLI output
+        shell: bash
+        working-directory: repository
+        run: |
+          set -euo pipefail
+          mkdir -p ../audit-evidence
+          python -B -m unittest discover -s tests -v 2>&1 | tee ../audit-evidence/portable-tests.log
+          python -B -m qryptpath examples/synthetic.json --horizon 60 180 > ../audit-evidence/portable-result.json
+          cmp ../audit-evidence/portable-result.json examples/synthetic-result.json
+          sha256sum ../audit-evidence/portable-result.json
+      - name: Index refs and deduplicate branch-tip Python syntax inspection
+        shell: bash
+        working-directory: repository
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import ast, hashlib, json, os, pathlib, subprocess, sys
+          out=pathlib.Path('../audit-evidence')
+          def git(*args):
+              return subprocess.check_output(['git',*args])
+          refs=git('for-each-ref','--format=%(refname) %(objectname)','refs/remotes/origin','refs/tags').decode().splitlines()
+          snapshots={}
+          blobs={}
+          for line in refs:
+              ref,sha=line.split(' ',1)
+              commit=git('rev-parse',ref+'^{commit}').decode().strip()
+              if commit in snapshots:
+                  snapshots[commit]['refs'].append(ref)
+                  continue
+              entries=[]
+              for row in git('ls-tree','-r','-l','-z',commit).split(b'\0'):
+                  if not row: continue
+                  meta,path=row.split(b'\t',1)
+                  mode,kind,oid,size=meta.decode().split()
+                  if kind!='blob': continue
+                  path=path.decode('utf-8','strict')
+                  entry={'path':path,'sha':oid,'size':int(size),'mode':mode}
+                  entries.append(entry)
+                  if path.endswith('.py'):
+                      blobs.setdefault(oid,entry)
+              snapshots[commit]={'refs':[ref],'files':entries}
+          failures=[]
+          for oid,entry in sorted(blobs.items()):
+              try:
+                  raw=git('cat-file','blob',oid)
+                  ast.parse(raw,filename=entry['path'])
+              except (SyntaxError,UnicodeError,ValueError) as exc:
+                  failures.append({'sha':oid,'path':entry['path'],'error':type(exc).__name__,'line':getattr(exc,'lineno',None),'message':str(exc)})
+          report={'audit_commit':os.environ['GITHUB_SHA'],'python':sys.version,'refs':len(refs),'distinct_tip_commits':len(snapshots),'unique_python_blobs':len(blobs),'syntax_findings':failures,'snapshots':snapshots,'scope':'branch and tag tip trees only; syntax parsing is not correctness or security verification'}
+          (out/'ref-inventory.json').write_text(json.dumps(report,sort_keys=True,separators=(',',':')),encoding='utf-8')
+          print('AUDIT_INVENTORY',len(refs),'refs',len(snapshots),'distinct tips',len(blobs),'unique Python blobs',len(failures),'syntax findings')
+          targets={'portable-baseline':'a5d47f1e88e7d4cb0ec89e760b2145778639d84d','site':'55a2247b7faf4cb68ac0b153adffb0df5d3a393d','msp-base':'814a3e24dcf49b5d6bbaf6a3a2f1f122e983b3c1','r2-review':'2029947bf947c7cc8148e58308ea8d77ff7d931e','portable-audit':os.environ['GITHUB_SHA']}
+          manifests={}
+          for label,commit in targets.items():
+              git('cat-file','-e',commit+'^{commit}')
+              dest=out/(label+'.tar.gz')
+              subprocess.run(['git','archive','--format=tar.gz','--output='+str(dest),commit],check=True)
+              manifests[label]={'commit':commit,'bytes':dest.stat().st_size,'sha256':hashlib.sha256(dest.read_bytes()).hexdigest()}
+          (out/'source-archives.json').write_text(json.dumps(manifests,indent=2,sort_keys=True)+'\n')
+          print('AUDIT_SOURCE_ARCHIVES',len(manifests))
+          PY
+      - name: Retain public source inventory and evidence only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: repository-audit-a01-r1
+          path: audit-evidence/
+          retention-days: 2
+          if-no-files-found: error
