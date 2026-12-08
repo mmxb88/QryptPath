@@ -1,0 +1,50 @@
+name: QryptPath public launch smoke
+on:
+  push:
+    branches: [launch/msp-evaluation-path]
+    paths: ['.github/workflows/public-launch-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify deployed pages and public evaluation destinations
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import hashlib, urllib.request
+          from html.parser import HTMLParser
+          from urllib.parse import urlparse
+          class Links(HTMLParser):
+              def __init__(self):
+                  super().__init__(); self.hrefs=[]; self.lang=None
+              def handle_starttag(self,tag,attrs):
+                  a=dict(attrs)
+                  if tag=='html': self.lang=a.get('lang')
+                  if tag=='a' and 'href' in a: self.hrefs.append(a['href'])
+          def get(url):
+              req=urllib.request.Request(url,headers={'User-Agent':'QryptPath-launch-smoke/1','Cache-Control':'no-cache'})
+              with urllib.request.urlopen(req,timeout=20) as r:
+                  assert r.status==200 and urlparse(r.geturl()).scheme=='https'
+                  data=r.read(2*1024*1024+1)
+                  assert 0<len(data)<=2*1024*1024
+                  return data
+          base='https://mmxb88.github.io/QryptPath/'
+          raw='https://raw.githubusercontent.com/mmxb88/QryptPath/10f597920389c2a8ba44745b1880b8dea2ecef81/'
+          guide='https://github.com/mmxb88/QryptPath/blob/main/docs/MSP-EVALUATION-PATH.md'
+          issue='https://github.com/mmxb88/QryptPath/issues/new?template=msp-evaluation.yml'
+          for page,lang in [('index.html','en'),('fr.html','fr')]:
+              actual=get(base+page)
+              expected=get(raw+page)
+              # Pages may inject a generated wrapper; exact bytes are deliberately required.
+              assert actual==expected, 'deployed source mismatch: '+page
+              p=Links();p.feed(actual.decode('utf-8'))
+              assert p.lang==lang and guide in p.hrefs and issue in p.hrefs
+              print('PUBLIC_PAGE_OK',page,hashlib.sha256(actual).hexdigest())
+          for path in ['docs/MSP-EVALUATION-PATH.md','docs/QUICKSTART-CLI.md','docs/FIRST-MIGRATION-ASSESSMENT.md','.github/ISSUE_TEMPLATE/msp-evaluation.yml']:
+              get('https://raw.githubusercontent.com/mmxb88/QryptPath/3e246c12f08ed4c06fbaa179fa7a6c3747b57b7e/'+path)
+              print('PUBLIC_DESTINATION_OK',path)
+          print('PUBLIC_LAUNCH_SMOKE_OK pages=2 destinations=4')
+          PY
