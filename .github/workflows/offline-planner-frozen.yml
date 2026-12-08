@@ -40,7 +40,7 @@ jobs:
           & build-env/Scripts/python.exe -B -m unittest discover -s tests -p test_offline_planner.py -v 2>&1 | Tee-Object -FilePath source-tests.txt
           if ($LASTEXITCODE -ne 0) { throw 'regression failed' }
           if (Select-String -Path source-tests.txt -Pattern 'invalid command name|Exception in Tkinter callback|Traceback' -Quiet) { throw 'unexpected Tk or Python diagnostic' }
-          & build-env/Scripts/python.exe -I -m PyInstaller --noconfirm --clean --onedir --windowed --noupx --name QryptPath --paths . packaging/windows/offline_planner_launcher.py
+          & build-env/Scripts/python.exe -I -m PyInstaller --noconfirm --clean --onedir --windowed --noupx --name QryptPath --paths . --add-data "collectors/msp_windows_certificates_v2.ps1:collectors" packaging/windows/offline_planner_launcher.py
           if ($LASTEXITCODE -ne 0) { throw 'freeze failed' }
       - name: Exercise frozen executable and native window
         shell: pwsh
@@ -69,6 +69,7 @@ jobs:
             if (-not $p.CloseMainWindow()) { throw 'native close refused' }
             if (-not $p.WaitForExit(15000) -or $p.ExitCode -ne 0) { throw 'native close failed' }
           } finally { if (-not $p.HasExited) { $p.Kill() } }
+          if (-not (Test-Path dist/QryptPath/_internal/collectors/msp_windows_certificates_v2.ps1 -PathType Leaf)) { throw 'Bundled acquisition collector missing' }
           $files=@(Get-ChildItem dist/QryptPath -Recurse -File)
           $inventory=@($files | ForEach-Object { @{path=$_.FullName.Substring((Resolve-Path dist/QryptPath).Path.Length+1).Replace('\','/');bytes=$_.Length;sha256=(Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()} })
           @{source_commit=$env:GITHUB_SHA;exe_sha256=(Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant();files=$inventory;native_window=true;redistribution_authorized=$false} | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 evidence/runtime.json
