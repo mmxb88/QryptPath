@@ -6,6 +6,7 @@ on:
       - '.github/workflows/repository-audit-a07-rekey.yml'
       - 'qryptpath/msp_backup_rekey.py'
       - 'tests/sqlcipher_rekey_lab.py'
+      - 'tests/sqlcipher_rekey_crash_lab.py'
 permissions:
   contents: read
 jobs:
@@ -40,7 +41,7 @@ jobs:
               print('A07_SQLCIPHER',version)
               assert version.startswith('4.20.0')
           total = 0
-          for pattern,n in [('sqlcipher_rekey_lab.py',11),('sqlcipher_registry_lab.py',8)]:
+          for pattern,n in [('sqlcipher_rekey_lab.py',11),('sqlcipher_registry_lab.py',8),('sqlcipher_rekey_crash_lab.py',5)]:
               suite=unittest.defaultTestLoader.discover('tests',pattern=pattern)
               result=unittest.TextTestRunner(verbosity=2).run(suite)
               assert result.wasSuccessful() and result.testsRun==n and not result.skipped
