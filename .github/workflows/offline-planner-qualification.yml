@@ -10,6 +10,9 @@ on:
       - 'qryptpath/offline_scenario.py'
       - 'qryptpath/offline_project.py'
       - 'qryptpath/offline_timeline.py'
+      - 'qryptpath/offline_acquisition.py'
+      - 'qryptpath/msp_discovery_session.py'
+      - 'collectors/msp_windows_certificates_v2.ps1'
       - 'packaging/windows/offline-planner-crypto-locked.txt'
       - 'tests/test_offline_planner.py'
 permissions:
@@ -46,6 +49,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'locked wheel installation refused' }
           python -c "import cryptography; assert cryptography.__version__=='51.0.1'; print('OFFLINE_PROJECT_CRYPTO_OK',cryptography.__version__)"
           if ($LASTEXITCODE -ne 0) { throw 'crypto version mismatch' }
+      - name: Verify actual local read-only certificate acquisition
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          python -B -c "from qryptpath.offline_acquisition import CertificateAcquisition; a=CertificateAcquisition(); r=a.collect('LocalMachine','Root',authorized=True); assert r['total']>0 and r['coverage']=='unknown' and not r['migration_authorized']; assert all(x['usage'] is None and x['duration_months'] is None for x in r['rows']); print('OFFLINE_REAL_WINDOWS_ACQUISITION_OK count='+str(r['total'])+' scope=LocalMachine/Root metadata_only=true raw_not_retained=true')"
+          if ($LASTEXITCODE -ne 0) { throw 'Real Windows certificate acquisition failed' }
       - name: Run standalone planning and native Tk tests
         shell: pwsh
         working-directory: source
