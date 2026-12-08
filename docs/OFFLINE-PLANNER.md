@@ -72,7 +72,19 @@ On Debian/Ubuntu, read the explicitly selected dpkg status database:
 python -B -m qryptpath.offline_crypto_components --dpkg-status /var/lib/dpkg/status --authorized --output linux-components.json
 ```
 
-The selected dpkg file must be an ordinary file of at most 6 MB. Package selection is an explicit finite allowlist/pattern set, including OpenSSL, GnuTLS, libgcrypt, libsodium, OpenSSH and selected Python cryptographic distributions. The collector reads installed package metadata only; it does not start applications or load the detected libraries. In the graphical editor, **Composants…** accepts the JSON snapshot or a selected dpkg status file. In a frozen executable the Python environment refers to its own bundled runtime, not every Python installation on the machine. These observations remain separate from migration assets. Presence and version alone do not establish usage, loaded versions, vulnerable configurations, CVEs or PQC capabilities. The component collector is a new candidate awaiting qualification.
+The selected dpkg file must be an ordinary file of at most 6 MB. Package selection is an explicit finite allowlist/pattern set, including OpenSSL, GnuTLS, libgcrypt, libsodium, OpenSSH and selected Python cryptographic distributions. The collector reads installed package metadata only; it does not start applications or load the detected libraries. In the graphical editor, **Composants…** accepts the JSON snapshot or a selected dpkg status file. In a frozen executable the Python environment refers to its own bundled runtime, not every Python installation on the machine. These observations remain separate from migration assets. Presence and version alone do not establish usage, loaded versions, vulnerable configurations, CVEs or PQC capabilities. The component collector passed [Linux qualification 48134170726](https://github.com/mmxb88/QryptPath/actions/runs/48134170726) with 11 installed packages matching independent dpkg-query metadata and [Windows qualification 48134128863](https://github.com/mmxb88/QryptPath/actions/runs/48134128863) with 30 tests.
+
+## Application shared-library mapping (Linux)
+
+Choose a running process that you are authorized to inspect and that belongs to your own user account. Supply its exact PID and a pseudonymous application alias. Do not elevate privileges to bypass access restrictions.
+
+```sh
+python -B -m qryptpath.offline_process_mappings --pid PID --alias app-a --authorized --output app-mappings.json
+```
+
+Replace PID with the selected process ID. Import the metadata file using **Cartographie applicative…** in the editor. The collector reads only bounded procfs metadata (status, stat and maps), not process memory, environment, command line or private keys. It refuses unstable mappings, changed process identity or mismatched user IDs. Only allowlisted shared-library basenames and the deleted-file indicator are exported, together with the operator's alias. Paths and memory addresses are omitted. A filename does not establish a loaded library's exact version, provenance, cryptographic operations or security. Statically linked and non-allowlisted libraries are outside coverage. A mapping to a deleted file requires review. Imported observations are unverified and do not create planning assets automatically.
+
+This new candidate feature requires real Linux and native Windows import qualification.
 
 ## CSV fields
 
