@@ -16,6 +16,7 @@ from .msp_audit_archive import ordinary,parent_check
 
 FILES=('workspace.db','registry.db','audit.db')
 START='INITIALIZATION-STARTED'
+START_CONTENT=b'QryptPath empty-state initialization v1\n'
 DONE='INITIALIZATION-COMPLETE.json'
 LIMIT=16*1024*1024
 
@@ -33,7 +34,8 @@ def private_root(root):
     return root
 
 def exclusive_write(path,data):
-    with path.open('xb') as f:
+    fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|getattr(os,'O_BINARY',0),0o600)
+    with os.fdopen(fd,'wb') as f:
         f.write(data);f.flush();os.fsync(f.fileno())
 
 def hash_store(path):
@@ -76,7 +78,7 @@ def initialize(root,workspace_key,registry_key,audit_key,admin,password,*,author
     identifier(admin);password_bytes(password)
     root=private_root(root)
     if any(root.iterdir()):raise FileExistsError('empty private directory required; inspect partial state manually')
-    exclusive_write(root/START,b'QryptPath empty-state initialization v1\n')
+    exclusive_write(root/START,START_CONTENT)
     # Never remove partial files or replay initialization on failure.
     w=ReceiptWorkspace.create(root/FILES[0],keys[0])
     w.initialize_receipts(authorized=True)
@@ -94,8 +96,9 @@ def verify_initial(root,workspace_key,registry_key,audit_key,admin):
     root=private_root(root)
     if {p.name for p in root.iterdir()}!={START,DONE,*FILES}:
         raise ValueError('incomplete initial state')
-    if ordinary(root/START).read_bytes()!=b'QryptPath empty-state initialization v1\n':
-        raise ValueError('initialization marker refused')
+    marker=ordinary(root/START)
+    with marker.open('rb') as f:raw=f.read(len(START_CONTENT)+1)
+    if raw!=START_CONTENT:raise ValueError('initialization marker refused')
     marker=ordinary(root/DONE)
     with marker.open('rb') as f:raw=f.read(65537)
     if len(raw)>65536:raise ValueError('initialization receipt capacity')
