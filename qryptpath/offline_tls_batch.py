@@ -50,7 +50,7 @@ def acquire_list(endpoints,*,authorized=False,collector=observe,stop=None,progre
     return dict(schema="qryptpath-tls-list-observations-1",requested=len(endpoints),attempted=len(rows),
                 complete=len(rows)==len(endpoints),rows=rows,migration_authorized=False,coverage="explicit-list-only")
 
-def build_batch_acquisition(window,on_draft,*,collector=observe):
+def build_batch_acquisition(window,on_draft,*,collector=observe,on_reviewed=None):
     import tkinter as tk
     from tkinter import ttk,messagebox,filedialog
     class View:
@@ -84,6 +84,19 @@ def build_batch_acquisition(window,on_draft,*,collector=observe):
             y=ttk.Scrollbar(pane,orient="vertical",command=self.tree.yview);y.grid(row=0,column=1,sticky="ns")
             x=ttk.Scrollbar(pane,orient="horizontal",command=self.tree.xview);x.grid(row=1,column=0,sticky="ew")
             self.tree.configure(yscrollcommand=y.set,xscrollcommand=x.set)
+            self.reviewed=set()
+            self.duration=tk.StringVar(master=window)
+            self.criticality=tk.StringVar(master=window)
+            self.confidentiality=tk.StringVar(master=window)
+            self.dependencies=tk.StringVar(master=window)
+            review=ttk.LabelFrame(outer,text="Hypothèses de l’actif sélectionné (à confirmer)",padding=5)
+            review.pack(fill="x",pady=4)
+            for i,(label,var,width) in enumerate((("Durée (mois)",self.duration,6),("Criticité 1–5",self.criticality,5),("Confidentialité (mois)",self.confidentiality,6),("Dépendances (|)",self.dependencies,18))):
+                ttk.Label(review,text=label).grid(row=0,column=i,sticky="w",padx=3)
+                ttk.Entry(review,textvariable=var,width=width).grid(row=1,column=i,sticky="ew",padx=3)
+            self.apply_button=ttk.Button(review,text="Valider dans l’inventaire",command=self.apply_review,state="disabled")
+            self.apply_button.grid(row=1,column=4,padx=5)
+            self.tree.bind("<<TreeviewSelect>>",self.selection_changed,add="+")
             bottom=ttk.Frame(outer);bottom.pack(fill="x",pady=8)
             self.draft_button=ttk.Button(bottom,text="Préremplir la fiche sélectionnée…",command=self.draft,state="disabled");self.draft_button.pack(side="left")
             self.export_button=ttk.Button(bottom,text="Exporter observations JSON…",command=self.export,state="disabled");self.export_button.pack(side="left",padx=5)
@@ -95,11 +108,47 @@ def build_batch_acquisition(window,on_draft,*,collector=observe):
         def clear_results(self):
             self.generation+=1
             self.report=None
+            self.reviewed.clear()
+            self.clear_form()
             self.tree.delete(*self.tree.get_children())
             for i,(host,port) in enumerate(self.endpoints):
                 self.tree.insert("","end",iid=str(i),values=(host,port,"À observer","—","—","—"))
             self.draft_button.configure(state="disabled")
             self.export_button.configure(state="disabled")
+
+        def clear_form(self):
+            for v in (self.duration,self.criticality,self.confidentiality,self.dependencies):v.set("")
+            self.apply_button.configure(state="disabled")
+
+        def selection_changed(self,event=None):
+            self.clear_form()
+            if self.revoked or self.report is None or not self.tree.selection():return
+            i=int(self.tree.selection()[0])
+            if on_reviewed is not None and i not in self.reviewed and self.report["rows"][i]["draft"] is not None:
+                self.apply_button.configure(state="normal")
+
+        def apply_review(self):
+            if self.revoked or self.report is None or on_reviewed is None or not self.tree.selection():return
+            i=int(self.tree.selection()[0])
+            row=self.report["rows"][i]
+            if i in self.reviewed or row["draft"] is None:return
+            try:
+                def number(v,lo,hi,optional=False):
+                    s=v.get()
+                    if optional and s=="":return None
+                    if not s.isascii() or not s.isdigit() or len(s)>4 or not lo<=int(s)<=hi:raise ValueError("invalid review field")
+                    return int(s)
+                fields=copy.deepcopy(row["draft"])
+                fields.update(duration_months=number(self.duration,0,1200),criticality=number(self.criticality,1,5),
+                              confidentiality_months=number(self.confidentiality,0,1200,True),
+                              depends_on=self.dependencies.get().split("|") if self.dependencies.get() else [])
+                if not on_reviewed(fields):return
+            except (ValueError,TypeError):
+                self.status.set("Revue refusée : vérifiez les hypothèses et dépendances.");return
+            self.reviewed.add(i)
+            self.tree.set(str(i),"status","Validé")
+            self.clear_form()
+            self.status.set(f"{len(self.reviewed)} actif(s) validé(s) depuis cette liste ; aucune migration exécutée.")
 
         def consent_changed(self,*_):
             if self.revoked:return
@@ -171,6 +220,7 @@ def build_batch_acquisition(window,on_draft,*,collector=observe):
                     self.status.set(f"{n} / {len(self.endpoints)} observations réussies. Les échecs ne prouvent pas une absence de chiffrement.")
                     self.export_button.configure(state="normal")
                     if n:self.draft_button.configure(state="normal")
+                    self.selection_changed()
                     return
             except queue.Empty:self.timer=window.after(50,self.poll)
 
