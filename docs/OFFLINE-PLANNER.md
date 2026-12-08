@@ -24,6 +24,16 @@ Windows: use an authorized Python installation with Tcl/Tk. Linux: Tk must be in
 8. Use **Comparer** to vary one asset’s migration duration without modifying the original inventory; use **Chronologie** for dependency-based dates and schedule float. These are conditional lower bounds, not a resource-constrained deployment schedule. Filters affect the view, not the full report export.
 9. Save the analyzed inventory as a new `.qpp` encrypted project with a strong unique passphrase (minimum 16 characters). Reopen it with the passphrase; the software authenticates the file before recalculating. The passphrase cannot be recovered. Save a new file for each revision; existing files are not overwritten.
 
+## Acquiring a local Windows inventory
+
+Open **Éditer un inventaire… → Découvrir Windows…**. Select CurrentUser (your profile) or LocalMachine (machine-wide), then My (personal), CA (intermediate), or Root (trust anchors). Confirm your authorization and select Collecter. The collector reads only the selected existing store; it does not elevate privileges, bypass PowerShell policy, export certificates, read private keys, or scan remote computers.
+
+The result is an observation queue of certificate SHA-256 fingerprints and two reported algorithm OIDs, not a verified list of deployed applications. The same certificate can occur in multiple stores. A root certificate is not necessarily in active use. Coverage and trust remain unverified. Key size, expiry, application identity and dependencies are not collected by this adapter.
+
+Select an observation, choose the role that you have independently confirmed (unknown if uncertain), and prefill a draft. Explicitly enter a migration duration and criticality, review dependencies and confidentiality lifetime, then validate the asset. Do not assume a certificate is a distinct application asset. Repeat for the relevant assets; the editor refuses an existing generated identifier rather than replacing it. Save the inventory as a new JSON file, authorize processing and analyze. The observation JSON export is separate, plaintext and is not directly a migration inventory. Use only an approved private directory.
+
+Acquisition is newly integrated on the candidate branch, with real local Windows collector qualification and synthetic graphical handoff tests in CI. No Linux, network-wide, Active Directory, SSH or automatic application mapping coverage is asserted. The standalone profile still does not acquire inventories automatically without an explicit operator action.
+
 ## CSV fields
 
 | Field | Meaning |
@@ -41,7 +51,7 @@ Limits: 4,000,000 input bytes, 10,000 assets and 100,000 dependency references. 
 
 ## Practical and security boundaries
 
-This profile reads an explicitly selected file and performs deterministic local analysis. It makes no network requests and installs no service. OS file access may nevertheless involve mapped or remote filesystems; use an approved local directory. No automatic inventory collection, remediation, credential storage, customer authentication or multi-user isolation is supplied. Explicit `.qpp` project saves use password-derived AES-256-GCM authenticated encryption. Source CSV/JSON, editor JSON saves and report exports remain plaintext; encryption does not erase those files, guarantee secure memory wiping, or prevent replacement by an older authentic project. No automatic application persistence. Reports disclose the inventory and are not signed. The user remains responsible for access controls and handling of real confidential data. This is a planning aid, not a production security or compliance decision.
+This profile reads an explicitly selected file and performs deterministic local analysis. It makes no network requests and installs no service. OS file access may nevertheless involve mapped or remote filesystems; use an approved local directory. Explicit read-only certificate discovery is available in the candidate editor. No unattended inventory collection, remediation, credential storage, customer authentication or multi-user isolation is supplied. Explicit `.qpp` project saves use password-derived AES-256-GCM authenticated encryption. Source CSV/JSON, editor JSON saves and report exports remain plaintext; encryption does not erase those files, guarantee secure memory wiping, or prevent replacement by an older authentic project. No automatic application persistence. Reports disclose the inventory and are not signed. The user remains responsible for access controls and handling of real confidential data. This is a planning aid, not a production security or compliance decision.
 
 The synthetic-only safeguards of the separate advanced encrypted suite remain unchanged. The candidate was compiled and installed/uninstalled on a disposable Windows Server 2022 qualification runner; see [run 48121340028](https://github.com/mmxb88/QryptPath/actions/runs/48121340028). The installer has not been publicly released, signed, approved for redistribution or qualified on an independent workstation. Do not distribute the laboratory payload.
 
