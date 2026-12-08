@@ -40,7 +40,7 @@ jobs:
           & build-env/Scripts/python.exe -B -m unittest discover -s tests -p test_offline_planner.py -v 2>&1 | Tee-Object -FilePath source-tests.txt
           if ($LASTEXITCODE -ne 0) { throw 'regression failed' }
           if (Select-String -Path source-tests.txt -Pattern 'invalid command name|Exception in Tkinter callback|Traceback' -Quiet) { throw 'unexpected Tk or Python diagnostic' }
-          & build-env/Scripts/python.exe -I -m PyInstaller --noconfirm --clean --onedir --windowed --noupx --name QryptPath --paths . --add-data "collectors/msp_windows_certificates_v2.ps1:collectors" packaging/windows/offline_planner_launcher.py
+          & build-env/Scripts/python.exe -I -m PyInstaller --noconfirm --clean --onedir --windowed --noupx --name QryptPath --paths . --add-data "collectors/msp_windows_certificates_v2.ps1:collectors" --add-data "collectors/adcs_template_metadata.ps1:collectors" --add-data "collectors/adcs_templates_readonly.ps1:collectors" packaging/windows/offline_planner_launcher.py
           if ($LASTEXITCODE -ne 0) { throw 'freeze failed' }
       - name: Exercise frozen executable and native window
         shell: pwsh
@@ -56,7 +56,7 @@ jobs:
             if ($p.ExitCode -ne 0 -or -not (Test-Path $receipt)) { throw 'frozen diagnostic refused' }
           } finally { if (-not $p.HasExited) { $p.Kill() } }
           $r=Get-Content $receipt -Raw | ConvertFrom-Json
-          if ($r.assets -ne 5 -or $r.critical_path_months -ne 18 -or $r.alternative_months -ne 12 -or $r.critical_rows -ne 3 -or $r.encrypted_reopen -ne $true -or $r.wrong_password_refused -ne $true -or $r.lock_cleared -ne $true -or $r.original_preserved -ne $true -or $r.native_tk -ne $true -or $r.production_qualified -ne $false -or $r.synthetic_only -ne $true) { throw 'unexpected diagnostic' }
+          if ($r.assets -ne 5 -or $r.critical_path_months -ne 18 -or $r.alternative_months -ne 12 -or $r.critical_rows -ne 3 -or $r.encrypted_reopen -ne $true -or $r.wrong_password_refused -ne $true -or $r.lock_cleared -ne $true -or $r.original_preserved -ne $true -or $r.native_tk -ne $true -or $r.production_qualified -ne $false -or $r.synthetic_only -ne $true -or $r.acquisition_views -ne 7 -or $r.register_observations -ne 6 -or $r.register_encrypted_reopen -ne $true -or $r.register_merge_deduplicated -ne $true -or $r.cbom_components -ne 6 -or $r.correlated_groups -ne 1) { throw 'unexpected diagnostic' }
           $p=Start-Process -FilePath $exe -PassThru
           try {
             $limit=(Get-Date).AddSeconds(30)
@@ -69,7 +69,9 @@ jobs:
             if (-not $p.CloseMainWindow()) { throw 'native close refused' }
             if (-not $p.WaitForExit(15000) -or $p.ExitCode -ne 0) { throw 'native close failed' }
           } finally { if (-not $p.HasExited) { $p.Kill() } }
-          if (-not (Test-Path dist/QryptPath/_internal/collectors/msp_windows_certificates_v2.ps1 -PathType Leaf)) { throw 'Bundled acquisition collector missing' }
+          foreach ($script in @('msp_windows_certificates_v2.ps1','adcs_template_metadata.ps1','adcs_templates_readonly.ps1')) {
+            if (-not (Test-Path (Join-Path dist/QryptPath/_internal/collectors $script) -PathType Leaf)) { throw 'Bundled acquisition collector missing' }
+          }
           $files=@(Get-ChildItem dist/QryptPath -Recurse -File)
           $inventory=@($files | ForEach-Object { @{path=$_.FullName.Substring((Resolve-Path dist/QryptPath).Path.Length+1).Replace('\','/');bytes=$_.Length;sha256=(Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()} })
           @{source_commit=$env:GITHUB_SHA;exe_sha256=(Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant();files=$inventory;native_window=true;redistribution_authorized=$false} | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 evidence/runtime.json
@@ -144,13 +146,13 @@ jobs:
           } finally { if (-not $p.HasExited) { $p.Kill() } }
           if ((Get-Content $receipt -Raw) -cne (Get-Content evidence/diagnostic.json -Raw)) { throw 'Gallery diagnostic differs' }
           $metadata=Get-Content (Join-Path $gallery capture.json) -Raw | ConvertFrom-Json
-          if ($metadata.synthetic_only -ne $true -or @($metadata.captures.PSObject.Properties).Count -ne 4) { throw 'Gallery scope mismatch' }
-          foreach ($name in @('dashboard','timeline','comparison','editor')) {
+          if ($metadata.synthetic_only -ne $true -or @($metadata.captures.PSObject.Properties).Count -ne 6) { throw 'Gallery scope mismatch' }
+          foreach ($name in @('dashboard','timeline','comparison','editor','register','correlation')) {
             $c=$metadata.captures.$name
             $png=Join-Path $gallery ($name+'.png')
             if ($c.process_owned -ne $true -or $c.visual_review_complete -ne $false -or $c.width -lt 500 -or $c.height -lt 350 -or (Get-FileHash $png -Algorithm SHA256).Hash.ToLowerInvariant() -ne $c.sha256) { throw 'Capture receipt refused' }
           }
-          Write-Output 'OFFLINE_FROZEN_GALLERY_OK actual_windows=4 synthetic_only=true visual_review_complete=false'
+          Write-Output 'OFFLINE_FROZEN_GALLERY_OK actual_windows=6 synthetic_only=true visual_review_complete=false'
       - name: Retain evidence only
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
