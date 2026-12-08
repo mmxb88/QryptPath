@@ -103,7 +103,7 @@ def main(package,receipt,distribution,current,security,rust,folder,output):
         if n==approved_script:
             source=Path(__file__).resolve().parents[2]/"collectors"/"adcs_templates_readonly.ps1"
             raw=source.read_bytes()
-            blob=hashlib.sha1(b"blob "+str(len(raw)).encode("ascii")+b"\\0"+raw).hexdigest()
+            blob=hashlib.sha1(b"blob "+str(len(raw)).encode("ascii")+bytes([0])+raw).hexdigest()
             require(blob==approved_blob,"AD CS source revision not reviewed")
             require((package/n).read_bytes()==raw and rec==dict(size=len(raw),sha256=sha(raw)),
                     "bundled AD CS source mismatch")
