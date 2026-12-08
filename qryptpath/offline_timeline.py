@@ -71,6 +71,7 @@ def build_timeline(window, data):
             x=ttk.Scrollbar(pane,orient="horizontal",command=self.canvas.xview);x.grid(row=1,column=0,sticky="ew")
             self.canvas.configure(xscrollcommand=x.set,yscrollcommand=y.set)
             self.canvas.bind("<Configure>",self.draw,add="+")
+            self.canvas.bind("<Button-1>",self.click,add="+")
             self.detail=tk.StringVar(master=window,value="Sélectionnez un actif pour afficher ses dépendances.")
             ttk.Label(outer,textvariable=self.detail,wraplength=760).pack(anchor="w",pady=8)
             ttk.Button(outer,text="Fermer",command=self.close).pack(anchor="e")
@@ -122,9 +123,18 @@ def build_timeline(window, data):
                 else:
                     c.create_rectangle(x1,y-9,x2,y+9,fill=color,outline="",tags=(tag,))
                 c.create_text(x2+7,y,text=str(r["finish"]),anchor="w",fill="#172d40",tags=(tag,))
-                c.tag_bind(tag,"<Button-1>",lambda e,row=r:self.select(row))
             c.configure(scrollregion=(0,0,width,max(90,65+len(rows)*32)))
             c.yview_moveto(0)
+
+        def click(self,event):
+            if self.revoked:return
+            current=self.canvas.find_withtag("current")
+            if not current:return
+            for tag in self.canvas.gettags(current[0]):
+                if tag.startswith("asset-") and tag[6:].isdigit():
+                    index=self.page*self.PAGE+int(tag[6:])
+                    if index<len(self.visible):self.select(self.visible[index])
+                    return
 
         def select(self,row):
             if self.revoked:return
