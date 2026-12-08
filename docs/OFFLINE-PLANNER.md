@@ -342,6 +342,12 @@ The [two-platform qualification 48181941031](https://github.com/mmxb88/QryptPath
 
 The [complete frozen qualification 48182098912](https://github.com/mmxb88/QryptPath/actions/runs/48182098912) succeeded at c73e122dea69ac02d0abde340d13058a49a88bb3. The laboratory ZIP has 155 files, 114 notice candidates and 38 runtime files, 17,380,145 bytes, SHA-256 673c874d38f1dc082666c5d1544eacc2ba6ff72e463bc1b085a1f4fce41711ae. The per-user installer passed all 83-file payload, diagnostic parity, existing-directory refusal and operator-data preservation controls. The [evidence artifact 16228430150](https://github.com/mmxb88/QryptPath/actions/runs/48182098912/artifacts/16228430150) was independently downloaded: 424,327 bytes, SHA-256 c95b07fc356e3654c0b92fcd3b197c5a8cdfd6c164ad8ca238f6a0da0baf33cd, 69 entries and clean ZIP CRCs. The notice attribution receipt digest is 9a56847e54071ded9867e68fb0e3167d88dde4182fe8528b8bb37c9ca43dee63. This is not an independent workstation or real RPM host qualification and does not authorize binary distribution.
 
+### Permanent current qualification evidence
+
+The [preservation workflow 48188098001](https://github.com/mmxb88/QryptPath/actions/runs/48188098001) succeeded and created the dedicated [evidence commit 8103f79de524916af72197ed386cfcfd178e39bf](https://github.com/mmxb88/QryptPath/tree/8103f79de524916af72197ed386cfcfd178e39bf). Its [manifest](https://github.com/mmxb88/QryptPath/blob/8103f79de524916af72197ed386cfcfd178e39bf/manifest.json) lists six exact verified nonbinary archives (92 top-level members): current frozen Windows build, AD CS scope, two CBOM fixtures, and two Windows/Linux mapping and RPM evidence archives. These are retained separately from the older historical notice inputs; no binary release or redistribution authorization is implied.
+
+The current Windows evidence archive was retrieved again and its SHA-256 and all 69 member CRCs verified locally. The exact archived portable-runtime.json SHA-256 is caa1b2eb6b5f22ba0ade74f1316af9dedb7470642f706c9759cf85f43df56855. Canonical JSON of its 23 retained native dependencies (sorted keys, compact separators, generated executable excluded) yields SHA-256 e9102c1a54c3fc8412b7c36d425d990209d3229db9d3b401b7114989b080f1ad. The independent workstation helper now checks the reference manifest structure and digest during non-building preflight as well as before an authorized build. This is a reference-data check; it does not qualify an independent Windows machine.
+
 ## CSV fields
 
 | Field | Meaning |
