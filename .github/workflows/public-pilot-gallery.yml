@@ -29,7 +29,22 @@ jobs:
           public static class NativeCapture {
             [StructLayout(LayoutKind.Sequential)]
             public struct RECT { public int L,T,R,B; }
-            [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string cls,string title);
+            public delegate bool EnumProc(IntPtr hwnd,IntPtr arg);
+            [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc proc,IntPtr arg);
+            [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+            [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr hwnd,System.Text.StringBuilder title,int count);
+            public static IntPtr FindOwned(uint pid,string title) {
+              IntPtr result=IntPtr.Zero;
+              EnumWindows((hwnd,arg) => {
+                uint owner; GetWindowThreadProcessId(hwnd,out owner);
+                if(owner!=pid || !IsWindowVisible(hwnd)) return true;
+                var text=new System.Text.StringBuilder(512);
+                GetWindowText(hwnd,text,text.Capacity);
+                if(text.ToString()!=title) return true;
+                result=hwnd; return false;
+              },IntPtr.Zero);
+              return result;
+            }
             [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
             [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd,out RECT rect);
             [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd,IntPtr dc,uint flags);
@@ -45,7 +60,7 @@ jobs:
             while ([DateTime]::UtcNow -lt $deadline) {
               $p.Refresh()
               if ($p.HasExited) { throw 'Public application exited early' }
-              $candidate=[NativeCapture]::FindWindow($null,'QryptPath | MSP Pilot')
+              $candidate=[NativeCapture]::FindOwned([uint32]$p.Id,'QryptPath | MSP Pilot')
               if ($candidate -ne [IntPtr]::Zero) {
                 [uint32]$owner=0
                 [void][NativeCapture]::GetWindowThreadProcessId($candidate,[ref]$owner)
