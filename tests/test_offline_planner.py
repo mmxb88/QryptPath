@@ -490,6 +490,106 @@ class PlannerTests(unittest.TestCase):
             print("OFFLINE_ACQUISITION_NATIVE_OK draft_requires_manual_assumptions=true lock_revoked=true")
         finally:root.destroy()
 
+    def test_tls_acquisition_real_loopback(self):
+        import ssl
+        import ipaddress
+        from datetime import datetime,timedelta,timezone
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes,serialization
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        from cryptography.x509.oid import NameOID
+        from msp_tls_discovery_lab import LoopbackTLS
+        from qryptpath.offline_tls_acquisition import TLSAcquisition
+        key=rsa.generate_private_key(public_exponent=65537,key_size=2048)
+        name=x509.Name([x509.NameAttribute(NameOID.COMMON_NAME,"QryptPath synthetic loopback")])
+        now=datetime.now(timezone.utc)
+        cert=(x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+              .serial_number(x509.random_serial_number()).not_valid_before(now-timedelta(days=1))
+              .not_valid_after(now+timedelta(days=1))
+              .add_extension(x509.BasicConstraints(ca=True,path_length=0),critical=True)
+              .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]),critical=False)
+              .add_extension(x509.KeyUsage(digital_signature=True,content_commitment=False,key_encipherment=True,
+                data_encipherment=False,key_agreement=False,key_cert_sign=True,crl_sign=True,encipher_only=False,decipher_only=False),critical=True)
+              .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()),critical=False)
+              .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(key.public_key()),critical=False)
+              .sign(key,hashes.SHA256()))
+        cp=self.base/"loopback.pem";kp=self.base/"loopback-key.pem"
+        cp.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+        kp.write_bytes(key.private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.PKCS8,serialization.NoEncryption()))
+        m=TLSAcquisition()
+        with patch("qryptpath.msp_tls_discovery.socket.create_connection") as connect:
+            with self.assertRaises(PermissionError):m.collect("127.0.0.1",443)
+            connect.assert_not_called()
+        with LoopbackTLS(cp,kp) as server:
+            r=m.collect("127.0.0.1",server.port,authorized=True,cafile=cp)
+        self.assertEqual(server.received,b"")
+        self.assertTrue(r["certificate_hostname_verified"])
+        self.assertEqual(r["certificate_sha256"],cert.fingerprint(hashes.SHA256()).hex())
+        self.assertEqual(r["pqc_status"],"unknown")
+        self.assertFalse(r["migration_authorized"])
+        d=m.draft()
+        self.assertEqual(d["duration_months"],"")
+        self.assertEqual(d["criticality"],"")
+        self.assertNotIn("127.0.0.1",json.dumps(d))
+        p=self.base/"tls-observation.json"
+        m.export(p,plaintext_confirmed=True)
+        with self.assertRaises(FileExistsError):m.export(p,plaintext_confirmed=True)
+        with LoopbackTLS(cp,kp) as server:
+            with self.assertRaises(ssl.SSLCertVerificationError):
+                m.collect("127.0.0.1",server.port,authorized=True)
+        with self.assertRaises(ValueError):m.draft()
+        with LoopbackTLS(cp,kp) as server:
+            with self.assertRaises(ssl.SSLCertVerificationError):
+                m.collect("localhost",server.port,authorized=True,cafile=cp)
+        print("OFFLINE_TLS_REAL_LOOPBACK_OK protocol="+r["protocol"]+" group="+r["negotiated_key_exchange"]+" app_payload_bytes=0 untrusted_refused=true hostname_refused=true")
+
+    def test_tls_native_draft_and_scope(self):
+        import tkinter as tk
+        import time
+        from datetime import datetime,timezone
+        root=tk.Tk()
+        calls=[]
+        def collector(host,port,*,authorized):
+            calls.append((host,port,authorized))
+            return dict(schema="qryptpath-msp-tls-observation-1",host=host,port=port,observed_at=datetime.now(timezone.utc).isoformat(),
+                        protocol="TLSv1.3",cipher_suite="TLS_AES_256_GCM_SHA384",certificate_sha256="a"*64,
+                        trust_profile="runtime-default-trust",certificate_hostname_verified=True,handshake_completed=True,
+                        negotiated_key_exchange="X25519",server_handshake_signature="not-observed",key_exchange_classification="classical-group-observed",
+                        pqc_status="unknown",migration_authorized=False,coverage="one-successful-handshake-only")
+        def wait(a):
+            deadline=time.monotonic()+5
+            while a.pending is not None and time.monotonic()<deadline:
+                root.update();time.sleep(.02)
+            self.assertIsNone(a.pending)
+        try:
+            app=build_desktop(root);app.open_editor()
+            e=app.editor;e.open_tls(collector)
+            a=e.acquisition;a.host.set("example.test")
+            a.collect_button.invoke()
+            self.assertEqual(calls,[])
+            a.consent.set(True);a.collect_button.invoke();wait(a)
+            self.assertEqual(calls,[("example.test",443,True)])
+            self.assertEqual(len(a.tree.get_children()),9)
+            a.host.set("other.test")
+            self.assertFalse(a.consent.get())
+            self.assertIsNone(a.model.report)
+            self.assertEqual(len(a.tree.get_children()),0)
+            a.consent.set(True);a.collect_button.invoke();wait(a)
+            a.draft_button.invoke()
+            self.assertIsNone(e.acquisition_window)
+            self.assertEqual(e.vars["algorithm"].get(),"X25519")
+            e.apply();self.assertEqual(e.model.snapshot()["assets"],[])
+            e.vars["duration_months"].set("6");e.vars["criticality"].set("4");e.apply()
+            self.assertEqual(len(e.model.snapshot()["assets"]),1)
+            e.open_tls(collector);a=e.acquisition
+            a.host.set("example.test");a.consent.set(True);a.collect()
+            app.lock()
+            self.assertTrue(a.revoked)
+            self.assertIsNone(a.pending)
+            self.assertIsNone(a.model.report)
+            print("OFFLINE_TLS_GUI_OK explicit_consent=true scope_invalidated=true manual_draft=true lock_revoked=true")
+        finally:root.destroy()
+
     def test_native_window_and_stale_export(self):
         import tkinter as tk
         root=tk.Tk()
