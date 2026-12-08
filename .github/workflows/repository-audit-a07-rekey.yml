@@ -41,7 +41,7 @@ jobs:
               print('A07_SQLCIPHER',version)
               assert version.startswith('4.20.0')
           total = 0
-          for pattern,n in [('sqlcipher_rekey_lab.py',11),('sqlcipher_registry_lab.py',8),('sqlcipher_rekey_crash_lab.py',5)]:
+          for pattern,n in [('sqlcipher_rekey_lab.py',11),('sqlcipher_registry_lab.py',8),('sqlcipher_rekey_crash_lab.py',12)]:
               suite=unittest.defaultTestLoader.discover('tests',pattern=pattern)
               result=unittest.TextTestRunner(verbosity=2).run(suite)
               assert result.wasSuccessful() and result.testsRun==n and not result.skipped
