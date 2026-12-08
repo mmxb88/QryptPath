@@ -27,11 +27,17 @@ jobs:
           test "$(git -C source hash-object qryptpath/msp_coordinated_backup.py)" = ebb34345fa55a42f5d60fbe145a499059a5b7b81
           test "$(git -C source hash-object qryptpath/core.py)" = 68248716f08f6e76f5d3897ffedc92fe4791985c
           test "$(git -C source hash-object qryptpath/ssh_evidence.py)" = f3e7deb35480e787edc18bd1037c791f7550ba28
-          test "$(git -C source hash-object qryptpath/msp_tls_discovery.py)" = f9557328aaf059fbca153c907718d62668ebe8d9
+          test "$(git -C source hash-object qryptpath/msp_tls_discovery.py)" = c0f212837e70633ae342a966027d1236ecc4b3c1
           test "$(git -C source hash-object qryptpath/msp_tls_draft.py)" = b50a231df9de86e6b16dd39fd9bd570493e56f66
           test "$(git -C source hash-object tests/test_audit_a06_tls.py)" = f3c5baeff11055e358fb10bf933947b840ce160b
           test "$(git -C source hash-object tests/test_audit_portable.py)" = ea7de3643e56890ed5a634449492ebe5c4cd1c68
           test "$(git -C source hash-object tests/msp_coordinated_backup_lab.py)" = 5f345a7ebe602ab918ea2142cc7cb698c11b017a
+      - name: Check syntax before acquiring dependencies
+        shell: pwsh
+        working-directory: source
+        run: |
+          python -B -c "import ast,pathlib; files=sorted(set(pathlib.Path('qryptpath').rglob('*.py')) | set(pathlib.Path('tests').rglob('*.py'))); assert files; [ast.parse(p.read_bytes(),filename=str(p)) for p in files]; print('A06_SYNTAX_OK',len(files))"
+          if ($LASTEXITCODE -ne 0) { throw 'Source syntax check failed' }
       - name: Install exact locked runtime wheels
         shell: pwsh
         working-directory: source
