@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from qryptpath.msp_backup_encrypted import EncryptedRegistry
-from qryptpath.msp_backup_rekey import rotate_copy
+from qryptpath.msp_backup_rekey import rotate_copy, discard_interrupted_rotation
 import qryptpath.msp_backup_rekey as rekey
 import sqlcipher_rekey_lab
 
@@ -113,3 +113,83 @@ class RekeyCrashTests(unittest.TestCase):
     def test_kill_after_directory_sync(self):
         self.crash('after_dir_sync')
         self.assert_complete_candidate()
+
+
+    def discard(self, stage, **kwargs):
+        return discard_interrupted_rotation(self.f.src,self.f.dst,stage,self.f.f.ext,
+                                            self.f.old,self.f.expected,**kwargs)
+
+    def orphan(self):
+        stages=list(self.f.dst.parent.glob('.qryptpath-rekey-*'))
+        self.assertEqual(len(stages),1)
+        return stages[0]
+
+    def test_discard_unpublished_crash_and_retry(self):
+        self.crash('before_link')
+        stage=self.orphan()
+        result=self.discard(stage,offline=True)
+        self.assertTrue(result['discarded'])
+        self.assertFalse(result['destination_alias_removed'])
+        self.assertFalse(result['runtime_authorized'])
+        self.assertFalse(stage.exists())
+        self.assert_unpublished_retry()
+
+    def test_discard_linked_crash_and_retry(self):
+        self.crash('after_link')
+        stage=self.orphan()
+        result=self.discard(stage,offline=True)
+        self.assertTrue(result['destination_alias_removed'])
+        self.assertFalse(stage.exists())
+        self.assert_unpublished_retry()
+
+    def test_preserve_complete_candidate(self):
+        self.crash('after_unlink')
+        stage=self.orphan()
+        before=self.f.dst.read_bytes()
+        result=self.discard(stage,offline=True)
+        self.assertFalse(result['destination_alias_removed'])
+        self.assertEqual(self.f.dst.read_bytes(),before)
+        self.assert_complete_candidate()
+
+    def test_refuse_unknown_member_and_missing_confirmation(self):
+        self.crash('during_build')
+        stage=self.orphan()
+        extra=stage/'unexpected'
+        extra.write_bytes(b'preserve')
+        with self.assertRaises(PermissionError):
+            self.discard(stage)
+        with self.assertRaises(PermissionError):
+            self.discard(stage,offline=True)
+        self.assertEqual(extra.read_bytes(),b'preserve')
+        self.assertTrue((stage/'registry.db').exists())
+        self.assertFalse(self.f.dst.exists())
+
+    def test_refuse_symlink_member(self):
+        self.crash('during_build')
+        stage=self.orphan()
+        member=stage/'registry.db'
+        member.unlink()
+        member.symlink_to(self.f.src)
+        with self.assertRaises(PermissionError):
+            self.discard(stage,offline=True)
+        self.assertTrue(member.is_symlink())
+        self.assertEqual(self.f.src.read_bytes(),self.before)
+
+    def test_refuse_stale_reference(self):
+        self.crash('before_link')
+        stage=self.orphan()
+        stale=(0,self.f.expected[1],False)
+        with self.assertRaises(PermissionError):
+            discard_interrupted_rotation(self.f.src,self.f.dst,stage,self.f.f.ext,
+                                         self.f.old,stale,offline=True)
+        self.assertTrue((stage/'registry.db').exists())
+        self.assertFalse(self.f.dst.exists())
+
+    def test_preserve_unrelated_destination(self):
+        self.crash('before_link')
+        stage=self.orphan()
+        self.f.dst.write_bytes(b'other destination')
+        with self.assertRaises(PermissionError):
+            self.discard(stage,offline=True)
+        self.assertEqual(self.f.dst.read_bytes(),b'other destination')
+        self.assertTrue((stage/'registry.db').exists())
