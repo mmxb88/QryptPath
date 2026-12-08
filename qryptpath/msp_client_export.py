@@ -1,9 +1,10 @@
 """Local confidential HTML export from a freshly authorized inventory response."""
-import os,re
+import re
 from pathlib import Path
 from .core import integer
 from .msp_dashboard import dashboard
 from .msp_pilot import render_html
+from .msp_report_publish import publish_report
 
 def export_inventory(report,tenant,revision,destination,language='fr'):
     dashboard(report,tenant)
@@ -17,8 +18,5 @@ def export_inventory(report,tenant,revision,destination,language='fr'):
     text=text.replace('<footer>',f'<footer>{label}: {revision}<br>',1)
     data=text.encode('utf-8')
     if len(data)>8*1024*1024:raise ValueError('report size limit')
-    # No overwrite, including existing symlinks. Output is intentionally plaintext.
-    fd=os.open(p,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
-    with os.fdopen(fd,'wb') as f:
-        f.write(data);f.flush();os.fsync(f.fileno())
+    publish_report(p,data)
     return revision
