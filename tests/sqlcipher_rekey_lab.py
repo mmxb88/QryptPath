@@ -84,11 +84,43 @@ class RekeyLab(unittest.TestCase):
                 self.assertFalse(self.dst.exists())
             finally: side.unlink()
 
-    def test_external_change_leaves_unqualified_copy(self):
+    def test_external_change_before_publication_leaves_no_destination(self):
         before=self.src.read_bytes()
         changed=(self.expected[0]+1,self.expected[1],False)
         with patch.object(self.f.ext,'read',side_effect=[self.expected,changed]):
             with self.assertRaisesRegex(PermissionError,'changed'): self.rotate()
+        self.assertFalse(self.dst.exists())
+        self.assertEqual(self.src.read_bytes(),before)
+        self.assertEqual(self.f.ext.read(),self.expected)
+
+    def test_failure_during_build_leaves_no_destination(self):
+        before=self.src.read_bytes()
+        with patch('qryptpath.msp_backup_rekey._connect',side_effect=RuntimeError('injected failure')):
+            with self.assertRaisesRegex(RuntimeError,'injected'):
+                self.rotate()
+        self.assertFalse(self.dst.exists())
+        self.assertEqual(self.src.read_bytes(),before)
+        self.assertEqual(list(self.dst.parent.glob('.qryptpath-rekey-*')),[])
+        self.assertTrue(self.rotate()['source_retained'])
+
+    def test_concurrent_destination_preserved(self):
+        import os
+        original=os.link
+        def competing(staged,dst,**kwargs):
+            self.dst.write_bytes(b'other writer')
+            return original(staged,dst,**kwargs)
+        with patch('qryptpath.msp_backup_rekey.os.link',side_effect=competing):
+            with self.assertRaises(FileExistsError):
+                self.rotate()
+        self.assertEqual(self.dst.read_bytes(),b'other writer')
+        self.assertEqual(list(self.dst.parent.glob('.qryptpath-rekey-*')),[])
+
+    def test_external_change_after_publication_is_not_authorized(self):
+        before=self.src.read_bytes()
+        changed=(self.expected[0]+1,self.expected[1],False)
+        with patch.object(self.f.ext,'read',side_effect=[self.expected,self.expected,changed]):
+            with self.assertRaisesRegex(PermissionError,'after publication'):
+                self.rotate()
         self.assertTrue(self.dst.exists())
         self.assertEqual(self.src.read_bytes(),before)
         self.assertEqual(self.f.ext.read(),self.expected)
