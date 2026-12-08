@@ -662,6 +662,72 @@ class PlannerTests(unittest.TestCase):
             print("OFFLINE_TLS_BATCH_NATIVE_OK observed=2 refused=1 reviewed=2 no_repeat_connections=true lock_revoked=true")
         finally:root.destroy()
 
+    def test_public_certificate_bundle_and_import(self):
+        from datetime import datetime,timedelta,timezone
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes,serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+        from cryptography.x509.oid import NameOID
+        from qryptpath.offline_public_certificates import collect_file,parse_snapshot,PublicCertificateAcquisition,main
+        key=ec.generate_private_key(ec.SECP256R1())
+        name=x509.Name([x509.NameAttribute(NameOID.COMMON_NAME,"synthetic-public-cert")])
+        now=datetime.now(timezone.utc)
+        cert=x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key()).serial_number(x509.random_serial_number()).not_valid_before(now-timedelta(days=1)).not_valid_after(now+timedelta(days=1)).sign(key,hashes.SHA256())
+        pem=cert.public_bytes(serialization.Encoding.PEM)
+        p=self.base/"public.pem";p.write_bytes(pem+pem)
+        with self.assertRaises(PermissionError):collect_file(p)
+        d=collect_file(p,authorized=True)
+        self.assertEqual(d["total"],1)
+        self.assertEqual(d["rows"][0]["sha256"],cert.fingerprint(hashes.SHA256()).hex())
+        self.assertEqual(d["rows"][0]["public_key_oid"],"1.2.840.10045.2.1")
+        self.assertNotIn("synthetic-public-cert",json.dumps(d))
+        der=self.base/"public.der";der.write_bytes(cert.public_bytes(serialization.Encoding.DER))
+        self.assertEqual(collect_file(der,authorized=True),d)
+        mixed=self.base/"mixed.pem";mixed.write_bytes(pem+key.private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.PKCS8,serialization.NoEncryption()))
+        with self.assertRaises(ValueError):collect_file(mixed,authorized=True)
+        out=self.base/"snapshot.json"
+        self.assertEqual(main([str(p),"--authorized","--output",str(out)]),0)
+        self.assertEqual(main([str(p),"--authorized","--output",str(out)]),2)
+        m=PublicCertificateAcquisition();r=m.load(out,authorized=True)
+        self.assertFalse(r["evidence_verified"]);self.assertFalse(r["migration_authorized"])
+        fields=m.draft(d["rows"][0]["sha256"],"signature")
+        self.assertEqual(fields["algorithm"],"ECDSA")
+        self.assertEqual(fields["duration_months"],"")
+        self.assertEqual(fields["criticality"],"")
+        d["rows"].append(d["rows"][0]);d["total"]=2
+        with self.assertRaises(ValueError):parse_snapshot(json.dumps(d).encode())
+        m.clear()
+        with self.assertRaises(ValueError):m.draft(fields["id"][5:],"signature")
+        print("OFFLINE_PUBLIC_CERT_OK deduplicated=true private_key_bundle_refused=true metadata_only=true")
+
+    def test_public_certificate_import_native(self):
+        import tkinter as tk
+        from qryptpath.offline_public_certificates import SCHEMA
+        root=tk.Tk();fp="c"*64
+        p=self.base/"public-snapshot.json"
+        p.write_text(json.dumps(dict(schema=SCHEMA,total=1,rows=[dict(sha256=fp,public_key_oid="1.2.840.10045.2.1",signature_oid="1.2.840.10045.4.3.2")])))
+        try:
+            app=build_desktop(root);app.open_editor()
+            e=app.editor;e.public_cert_button.invoke();a=e.acquisition
+            with patch("tkinter.filedialog.askopenfilename",return_value=str(p)):a.choose()
+            a.collect()
+            self.assertIsNone(a.model.report)
+            a.consent.set(True);a.collect_button.invoke()
+            self.assertEqual(len(a.tree.get_children()),1)
+            a.tree.selection_set(fp);a.role.set("signature");a.draft_button.invoke()
+            self.assertIsNone(e.acquisition_window)
+            self.assertEqual(e.vars["algorithm"].get(),"ECDSA")
+            e.apply();self.assertEqual(e.model.snapshot()["assets"],[])
+            e.vars["duration_months"].set("5");e.vars["criticality"].set("4");e.apply()
+            self.assertEqual(len(e.model.snapshot()["assets"]),1)
+            e.public_cert_button.invoke();a=e.acquisition
+            with patch("tkinter.filedialog.askopenfilename",return_value=str(p)):a.choose()
+            a.consent.set(True);a.collect()
+            app.lock();self.assertTrue(a.revoked);self.assertIsNone(a.model.report)
+            self.assertIsNone(a.path)
+            print("OFFLINE_PUBLIC_CERT_GUI_OK explicit_consent=true manual_review=true lock_revoked=true")
+        finally:root.destroy()
+
     def test_native_window_and_stale_export(self):
         import tkinter as tk
         root=tk.Tk()
