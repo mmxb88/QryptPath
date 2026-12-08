@@ -114,6 +114,59 @@ class PlannerTests(unittest.TestCase):
         self.assertIn("En-têtes",input_guidance(ValueError("invalid CSV columns")))
         with self.assertRaises(ValueError):self.s.export(self.base/"refused.html",plaintext_confirmed=True)
 
+    def test_editor_transaction_and_save(self):
+        from qryptpath.offline_inventory_editor import InventoryEditor
+        e=InventoryEditor()
+        with self.assertRaises(PermissionError):e.load(self.csv,"demo-only")
+        e.load(self.csv,"demo-only",authorized=True)
+        original=e.snapshot()
+        with self.assertRaises(ValueError):e.remove("ca")
+        self.assertEqual(e.snapshot(),original)
+        row=next(a for a in original["assets"] if a["id"]=="ca")
+        row["depends_on"]=["gateway"]
+        with self.assertRaises(ValueError):e.put(row,"ca")
+        self.assertEqual(e.snapshot()["assets"][0]["depends_on"],[])
+        row["depends_on"]=[];row["duration_months"]=2
+        e.put(row,"ca")
+        row["duration_months"]=99
+        p=self.base/"edited.json"
+        with self.assertRaises(PermissionError):e.save(p)
+        e.save(p,plaintext_confirmed=True)
+        with self.assertRaises(FileExistsError):e.save(p,plaintext_confirmed=True)
+        r=self.s.analyze(p,[60,180],authorized=True)
+        self.assertEqual(r["critical_path_months"],12)
+        self.assertEqual(self.assess()["critical_path_months"],18)
+
+    def test_editor_native_roundtrip(self):
+        import tkinter as tk
+        root=tk.Tk()
+        try:
+            app=build_desktop(root)
+            app.editor_button.invoke()
+            root.update()
+            editor=app.editor
+            editor.example()
+            self.assertEqual(len(editor.tree.get_children()),5)
+            editor.tree.selection_set("ca")
+            editor.select()
+            editor.vars["duration_months"].set("2")
+            editor.apply_button.invoke()
+            p=self.base/"edited-native.json"
+            with patch("tkinter.messagebox.askyesno",return_value=True),patch("tkinter.filedialog.asksaveasfilename",return_value=str(p)):
+                editor.save_button.invoke()
+            self.assertTrue(p.is_file())
+            self.assertEqual(app.file.get(),str(p))
+            self.assertFalse(app.authorized.get())
+            editor.close()
+            root.update()
+            self.assertIsNone(app.editor_window)
+            app.authorized.set(True)
+            app.analyze_button.invoke()
+            self.assertEqual(len(app.tree.get_children()),5)
+            self.assertIn("12 mois",app.summary.get())
+            print("OFFLINE_EDITOR_NATIVE_OK edited_assets=5 original_preserved=true fresh_authorization=true")
+        finally:root.destroy()
+
     def test_native_window_and_stale_export(self):
         import tkinter as tk
         root=tk.Tk()
