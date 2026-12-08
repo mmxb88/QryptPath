@@ -52,12 +52,63 @@ def diagnostic(gallery=None):
             assert c.result["after_critical_path"]==12
             screenshot("comparison",app.comparison_window)
             c.close()
-            if gallery is not None:
-                app.open_editor();root.update()
-                editor=app.editor;editor.example();root.update()
-                assert len(editor.tree.get_children())==5
-                screenshot("editor",app.editor_window)
-                editor.revoke();app.editor_window.destroy()
+            app.open_editor();root.update()
+            editor=app.editor;editor.example();root.update()
+            assert len(editor.tree.get_children())==5
+            app.editor_window.geometry("1000x650+0+0");root.update()
+            for widget in (editor.discover_button,editor.tls_button,editor.batch_button,editor.public_cert_button,
+                           editor.components_button,editor.mapping_button,editor.ssh_button,editor.register_button,editor.save_button):
+                assert widget.winfo_ismapped() and widget.winfo_width()>15
+                assert widget.winfo_rootx()+widget.winfo_width()<=app.editor_window.winfo_rootx()+app.editor_window.winfo_width()
+            screenshot("editor",app.editor_window)
+            # Open every acquisition view in the actual frozen package.
+            for button in (editor.discover_button,editor.tls_button,editor.batch_button,
+                           editor.public_cert_button,editor.components_button,editor.mapping_button,editor.ssh_button):
+                button.invoke();root.update()
+                assert editor.acquisition is not None
+                editor.acquisition.revoke();editor.acquisition_window.destroy();root.update()
+            editor.register_button.invoke();root.update()
+            v=editor.acquisition
+            assert v is not None
+            from qryptpath.offline_observation_register import encode
+            from qryptpath.offline_register_crypto import save_register,open_register
+            from qryptpath.offline_cbom import export_cbom
+            from qryptpath.offline_collection import parse_manifest
+            from qryptpath.offline_adcs import parse_snapshot as parse_adcs
+            from qryptpath.offline_pki import parse_snapshot as parse_pki
+            # Synthetic metadata only: no network or local store enumeration.
+            fp="a"*64
+            docs=[
+                dict(schema="qryptpath-windows-pki-1",location="LocalMachine",store="Root",total=1,rows=[dict(sha256=fp,public_key_oid="1.2.840.113549.1.1.1",signature_oid="1.2.840.113549.1.1.11",key_bits=2048,not_before="2020-01-01T00:00:00Z",not_after="2099-01-01T00:00:00Z",ca_declared=True,key_usage_mask=6)]),
+                dict(schema="qryptpath-ssh-public-keys-1",total=1,rows=[dict(sha256="b"*64,key_type="ssh-ed25519",algorithm="ED25519",bits=256)]),
+                dict(schema="qryptpath-crypto-components-1",total=1,rows=[dict(source="debian-dpkg",name="openssl",version="3.0.2",architecture="amd64")]),
+                dict(schema="qryptpath-process-crypto-mappings-1",application="app-a",total=1,rows=[dict(library="libssl.so.3",deleted=False)]),
+                dict(schema="qryptpath-adcs-templates-1",total=1,rows=[dict(template_id="c"*64,schema_version=3,minimum_key_bits=2048,asymmetric_algorithm="RSA",request_hash="SHA256")])
+            ]
+            assert parse_manifest(encode(dict(schema="qryptpath-local-collection-1",tenant="demo-only",machine="machine-a",tasks=[dict(kind="python")])))["tenant"]=="demo-only"
+            assert parse_pki(encode(docs[0]))["total"]==1
+            assert parse_adcs(encode(docs[-1]))["total"]==1
+            for doc in docs:v.model.add("machine-a",encode(doc),authorized=True)
+            v.model.add("machine-b",encode(docs[0]),authorized=True)
+            v.refresh();root.update()
+            assert len(v.tree.get_children())==6
+            screenshot("register",editor.acquisition_window)
+            v.correlation_mode.set(True);v.refresh();root.update()
+            assert v.correlation["unique_reported_fingerprints"]==2 and v.correlation["correlated_groups"]==1
+            screenshot("correlation",editor.acquisition_window)
+            qpr=base/"test.qpr"
+            password="synthetic frozen register passphrase"
+            save_register(qpr,v.model,password)
+            restored=open_register(qpr.read_bytes(),v.model.tenant,password,authorized=True)
+            assert restored.snapshot()==v.model.snapshot()
+            assert restored.merge(v.model,authorized=True)==0
+            cbom=base/"test.cdx.json"
+            export_cbom(restored,cbom,plaintext_confirmed=True)
+            bom=json.loads(cbom.read_bytes())
+            assert bom["specVersion"]=="1.6" and len(bom["components"])==6
+            restored.clear()
+            v.dirty=False;v.close();root.update()
+            editor.revoke();app.editor_window.destroy();root.update()
             report=base/"report.html"
             app.session.export(report,plaintext_confirmed=True)
             assert "Plan de migration post-quantique" in report.read_text(encoding="utf-8")
@@ -82,7 +133,8 @@ def diagnostic(gallery=None):
             return {"synthetic_only":True,"native_tk":True,"assets":5,"critical_path_months":18,
                     "alternative_months":12,"critical_rows":3,"encrypted_reopen":True,
                     "wrong_password_refused":True,"lock_cleared":True,"original_preserved":True,
-                    "production_qualified":False}
+                    "production_qualified":False,"acquisition_views":7,"register_observations":6,
+                    "register_encrypted_reopen":True,"register_merge_deduplicated":True,"cbom_components":6,"correlated_groups":1}
         finally:root.destroy()
 
 def main():
