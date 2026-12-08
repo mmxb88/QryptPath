@@ -34,6 +34,20 @@ class DesktopTests(unittest.TestCase):
         while self.d.pending and time.monotonic()<end:
             self.root_widget.update();time.sleep(.01)
         self.assertFalse(self.d.pending)
+    def test_worker_start_failure_requires_new_confirmation(self):
+        from unittest.mock import patch
+        self.authorize()
+        with patch('qryptpath.msp_recovery_desktop.threading.Thread.start',side_effect=RuntimeError('synthetic refusal')):
+            self.d.run_button.invoke()
+        self.assertFalse(self.d.pending)
+        self.assertFalse(self.d.offline.get())
+        self.assertFalse(self.d.synthetic.get())
+        self.assertEqual(str(self.d.run_button.cget('state')),'normal')
+        self.assertIn('non démarrée',self.d.status.cget('text'))
+        self.assertEqual(self.calls,[])
+        self.d.run_button.invoke()
+        self.assertEqual(self.calls,[])
+
     def test_real_backup_and_restore(self):
         self.authorize();self.d.run_button.invoke();self.wait()
         self.assertIn('Opération terminée',self.d.status.cget('text'),self.synthetic_errors)
