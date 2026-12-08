@@ -23,6 +23,9 @@ on:
       - 'qryptpath/offline_collection.py'
       - 'qryptpath/offline_pki.py'
       - 'qryptpath/offline_observation_review.py'
+      - 'qryptpath/offline_adcs.py'
+      - 'collectors/adcs_template_metadata.ps1'
+      - 'collectors/adcs_templates_readonly.ps1'
       - 'qryptpath/msp_tls_discovery.py'
       - 'qryptpath/tls_evidence.py'
       - 'tests/msp_tls_discovery_lab.py'
@@ -71,6 +74,26 @@ jobs:
           $ErrorActionPreference='Stop'
           python -B -c "from qryptpath.offline_acquisition import CertificateAcquisition; a=CertificateAcquisition(); r=a.collect('LocalMachine','Root',authorized=True); assert r['total']>0 and r['coverage']=='unknown' and not r['migration_authorized']; assert all(x['usage'] is None and x['duration_months'] is None for x in r['rows']); print('OFFLINE_REAL_WINDOWS_ACQUISITION_OK count='+str(r['total'])+' scope=LocalMachine/Root metadata_only=true raw_not_retained=true')"
           if ($LASTEXITCODE -ne 0) { throw 'Real Windows certificate acquisition failed' }
+      - name: Verify AD CS policy projection without a directory connection
+        shell: powershell
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          . ./collectors/adcs_template_metadata.ps1
+          $sample=[pscustomobject]@{
+            ObjectGUID=[guid]'11111111-2222-3333-4444-555555555555'
+            'msPKI-Minimal-Key-Size'=2048
+            'msPKI-Template-Schema-Version'=3
+            'msPKI-RA-Application-Policies'='msPKI-Asymmetric-Algorithm`PZPWSTR`RSA`msPKI-Hash-Algorithm`PZPWSTR`SHA256`msPKI-Key-Security-Descriptor`PZPWSTR`synthetic-not-exported`'
+          }
+          $r=Convert-QryptPathTemplate $sample
+          if ($r.asymmetric_algorithm -ne 'RSA' -or $r.request_hash -ne 'SHA256' -or $r.minimum_key_bits -ne 2048) {throw 'policy extraction mismatch'}
+          $json=[ordered]@{schema='qryptpath-adcs-templates-1';total=1;rows=@($r)} | ConvertTo-Json -Depth 4 -Compress
+          if ($json -match 'synthetic-not-exported|11111111-2222') {throw 'unnecessary data exported'}
+          $json | Set-Content -Encoding UTF8 synthetic-adcs.json
+          python -B -c "from pathlib import Path; from qryptpath.offline_adcs import parse_snapshot; r=parse_snapshot(Path('synthetic-adcs.json').read_bytes()); assert r['total']==1 and not r['issuance_verified']; print('OFFLINE_ADCS_POWERSHELL_OK synthetic_only=true no_directory_access=true')"
+          if ($LASTEXITCODE -ne 0) {throw 'snapshot mismatch'}
+          Remove-Item synthetic-adcs.json
       - name: Run standalone planning and native Tk tests
         shell: pwsh
         working-directory: source
