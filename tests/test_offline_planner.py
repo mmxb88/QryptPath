@@ -798,6 +798,46 @@ class PlannerTests(unittest.TestCase):
             print("OFFLINE_COMPONENTS_GUI_OK explicit_consent=true separate_from_assets=true lock_revoked=true")
         finally:root.destroy()
 
+    def test_rpm_inventory_native(self):
+        import tkinter as tk
+        from qryptpath.offline_crypto_components import parse_snapshot
+        from qryptpath.offline_observation_register import ObservationRegister
+        p=self.base/"rpm.tsv"
+        raw=b"openssl-libs\t1:3.2.2-8.el9\tx86_64\nopenssl-libs\t1:3.2.2-8.el9\ti686\nnss-softokn-freebl\t0:3.101-2.el9\tx86_64\n"
+        p.write_bytes(raw)
+        root=tk.Tk()
+        try:
+            app=build_desktop(root);app.open_editor()
+            e=app.editor;e.components_button.invoke();a=e.acquisition
+            with patch("tkinter.filedialog.askopenfilename",return_value=str(p)) as choose:
+                a.load();choose.assert_not_called()
+                a.consent.set(True);a.load()
+            self.assertIsNotNone(a.report,a.status.get())
+            self.assertEqual(len(a.tree.get_children()),3)
+            self.assertEqual(e.model.snapshot()["assets"],[])
+            out=self.base/"rpm-export.json"
+            with patch("tkinter.messagebox.askyesno",return_value=True),patch("tkinter.filedialog.asksaveasfilename",return_value=str(out)):
+                a.export()
+            report=parse_snapshot(out.read_bytes())
+            self.assertEqual(report["total"],3)
+            self.assertEqual({x["architecture"] for x in report["rows"]},{"x86_64","i686"})
+            self.assertEqual({x["source"] for x in report["rows"]},{"rpm-query"})
+            registry=ObservationRegister("lab")
+            registry.add("rpm-host",out.read_bytes(),authorized=True)
+            self.assertEqual(len(registry.snapshot()["rows"]),3)
+            bad=self.base/"bad.tsv";bad.write_bytes(raw[:-1])
+            with patch("tkinter.filedialog.askopenfilename",return_value=str(bad)):a.load()
+            self.assertIsNone(a.report)
+            self.assertEqual(len(a.tree.get_children()),0)
+            self.assertEqual(str(a.export_button.cget("state")),"disabled")
+            with patch("tkinter.filedialog.askopenfilename",return_value=str(p)):a.load()
+            self.assertIsNotNone(a.report)
+            app.lock()
+            self.assertTrue(a.revoked);self.assertIsNone(a.report)
+            self.assertEqual(p.read_bytes(),raw)
+            print("OFFLINE_RPM_GUI_OK consent=true export=true invalid_clears=true lock_revoked=true")
+        finally:root.destroy()
+
     def test_process_mapping_metadata(self):
         from qryptpath.offline_process_mappings import parse_maps,parse_snapshot,collect,SCHEMA
         raw=(b"1000-2000 r--p 00000000 08:01 10 /usr/lib/libssl.so.3\n"
