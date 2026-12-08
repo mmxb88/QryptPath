@@ -51,6 +51,7 @@ def build_comparator(window, session):
     class Comparator:
         def __init__(self):
             self.result=None
+            self.revoked=False
             self.generation=0
             self.snapshot=session.comparison_assets()
             window.title("QryptPath — Comparaison de scénarios")
@@ -82,12 +83,26 @@ def build_comparator(window, session):
             self.tree.grid(row=0,column=0,sticky="nsew");y.grid(row=0,column=1,sticky="ns");x.grid(row=1,column=0,sticky="ew")
             self.status=tk.StringVar(master=window,value="Les marges sont conditionnelles. Aucun résultat ne démontre une réduction réelle du risque.")
             ttk.Label(outer,textvariable=self.status,wraplength=900).pack(anchor="w",pady=8)
-            ttk.Button(outer,text="Fermer",command=window.destroy).pack(anchor="e")
+            ttk.Button(outer,text="Fermer",command=self.close).pack(anchor="e")
             self.asset.trace_add("write",self.select_asset)
             self.duration.trace_add("write",self.invalidate)
             if self.snapshot:self.asset.set(next(iter(self.snapshot)))
+            window.protocol("WM_DELETE_WINDOW",self.close)
+
+        def revoke(self):
+            self.revoked=True
+            self.generation+=1
+            self.result=None
+            self.snapshot.clear()
+            self.asset.set('')
+            self.duration.set('')
+
+        def close(self):
+            self.revoke()
+            window.destroy()
 
         def invalidate(self,*_):
+            if self.revoked:return
             self.generation+=1
             self.result=None
             self.tree.delete(*self.tree.get_children())
@@ -95,10 +110,12 @@ def build_comparator(window, session):
             self.export_button.configure(state="disabled")
 
         def select_asset(self,*_):
+            if self.revoked:return
             self.duration.set(str(self.snapshot.get(self.asset.get(),"")))
             self.invalidate()
 
         def calculate(self):
+            if self.revoked:return
             self.invalidate()
             v=self.duration.get()
             if not v.isascii() or not v.isdecimal() or len(v)>4:
@@ -115,11 +132,11 @@ def build_comparator(window, session):
             self.status.set("Comparaison hypothétique uniquement. L’inventaire original reste inchangé.")
 
         def export(self):
-            if self.result is None:return
+            if self.revoked or self.result is None:return
             g=self.generation
-            if not messagebox.askyesno("Export en clair","Confirmez un dossier privé autorisé pour le rapport de comparaison en clair.",parent=window):return
+            if not messagebox.askyesno("Export en clair","Confirmez un dossier privé autorisé pour le rapport de comparaison en clair.",parent=window) or self.revoked or g!=self.generation:return
             p=filedialog.asksaveasfilename(parent=window,defaultextension=".json",filetypes=[("JSON","*.json")])
-            if not p or g!=self.generation or self.result is None:return
+            if self.revoked or not p or g!=self.generation or self.result is None:return
             try:
                 if Path(p).suffix.lower()!=".json":raise ValueError("JSON required")
                 # Recheck source session and compare results before publishing.
