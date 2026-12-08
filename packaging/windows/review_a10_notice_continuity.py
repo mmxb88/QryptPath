@@ -12,9 +12,9 @@ from pathlib import Path
 from assemble_security_r1_notice_candidate import collect, read_zip, doc, require, sha, GENERATED
 from prepare_security_r2_notice_review import supplement
 
-SOURCE='6d8a66f0a148c5519d0354361078aab0ba0c6e64'
-EVIDENCE='a5e5166566c9823c49053be8567ac89abc5b8acc3004dc0f5273ef1843b60f57'
-ZIP_SHA='44b686e61c78db3764489f2c5cb5b0da24f5630d2973df4b72aad45f4ce72642'
+SOURCE='df213f9475ad68d4f9fbdb3451f321ba3bd85387'
+EVIDENCE='1b77c3030f17d35d522046d496da14e9d5a645741da3c4115cf6c02904e41429'
+ZIP_SHA='ebe756b540d676a322fb662c9167fc30ab3f13557f831d61fe30835eb8c314f1'
 
 def locked_pins(raw):
     # Only CRLF/LF normalization, with a strict eleven-pin grammar.
@@ -64,10 +64,18 @@ def review(current,security,rust,folder,output):
         for name,w in report['wheels'].items():
             require((w['version'],w['sha256'])==new_pins[name],'wheel receipt mismatch')
         require(portable['system_runtime_report_sha256']==sha(z.read('system-runtime.json')),'portable receipt mismatch')
-        require(portable['archive']['sha256']==ZIP_SHA and portable['archive']['bytes']==19784886,'portable archive mismatch')
+        require(portable['archive']['sha256']==ZIP_SHA and portable['archive']['bytes']==19793100,'portable archive mismatch')
         require(all(r['redistribution_authorized'] is False for r in (runtime,report,portable)),'review scope')
         require(report['license_review_complete'] is False,'review state')
+        frozen=doc(z,'extended-frozen.json')
+        extracted=doc(z,'extended-portable.json')
+        expected=dict(schema='qryptpath-a10-extended-diagnostic-1',complete=True,tenants=2,restored_receipts=4,cross_tenant_denied=True,nonadmin_directory_denied=True,stale_preview_denied=True,report_no_overwrite=True,report_authenticated=True,tampered_report_denied=True,revoked_account_denied=True,temporary_directory_removed=True,synthetic_only=True,service_started=False,production_authorized=False)
         current_files=runtime['retained']
+        for record in (frozen,extracted):
+            require(record['source']==SOURCE and record['redistribution_authorized'] is False,'extended diagnostic source mismatch')
+            require(json.dumps(record['diagnostic'],sort_keys=True)==json.dumps(expected,sort_keys=True),'extended diagnostic refused')
+            require(record['executable_sha256']==current_files['QryptPath-MSP-Local.exe']['sha256'],'extended executable digest mismatch')
+        print('A10_EXTENDED_RECEIPTS_OK',flush=True)
         old_files=prior['retained']
         require(set(current_files)==set(old_files) and len(current_files)==48,'runtime file set changed')
         changed=sorted(n for n in current_files if current_files[n]!=old_files[n])
@@ -100,6 +108,7 @@ def review(current,security,rust,folder,output):
         print('A10_NOTICE_LINE_ENDINGS',sorted(line_ending_changes),flush=True)
         result=dict(schema='qryptpath-a10-notice-continuity-1',source=SOURCE,
                     evidence_sha256=EVIDENCE,portable_sha256=ZIP_SHA,
+                    extended_diagnostics_verified=True,executable_sha256=extracted['executable_sha256'],
                     runtime_files=len(current_files),unchanged_runtime_files=len(current_files)-len(changed),
                     changed_generated_files=sorted(set(changed)&GENERATED),collector_proof=collector_proof,notice_count=len(notices),
                     current_notice_matches=len(observed),index_references=refs,
