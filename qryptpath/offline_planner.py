@@ -320,7 +320,8 @@ def build_desktop(root):
         def lock(self):
             # Lock discards unsaved in-memory work intentionally; never
             # auto-export sensitive content. Existing files are untouched.
-            for attr in ("comparison_window","editor_window"):
+            for attr,view in (("comparison_window",self.comparator),("editor_window",self.editor)):
+                if view is not None:view.revoke()
                 w=getattr(self,attr)
                 if w is not None:
                     w.destroy()
@@ -433,12 +434,15 @@ def build_desktop(root):
                     self.editor=None
             w.bind("<Destroy>",destroyed,add="+")
             def saved(path):
+                if self.editor_window is not w or self.editor is None or self.editor.revoked:return
                 self.authorized.set(False)
                 self.tenant.set("")
                 self.file.set(path)
                 self.tenant_entry.configure(state="disabled")
                 self.status.set("Nouvel inventaire sélectionné. Confirmez l’autorisation puis analysez.")
-            self.editor=build_editor(w,saved)
+            try:self.editor=build_editor(w,saved)
+            except Exception:
+                w.destroy();self.status.set("Éditeur indisponible.");return
             w.grab_set()
 
         def template(self):
@@ -480,6 +484,7 @@ def build_desktop(root):
         def export(self):
             generation, language = self.generation, self.language.get()
             if not messagebox.askyesno("Rapport en clair","Le rapport contient des données d'inventaire non chiffrées. Confirmez un emplacement privé autorisé. Continuer ?",parent=self.root):return
+            if generation!=self.generation:return
             p=filedialog.asksaveasfilename(parent=self.root,defaultextension=".html",filetypes=[("Rapport HTML","*.html"),("Rapport JSON","*.json")])
             if not p:return
             if generation != self.generation or language != self.language.get():
