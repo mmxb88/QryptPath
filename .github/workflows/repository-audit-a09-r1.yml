@@ -9,6 +9,7 @@ on:
       - 'tests/test_audit_a09_observation_lab.py'
       - 'qryptpath/msp_workspace_desktop.py'
       - 'tests/test_audit_a09_authenticated_export_lab.py'
+      - 'tests/test_audit_a09_layout_lab.py'
 permissions:
   contents: read
 jobs:
@@ -36,7 +37,7 @@ jobs:
           python -B - <<'PY'
           import unittest
           total=0
-          for pattern,n in [('test_audit_a09_desktop_lab.py',6),('msp_windows_client_desktop_lab.py',9),('msp_client_import_lab.py',8),('msp_client_export_lab.py',6),('test_audit_a09_observation_lab.py',4),('msp_tls_gui_lab.py',4),('msp_discovery_gui_lab.py',3),('test_audit_a09_authenticated_export_lab.py',6),('msp_workspace_ui_lab.py',3),('msp_workspace_lab.py',12)]:
+          for pattern,n in [('test_audit_a09_desktop_lab.py',6),('msp_windows_client_desktop_lab.py',9),('msp_client_import_lab.py',8),('msp_client_export_lab.py',6),('test_audit_a09_observation_lab.py',4),('msp_tls_gui_lab.py',4),('msp_discovery_gui_lab.py',3),('test_audit_a09_authenticated_export_lab.py',6),('msp_workspace_ui_lab.py',3),('msp_workspace_lab.py',12),('test_audit_a09_layout_lab.py',4)]:
               suite=unittest.TestLoader().discover('tests',pattern=pattern)
               result=unittest.TextTestRunner(verbosity=2).run(suite)
               assert result.wasSuccessful() and result.testsRun==n and not result.skipped
