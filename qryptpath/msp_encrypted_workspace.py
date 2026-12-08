@@ -1,20 +1,52 @@
 """Opt-in SQLCipher workspace for one trusted local operator; no plaintext fallback."""
 import os
 import secrets
+import stat
 from pathlib import Path
 from contextlib import contextmanager
 from .msp_workspace import Workspace, SNAPSHOT_SCHEMA
 
 
-def load_key(path):
-    path=Path(path)
-    if path.is_symlink() or not path.is_file():
-        raise ValueError('existing regular key file required')
-    if os.name=='posix' and path.stat().st_mode & 0o077:
+def _key_file_info(info):
+    if (not stat.S_ISREG(info.st_mode)
+            or getattr(info, 'st_file_attributes', 0) & 0x400
+            or info.st_nlink != 1
+            or info.st_size != 32):
+        raise ValueError('existing regular 32-byte key file required')
+    if os.name == 'posix' and info.st_mode & 0o077:
         raise ValueError('key permissions must be private')
-    with path.open('rb') as f: key=f.read(33)
-    if len(key)!=32: raise ValueError('32-byte binary key required')
-    return key
+    return info
+
+
+def load_key(path):
+    path = Path(path)
+    fd = None
+    try:
+        before = _key_file_info(path.lstat())
+        flags = (os.O_RDONLY | getattr(os, 'O_BINARY', 0)
+                 | getattr(os, 'O_NOFOLLOW', 0)
+                 | getattr(os, 'O_NONBLOCK', 0))
+        fd = os.open(path, flags)
+        opened = _key_file_info(os.fstat(fd))
+        if not os.path.samestat(before, opened):
+            raise ValueError('key file changed during opening')
+        with os.fdopen(fd, 'rb') as f:
+            fd = None
+            key = f.read(33)
+            after = _key_file_info(os.fstat(f.fileno()))
+            current = _key_file_info(path.lstat())
+            if (len(key) != 32 or not os.path.samestat(opened, current)
+                    or (opened.st_size, opened.st_mtime_ns, opened.st_ctime_ns)
+                    != (after.st_size, after.st_mtime_ns, after.st_ctime_ns)
+                    or (after.st_size, after.st_mtime_ns, after.st_ctime_ns)
+                    != (current.st_size, current.st_mtime_ns, current.st_ctime_ns)):
+                raise ValueError('key file changed during reading')
+        return key
+    except OSError:
+        raise ValueError('key file unavailable') from None
+    finally:
+        if fd is not None:
+            os.close(fd)
 
 
 def generate_key(path):
