@@ -292,6 +292,53 @@ class PlannerTests(unittest.TestCase):
             print("OFFLINE_PROJECT_NATIVE_OK encrypted_roundtrip=true stale_state_cleared=true")
         finally:root.destroy()
 
+    def test_lock_revokes_editor_during_save_dialog(self):
+        import tkinter as tk
+        root=tk.Tk()
+        try:
+            app=build_desktop(root)
+            app.open_editor();e=app.editor;e.example()
+            p=self.base/"late-editor.json"
+            def expire(**kw):
+                app.last_activity-=301
+                app.tick()
+                return str(p)
+            with patch("tkinter.messagebox.askyesno",return_value=True),patch("tkinter.filedialog.asksaveasfilename",side_effect=expire):
+                e.save()
+            self.assertFalse(p.exists())
+            self.assertTrue(e.revoked)
+            self.assertEqual(e.model.snapshot()["assets"],[])
+            self.assertIsNone(app.editor_window)
+            self.assertFalse(app.authorized.get())
+            self.assertIn("verrouillée",app.status.get())
+        finally:root.destroy()
+
+    def test_lock_revokes_comparator_during_export(self):
+        import tkinter as tk
+        root=tk.Tk()
+        try:
+            app=build_desktop(root)
+            app.file.set(str(self.csv));app.tenant.set("demo-only");app.authorized.set(True)
+            app.analyze_button.invoke();app.open_comparator()
+            c=app.comparator;c.asset.set("ca");c.duration.set("2");c.calculate()
+            p=self.base/"late-comparison.json"
+            def expire(**kw):
+                app.lock()
+                return str(p)
+            with patch("tkinter.messagebox.askyesno",return_value=True),patch("tkinter.filedialog.asksaveasfilename",side_effect=expire):
+                c.export()
+            self.assertFalse(p.exists())
+            self.assertTrue(c.revoked)
+            self.assertIsNone(c.result)
+            self.assertEqual(c.snapshot,{})
+            self.assertEqual(len(app.tree.get_children()),0)
+            self.assertEqual(app.file.get(),"")
+            self.assertFalse(app.authorized.get())
+            self.assertEqual(str(app.save_project_button.cget("state")),"disabled")
+            with self.assertRaises(ValueError):app.session.comparison_assets()
+            print("OFFLINE_LOCK_REVOCATION_OK stale_editor_export_refused=true stale_comparison_export_refused=true")
+        finally:root.destroy()
+
     def test_native_window_and_stale_export(self):
         import tkinter as tk
         root=tk.Tk()
