@@ -81,6 +81,7 @@ def build_editor(window,on_saved=None):
     class Editor:
         def __init__(self):
             self.model=InventoryEditor()
+            self.revoked=False
             self.dirty=False
             self.selected=None
             self.saved_path=None
@@ -131,6 +132,16 @@ def build_editor(window,on_saved=None):
             ttk.Label(outer,textvariable=self.status,wraplength=850).pack(anchor="w",pady=(8,0))
             self.new()
 
+        def revoke(self):
+            self.revoked=True
+            self.model=InventoryEditor()
+            self.dirty=False
+            self.selected=None
+            self.saved_path=None
+            self.form_baseline=None
+            for v in self.vars.values():v.set("")
+            self.tenant.set("")
+
         def status_error(self,exc):
             message={"asset is referenced":"Retrait refusé : cet actif est encore référencé.",
                      "asset identifier cannot be renamed":"Identifiant stable : créez un nouvel actif puis modifiez ses dépendances.",
@@ -141,10 +152,12 @@ def build_editor(window,on_saved=None):
             return self.form_baseline is not None and self.form_baseline != {k:v.get() for k,v in self.vars.items()}
 
         def discard_form_ok(self):
-            return not self.form_changed() or messagebox.askyesno("Fiche non validée","Abandonner les modifications non validées de la fiche actuelle ?",parent=window)
+            if self.revoked:return False
+            return (not self.form_changed() or messagebox.askyesno("Fiche non validée","Abandonner les modifications non validées de la fiche actuelle ?",parent=window)) and not self.revoked
 
         def discard_ok(self):
-            return not (self.dirty or self.form_changed() or self.tenant.get()!=self.model.snapshot()["tenant"]) or messagebox.askyesno("Modifications non enregistrées","Abandonner les modifications en mémoire et les champs non validés ?",parent=window)
+            if self.revoked:return False
+            return (not (self.dirty or self.form_changed() or self.tenant.get()!=self.model.snapshot()["tenant"]) or messagebox.askyesno("Modifications non enregistrées","Abandonner les modifications en mémoire et les champs non validés ?",parent=window)) and not self.revoked
 
         def refresh(self):
             self.tree.delete(*self.tree.get_children())
@@ -153,6 +166,7 @@ def build_editor(window,on_saved=None):
             self.new(force=True)
 
         def new(self,force=False):
+            if self.revoked:return
             if not force and not self.discard_form_ok():return
             self.selected=None
             self.id_entry.configure(state="normal")
@@ -161,10 +175,12 @@ def build_editor(window,on_saved=None):
             self.form_baseline={k:v.get() for k,v in self.vars.items()}
 
         def select(self,event=None):
+            if self.revoked:return
             ids=self.tree.selection()
             if not ids:return
             if ids[0]==self.selected:return
             if not self.discard_form_ok():
+                if self.revoked:return
                 if self.selected is not None:self.tree.selection_set(self.selected)
                 else:self.tree.selection_remove(*ids)
                 return
@@ -178,11 +194,13 @@ def build_editor(window,on_saved=None):
             self.form_baseline={k:v.get() for k,v in self.vars.items()}
 
         def set_tenant(self):
+            if self.revoked:return
             try:self.model.set_tenant(self.tenant.get())
             except (ValueError,TypeError) as exc:self.status_error(exc);return
             self.dirty=True;self.status.set("Périmètre validé. Enregistrement non effectué.")
 
         def apply(self):
+            if self.revoked:return
             values={k:v.get() for k,v in self.vars.items()}
             try:
                 for k in ("duration_months","criticality","confidentiality_months"):
@@ -198,7 +216,7 @@ def build_editor(window,on_saved=None):
         def remove(self):
             if self.selected is None:return
             if not self.discard_form_ok():return
-            if not messagebox.askyesno("Retirer un actif","Retirer l’actif de cet inventaire en mémoire ?",parent=window):return
+            if not messagebox.askyesno("Retirer un actif","Retirer l’actif de cet inventaire en mémoire ?",parent=window) or self.revoked:return
             try:self.model.remove(self.selected)
             except ValueError as exc:self.status_error(exc);return
             self.dirty=True;self.refresh();self.status.set("Actif retiré. Enregistrement non effectué.")
@@ -212,21 +230,22 @@ def build_editor(window,on_saved=None):
         def load(self):
             if not self.discard_ok():return
             p=filedialog.askopenfilename(parent=window,filetypes=[("Inventaires","*.csv *.json")])
-            if not p:return
-            if not messagebox.askyesno("Autorisation","Confirmez-vous le droit de traiter cet inventaire dans cet environnement ?",parent=window):return
+            if not p or self.revoked:return
+            if not messagebox.askyesno("Autorisation","Confirmez-vous le droit de traiter cet inventaire dans cet environnement ?",parent=window) or self.revoked:return
             try:self.model.load(p,self.tenant.get() if Path(p).suffix.lower()==".csv" else None,authorized=True)
             except (OSError,ValueError,TypeError,RecursionError,csv.Error) as exc:self.status_error(exc);return
             self.tenant.set(self.model.snapshot()["tenant"]);self.dirty=False;self.refresh()
             self.status.set("Inventaire importé. Le fichier original n’est jamais modifié.")
 
         def save(self):
+            if self.revoked:return
             if self.form_changed():
                 self.status.set("Validez ou abandonnez les modifications de la fiche avant l’enregistrement.");return
             if self.tenant.get()!=self.model.snapshot()["tenant"]:
                 self.status.set("Appliquez d’abord le périmètre.");return
-            if not messagebox.askyesno("Inventaire en clair","Enregistrer les actifs validés dans un nouveau fichier privé autorisé ? ",parent=window):return
+            if not messagebox.askyesno("Inventaire en clair","Enregistrer les actifs validés dans un nouveau fichier privé autorisé ? ",parent=window) or self.revoked:return
             p=filedialog.asksaveasfilename(parent=window,defaultextension=".json",filetypes=[("JSON","*.json")])
-            if not p:return
+            if not p or self.revoked:return
             try:self.model.save(p,plaintext_confirmed=True)
             except (OSError,ValueError) as exc:self.status_error(exc);return
             self.saved_path=p;self.dirty=False
@@ -234,5 +253,7 @@ def build_editor(window,on_saved=None):
             if on_saved is not None:on_saved(p)
 
         def close(self):
-            if self.discard_ok():window.destroy()
+            if self.discard_ok():
+                self.revoke()
+                window.destroy()
     return Editor()
