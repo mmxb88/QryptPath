@@ -4,6 +4,7 @@ This is a technical continuity check, not legal approval or permission to
 redistribute. No binary is acquired, rebuilt or published.
 """
 import json
+import hashlib
 import re
 import sys
 import zipfile
@@ -27,6 +28,20 @@ def locked_pins(raw):
         pins[m[1]]=(m[2],m[3])
     require(len(pins)==11,'lock coverage')
     return normalized,pins
+
+def prove_collector(old,new):
+    # Both reviewed source revisions contain the same Git blob (verified
+    # independently). Only exact LF and CRLF renderings of that blob qualify.
+    raw=(Path(__file__).resolve().parents[2]/'collectors/msp_windows_certificates_v2.ps1').read_bytes()
+    require(hashlib.sha1(b'blob '+str(len(raw)).encode('ascii')+b'\0'+raw).hexdigest()=='10f613b64bbea8c775791dd8f657eab55f7c03ee','collector source blob mismatch')
+    lf=raw.replace(b'\r\n',b'\n')
+    require(b'\r' not in lf,'unexpected collector line endings')
+    variants={'LF':lf,'CRLF':lf.replace(b'\n',b'\r\n')}
+    def match(rec):
+        matches=[name for name,data in variants.items() if rec==dict(size=len(data),sha256=sha(data))]
+        require(len(matches)==1,'collector artifact does not match reviewed source')
+        return matches[0]
+    return dict(source_blob='10f613b64bbea8c775791dd8f657eab55f7c03ee',historical=match(old),current=match(new))
 
 def review(current,security,rust,folder,output):
     notices,prior,lock=collect(security,rust)
@@ -58,7 +73,10 @@ def review(current,security,rust,folder,output):
         changed=sorted(n for n in current_files if current_files[n]!=old_files[n])
         # Review candidates must not silently reuse notices for changed native libraries.
         print('A10_RUNTIME_DIFFERENCES',changed,flush=True)
-        require(set(changed)<=GENERATED,'non-generated runtime changed; new review required')
+        collector='_internal/collectors/msp_windows_certificates_v2.ps1'
+        require(set(changed)<=GENERATED|{collector},'non-generated runtime changed; new review required')
+        collector_proof=prove_collector(old_files[collector],current_files[collector])
+        print('A10_COLLECTOR_SOURCE_OK',collector_proof,flush=True)
         prefix='distribution-review/notice-candidates/'
         observed={}
         for name,w in report['wheels'].items():
@@ -83,7 +101,7 @@ def review(current,security,rust,folder,output):
         result=dict(schema='qryptpath-a10-notice-continuity-1',source=SOURCE,
                     evidence_sha256=EVIDENCE,portable_sha256=ZIP_SHA,
                     runtime_files=len(current_files),unchanged_runtime_files=len(current_files)-len(changed),
-                    changed_generated_files=changed,notice_count=len(notices),
+                    changed_generated_files=sorted(set(changed)&GENERATED),collector_proof=collector_proof,notice_count=len(notices),
                     current_notice_matches=len(observed),index_references=refs,
                     lock_raw_equal=current_lock==lock,lock_sha256=sha(current_lock),
                     historical_lock_sha256=sha(lock),notice_line_ending_changes=sorted(line_ending_changes),
