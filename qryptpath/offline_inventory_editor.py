@@ -103,10 +103,13 @@ def build_editor(window,on_saved=None):
             self.discover_button.pack(side="left",padx=5)
             self.tls_button=ttk.Button(top,text="Observer TLS…",command=self.open_tls)
             self.tls_button.pack(side="left",padx=5)
-            ttk.Label(top,text="Périmètre").pack(side="left",padx=(12,4))
+            self.batch_button=ttk.Button(top,text="Liste TLS…",command=self.open_batch)
+            self.batch_button.pack(side="left",padx=5)
+            scope=ttk.Frame(outer);scope.pack(fill="x",pady=(4,0))
+            ttk.Label(scope,text="Périmètre").pack(side="left",padx=(0,4))
             self.tenant=tk.StringVar(master=window,value="inventory")
-            ttk.Entry(top,textvariable=self.tenant,width=22).pack(side="left")
-            ttk.Button(top,text="Appliquer",command=self.set_tenant).pack(side="left",padx=4)
+            ttk.Entry(scope,textvariable=self.tenant,width=22).pack(side="left")
+            ttk.Button(scope,text="Appliquer",command=self.set_tenant).pack(side="left",padx=4)
             pane=ttk.Frame(outer);pane.pack(fill="both",expand=True,pady=10)
             pane.columnconfigure(0,weight=1);pane.rowconfigure(0,weight=1)
             table=ttk.Frame(pane);table.grid(row=0,column=0,sticky="nsew")
@@ -156,12 +159,17 @@ def build_editor(window,on_saved=None):
         def open_tls(self,collector=None):
             self.open_acquisition(collector,tls=True)
 
-        def open_acquisition(self,collector=None,*,tls=False):
+        def open_batch(self,collector=None):
+            self.open_acquisition(collector,batch=True)
+
+        def open_acquisition(self,collector=None,*,tls=False,batch=False):
             if self.revoked:return
             if self.acquisition_window is not None:
                 self.acquisition_window.lift();return
             if not self.discard_form_ok():return
-            if tls:
+            if batch:
+                from .offline_tls_batch import build_batch_acquisition as build_acquisition
+            elif tls:
                 from .offline_tls_acquisition import build_tls_acquisition as build_acquisition
             else:
                 from .offline_acquisition import build_acquisition
