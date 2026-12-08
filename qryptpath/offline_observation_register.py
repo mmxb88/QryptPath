@@ -47,6 +47,10 @@ def normalize(raw):
     d=json.loads(raw.decode("utf-8-sig"),object_pairs_hook=unique_pairs)
     if type(d) is not dict:raise ValueError("invalid source")
     schema=d.get("schema")
+    if schema=="qryptpath-windows-pki-1":
+        from .offline_pki import parse_snapshot
+        r=parse_snapshot(raw)
+        return [dict(kind="pki",identity=x["sha256"],detail=dict(location=r["location"],store=r["store"],**{k:v for k,v in x.items() if k!="sha256"})) for x in r["rows"]]
     if schema=="qryptpath-public-certificates-1":
         r=public_certificates(raw)
         return [dict(kind="certificate",identity=x["sha256"],detail={"algorithms":x["algorithms"]}) for x in r["rows"]]
@@ -226,7 +230,7 @@ def build_register_view(window,on_draft=None,*,tenant):
         def refresh(self):
             self.tree.delete(*self.tree.get_children());self.set_detail("")
             r=self.model.snapshot()
-            labels={"ssh-key":"Clé SSH","certificate":"Certificat","component":"Composant","mapping":"Bibliothèque","tls":"TLS observé","tls-refused":"TLS refusé"}
+            labels={"pki":"Certificat PKI","ssh-key":"Clé SSH","certificate":"Certificat","component":"Composant","mapping":"Bibliothèque","tls":"TLS observé","tls-refused":"TLS refusé"}
             for i,row in enumerate(r["rows"]):
                 self.tree.insert("","end",iid=str(i),values=(row["machine"],labels[row["kind"]],row["identity"],len(row["sources"])))
             self.save_button.configure(state="normal" if r["sources"] else "disabled")
