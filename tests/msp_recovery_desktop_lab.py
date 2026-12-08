@@ -8,9 +8,13 @@ class DesktopTests(unittest.TestCase):
     def setUp(self):
         admin.AdminTests.setUp(self)
         self.root_widget=tk.Tk();self.root_widget.withdraw()
-        self.calls=[]
+        self.calls=[];self.synthetic_errors=[]
         def runner(*a,**kw):
-            self.calls.append(a[0]);return execute(*a,**kw)
+            self.calls.append(a[0])
+            try:return execute(*a,**kw)
+            except Exception as exc:
+                self.synthetic_errors.append((type(exc).__name__,str(exc)))
+                raise
         self.d=RecoveryDesktop(self.root_widget,runner)
         self.addCleanup(self.cleanup)
         self.fill('backup',self.src,self.copy)
@@ -32,11 +36,11 @@ class DesktopTests(unittest.TestCase):
         self.assertFalse(self.d.pending)
     def test_real_backup_and_restore(self):
         self.authorize();self.d.run_button.invoke();self.wait()
-        self.assertIn('Opération terminée',self.d.status.cget('text'))
+        self.assertIn('Opération terminée',self.d.status.cget('text'),self.synthetic_errors)
         self.assertFalse(self.d.offline.get());self.assertFalse(self.d.synthetic.get())
         self.fill('restore',self.copy,self.dst)
         self.authorize();self.d.run_button.invoke();self.wait()
-        self.assertIn('Opération terminée',self.d.status.cget('text'))
+        self.assertIn('Opération terminée',self.d.status.cget('text'),self.synthetic_errors)
         self.assertEqual(self.calls,['backup','restore'])
         self.assertEqual(admin.fixtures.RecoveryTests.hashes(self,self.src),admin.fixtures.RecoveryTests.hashes(self,self.dst))
     def test_confirmation_refusal(self):
