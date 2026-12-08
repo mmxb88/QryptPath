@@ -2,7 +2,7 @@ name: QryptPath standalone frozen Windows qualification
 on:
   push:
     branches: [product/offline-planner-r1]
-    paths: ['.github/workflows/offline-planner-frozen.yml','packaging/windows/offline_planner_launcher.py','packaging/windows/offline-planner-build-locked.txt','packaging/windows/qryptpath-offline-planner-lab.iss','qryptpath/offline_gallery_capture.py','packaging/windows/review_local_suite_distribution.py','packaging/windows/derive_offline_planner_runtime.py','packaging/windows/review_offline_planner_notice_continuity.py','packaging/windows/qualify_offline_planner_notice_zip.py']
+    paths: ['.github/workflows/offline-planner-frozen.yml','packaging/windows/offline_planner_launcher.py','packaging/windows/offline-planner-build-locked.txt','packaging/windows/qryptpath-offline-planner-lab.iss','qryptpath/offline_gallery_capture.py','packaging/windows/review_local_suite_distribution.py','packaging/windows/derive_offline_planner_runtime.py','packaging/windows/review_offline_planner_notice_continuity.py','packaging/windows/qualify_offline_planner_notice_zip.py','collectors/adcs_templates_readonly.ps1','collectors/adcs_template_metadata.ps1','collectors/msp_windows_certificates_v2.ps1','qryptpath/offline_adcs.py','tests/test_offline_planner.py']
 permissions:
   contents: read
 jobs:
@@ -71,6 +71,9 @@ jobs:
           } finally { if (-not $p.HasExited) { $p.Kill() } }
           foreach ($script in @('msp_windows_certificates_v2.ps1','adcs_template_metadata.ps1','adcs_templates_readonly.ps1')) {
             if (-not (Test-Path (Join-Path dist/QryptPath/_internal/collectors $script) -PathType Leaf)) { throw 'Bundled acquisition collector missing' }
+            $sourceHash=(Get-FileHash -LiteralPath (Join-Path 'collectors' $script) -Algorithm SHA256).Hash
+            $bundledHash=(Get-FileHash -LiteralPath (Join-Path 'dist/QryptPath/_internal/collectors' $script) -Algorithm SHA256).Hash
+            if ($sourceHash -cne $bundledHash) { throw 'Bundled collector differs from reviewed source' }
           }
           $nativeWindowVerified=[bool]($p.HasExited -and $p.ExitCode -eq 0)
           if (-not $nativeWindowVerified) { throw 'Native process close verification failed' }
