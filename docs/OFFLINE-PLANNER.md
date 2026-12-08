@@ -151,7 +151,21 @@ Import the JSON into **Registre des observations…** or include `{"kind":"windo
 
 The observation register now offers filters for expired certificates, certificates whose declared validity ends within 90 days, certificates not yet valid, unknown validity, classical algorithms, reported PQC and unknown algorithms. Refresh evaluates the declared validity interval against the local clock converted to UTC; the selected row details include the exact reference time. Expiration is strictly after the declared end instant. Certificates with unknown validity are not assumed valid. The review does not verify a chain, revocation, current deployment or ownership.
 
-The classical review flag is independent of expiration. One reported classical public-key or certificate-signature algorithm is sufficient to request review; reported PQC alone is not a compliance or migration assurance. Counts represent normalized observations, including separate machines and stores, not unique application assets. Filtered views do not change the encrypted register or exclude observations from saving. The new review layer awaits native qualification.
+The classical review flag is independent of expiration. One reported classical public-key or certificate-signature algorithm is sufficient to request review; reported PQC alone is not a compliance or migration assurance. Counts represent normalized observations, including separate machines and stores, not unique application assets. Filtered views do not change the encrypted register or exclude observations from saving. The review layer passed [Windows qualification 48147577176](https://github.com/mmxb88/QryptPath/actions/runs/48147577176), 44 tests.
+
+## AD CS certificate-template policy inventory
+
+On a Windows machine with the Active Directory RSAT module, an authorized administrator can explicitly select a directory server and its Configuration naming context. The collector performs a bounded one-level read of the certificate-template container, using the current user's Negotiate authentication. It does not change templates, issue certificates, retrieve private keys, enumerate enrollment ACLs or request elevated privileges.
+
+```powershell
+python -B -m qryptpath.offline_adcs --server dc.example.test --configuration-dn "CN=Configuration,DC=example,DC=test" --authorized --output adcs-templates.json
+```
+
+Replace the example values with the authorized server and configuration naming context. The result contains a SHA-256-derived template identifier, schema version, declared minimum key size and recognized asymmetric and certificate-request hash algorithm fields when present in supported typed CNG policy records. Absent or unsupported properties remain null; legacy templates are not assumed RSA. Raw policy strings, security descriptors, directory names and credentials are not exported. Import the snapshot under an operator-defined forest alias into the observation register. The review flags declared classical algorithms, not actual issued certificates or active enrollment rights.
+
+References: [MS-CRTD minimum key size](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-crtd/58943ff1-024f-46f3-8a6f-baae06de8351), [MS-CRTD syntax option 2](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-crtd/c55ec697-be3f-4117-8316-8895e4399237), [MS-WCCE policy processing](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-wcce/b083a3c4-f57e-4925-b3f8-3dba81dae946).
+
+The source collector and offline adapter require qualification. Tests use synthetic directory objects only; a real authorized domain with AD CS is required to qualify live connectivity, directory permissions and actual policy representation. No directory connection is performed by CI.
 
 ## CSV fields
 
