@@ -105,11 +105,16 @@ def main():
     import argparse
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--synthetic-only",action="store_true",required=True)
-    p.add_argument("--diagnostics",action="store_true",help="run isolated synthetic runtime diagnostic")
+    diagnostic=p.add_mutually_exclusive_group()
+    diagnostic.add_argument("--diagnostics",action="store_true",help="run isolated synthetic runtime diagnostic")
+    diagnostic.add_argument("--audit-diagnostics",action="store_true",help="run extended isolated synthetic audit")
     args=p.parse_args()
-    if args.diagnostics:
+    if args.diagnostics or args.audit_diagnostics:
         import json
-        from .msp_local_runtime_diagnostic import run
+        if args.audit_diagnostics:
+            from .msp_a10_runtime_diagnostic import run
+        else:
+            from .msp_local_runtime_diagnostic import run
         try:result=run()
         except Exception:
             print("Runtime diagnostic refused")
