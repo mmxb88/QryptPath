@@ -4,14 +4,14 @@ import unittest
 import tkinter as tk
 from pathlib import Path
 from unittest.mock import patch
-from qryptpath.msp_desktop import build
+from qryptpath.msp_cert_desktop import open_window
 from msp_cert_desktop_lab import fixture
 
 class CertificateWindowTests(unittest.TestCase):
     def setUp(self):
         self.root=tk.Tk()
         self.addCleanup(self.root.destroy)
-        self.app=build(self.root).certificates()
+        self.app=open_window(self.root)
         tmp=tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.path=Path(tmp.name)
