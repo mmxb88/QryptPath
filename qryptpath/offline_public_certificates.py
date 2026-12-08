@@ -114,4 +114,96 @@ def main(argv=None):
         print("Collection refused: verify public certificate file, consent, dependencies and new output path.")
         return 2
 
+
+
+def build_public_acquisition(window,on_draft,*,collector=None):
+    import tkinter as tk
+    from tkinter import ttk,filedialog
+    class View:
+        def __init__(self):
+            self.revoked=False
+            self.generation=0
+            self.model=PublicCertificateAcquisition()
+            self.path=None
+            window.title("QryptPath — Certificats publics / Linux")
+            window.geometry("1000x640")
+            window.minsize(780,500)
+            outer=ttk.Frame(window,padding=14);outer.pack(fill="both",expand=True)
+            ttk.Label(outer,text="Importer des certificats publics",font=("TkDefaultFont",16,"bold")).pack(anchor="w")
+            ttk.Label(outer,text="Fichier PEM, CRT, CER, DER ou observations JSON collectées sur Linux. Aucun parcours de disque, aucune clé privée ni validation de confiance.",wraplength=740).pack(anchor="w",pady=6)
+            bar=ttk.Frame(outer);bar.pack(fill="x")
+            self.choose_button=ttk.Button(bar,text="Sélectionner un fichier…",command=self.choose);self.choose_button.pack(side="left")
+            self.collect_button=ttk.Button(bar,text="Analyser les certificats",command=self.collect,state="disabled",style="Accent.TButton");self.collect_button.pack(side="left",padx=6)
+            self.filename=tk.StringVar(master=window,value="Aucun fichier sélectionné")
+            ttk.Label(outer,textvariable=self.filename,wraplength=740).pack(anchor="w",pady=4)
+            self.consent=tk.BooleanVar(master=window,value=False)
+            ttk.Checkbutton(outer,text="Je suis autorisé à traiter ce fichier public ou ces observations.",variable=self.consent).pack(anchor="w",pady=4)
+            self.status=tk.StringVar(master=window,value="Sélectionnez un fichier de certificats publics uniquement.")
+            ttk.Label(outer,textvariable=self.status,wraplength=740).pack(anchor="w",pady=5)
+            pane=ttk.Frame(outer);pane.pack(fill="both",expand=True)
+            pane.columnconfigure(0,weight=1);pane.rowconfigure(0,weight=1)
+            self.tree=ttk.Treeview(pane,columns=("fingerprint","key","signature","state"),show="headings",selectmode="browse")
+            for col,label,width in (("fingerprint","SHA-256",250),("key","Clé publique",150),("signature","Signature X.509",170),("state","Classification",200)):
+                self.tree.heading(col,text=label);self.tree.column(col,width=width,minwidth=80)
+            self.tree.grid(row=0,column=0,sticky="nsew")
+            y=ttk.Scrollbar(pane,orient="vertical",command=self.tree.yview);y.grid(row=0,column=1,sticky="ns")
+            x=ttk.Scrollbar(pane,orient="horizontal",command=self.tree.xview);x.grid(row=1,column=0,sticky="ew")
+            self.tree.configure(yscrollcommand=y.set,xscrollcommand=x.set)
+            bottom=ttk.Frame(outer);bottom.pack(fill="x",pady=8)
+            self.role=tk.StringVar(master=window,value="unknown")
+            ttk.Label(bottom,text="Rôle confirmé").pack(side="left")
+            ttk.Combobox(bottom,textvariable=self.role,values=("unknown","signature","key-establishment"),state="readonly",width=20).pack(side="left",padx=4)
+            self.draft_button=ttk.Button(bottom,text="Préremplir une fiche…",command=self.draft,state="disabled");self.draft_button.pack(side="left",padx=4)
+            ttk.Button(bottom,text="Fermer",command=self.close).pack(side="right")
+            ttk.Label(outer,text="Un certificat observé n’est pas nécessairement utilisé. Les métadonnées importées ne sont pas authentifiées. Aucun calendrier ni conformité déduits.",wraplength=740).pack(anchor="w")
+            self.consent.trace_add("write",self.invalidate)
+            window.protocol("WM_DELETE_WINDOW",self.close)
+
+        def invalidate(self,*_):
+            if self.revoked:return
+            self.generation+=1
+            self.model.clear()
+            self.tree.delete(*self.tree.get_children())
+            self.draft_button.configure(state="disabled")
+            self.collect_button.configure(state="normal" if self.path is not None and self.consent.get() else "disabled")
+
+        def choose(self):
+            if self.revoked:return
+            g=self.generation
+            p=filedialog.askopenfilename(parent=window,filetypes=[("Certificats / observations","*.pem *.crt *.cer *.der *.json")])
+            if not p or self.revoked or g!=self.generation:return
+            self.path=Path(p);self.consent.set(False)
+            self.filename.set(self.path.name)
+            self.invalidate()
+            self.status.set("Confirmez l’autorisation de traitement.")
+
+        def collect(self):
+            if self.revoked or self.path is None or not self.consent.get():return
+            self.invalidate()
+            try:r=self.model.load(self.path,authorized=True)
+            except (OSError,ValueError,TypeError,ImportError,RecursionError):
+                self.status.set("Fichier refusé : certificat public ou instantané JSON valide requis.");return
+            labels={"quantum-vulnerable-algorithm-reported":"Classique déclaré","pqc-algorithm-reported":"PQC déclaré","unknown-review-required":"Inconnu"}
+            for row in r["rows"]:
+                key,sig=row["algorithms"]
+                self.tree.insert("","end",iid=row["sha256"],values=(row["sha256"],key["algorithm"] or key["oid"],sig["algorithm"] or sig["oid"],labels[key["classification"]]))
+            if r["total"]:self.draft_button.configure(state="normal")
+            self.status.set(f"{r['total']} certificats distincts observés ; provenance non vérifiée.")
+
+        def draft(self):
+            if self.revoked or not self.tree.selection():return
+            try:fields=self.model.draft(self.tree.selection()[0],self.role.get())
+            except ValueError:self.status.set("Rôle incompatible ou observation indisponible.");return
+            if on_draft(fields):self.close()
+
+        def revoke(self):
+            self.revoked=True;self.generation+=1
+            self.model.clear();self.path=None
+            self.tree.delete(*self.tree.get_children())
+            self.filename.set("");self.consent.set(False)
+
+        def close(self):
+            self.revoke();window.destroy()
+    return View()
+
 if __name__=="__main__":raise SystemExit(main())
