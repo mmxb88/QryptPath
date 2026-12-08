@@ -224,6 +224,26 @@ The three historical CI inputs (artifact IDs 16213831234, 16098233526, 161002384
 
 The recovered Rust review records 33 registry components with license expressions: 25 MIT/Apache-2.0 alternatives (either order), two BSD-3-Clause, two MIT, one Apache-2.0, one Apache-2.0 OR GPL-2.0-only, one Apache-2.0 WITH LLVM-exception, and one (MIT OR Apache-2.0) AND Unicode-3.0. Seven additional local cryptography components declare Apache-2.0 OR BSD-3-Clause; internal upstream lock versions differ and require explicit provenance reconciliation. These are recorded declarations, not a conclusion about linked code or a license election. Retained native dependencies also include distinct CPython OpenSSL DLLs, libffi, Tcl/Tk, libtommath and zlib; the Rust OpenSSL license alone is insufficient evidence for the CPython DLLs.
 
+### Native provenance and current standalone scope
+
+The permanent-input rebuild [48164210851](https://github.com/mmxb88/QryptPath/actions/runs/48164210851) passed all stages on `24d1b45938fae16dd64a38fe727c91483e3373c2`, including 48 source tests, three preserved archive SHA-256 checks, 23 unchanged native files, 155 ZIP members and 114 notice candidates. The new laboratory ZIP is 17,376,267 bytes, SHA-256 `a7e06accc94b39c23c297aa53386f635a990720c2ac573d4f75c8531cdfddc93`. Only evidence artifact 16218891597 was uploaded (reported SHA-256 `d95245b2cc2e990c48588390565d394446db60f2b8cc043a97d2c49103038921`).
+
+Independent inspection of preserved artifact 16214743167 found 24 retained PE files: one generated executable, 21 byte-matched CPython installation files, and two wheel-matched native extensions (cffi and cryptography). The PYZ inventory contains 150 standard-library-name candidates, 40 project-name candidates and 56 cryptography-name candidates; base_library.zip contains 155 standard-library-name candidates. These name classifications do not prove byte-level source origins.
+
+| Retained native group | Candidate notices and review |
+| --- | --- |
+| QryptPath.exe | Project MIT; PyInstaller COPYING, including bootloader exception, runtime loader and Apache-2.0 runtime-hook terms; inspect exact combined executable and any modified files |
+| python3.dll, python314.dll, _queue.pyd, _socket.pyd, select.pyd, unicodedata.pyd | CPython PSF and bundled applicable notices |
+| _bz2.pyd, _decimal.pyd, _lzma.pyd, _zstd.pyd | CPython plus candidate bzip2, mpdecimal, xz and zstd notices respectively; exact embedded versions need provenance |
+| _ctypes.pyd, libffi-8.dll | CPython and libffi candidate notice |
+| _hashlib.pyd, _ssl.pyd, libcrypto-3.dll, libssl-3.dll | CPython OpenSSL DLL provenance; do not substitute the cryptography Rust OpenSSL license evidence |
+| _tkinter.pyd, tcl90.dll, tcl9tk90.dll, libtommath.dll, zlib1.dll | Tcl/Tk, libtommath and relevant zlib notices; review exact versions and embedded components |
+| _cffi_backend.cp314-win_amd64.pyd | cffi wheel license; assess any statically linked dependencies |
+| cryptography/hazmat/bindings/_rust.pyd | cryptography wheel licenses, linked OpenSSL and Rust component review |
+
+The historical repo-ATTRIBUTION.txt refers to the older MSP Pilot and SQLCipher. Neither SQLCipher nor its Python binding is identified in the current standalone native, PYZ or base-library inventories. Preserve the historical notice as evidence but do not use it as the final standalone attribution. The 114 notices remain candidates, including build-only and historical material. A final release-specific attribution must be reviewed separately. New CI collection records PE version resources and distinct OpenSSL versions reported by the build environment; these are provenance aids, not proof of static linkage or legal clearance.
+
+
 ## CSV fields
 
 | Field | Meaning |
