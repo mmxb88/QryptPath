@@ -2,7 +2,7 @@ name: QryptPath standalone frozen Windows qualification
 on:
   push:
     branches: [product/offline-planner-r1]
-    paths: ['.github/workflows/offline-planner-frozen.yml','packaging/windows/offline_planner_launcher.py','packaging/windows/offline-planner-build-locked.txt','packaging/windows/qryptpath-offline-planner-lab.iss','qryptpath/offline_gallery_capture.py']
+    paths: ['.github/workflows/offline-planner-frozen.yml','packaging/windows/offline_planner_launcher.py','packaging/windows/offline-planner-build-locked.txt','packaging/windows/qryptpath-offline-planner-lab.iss','qryptpath/offline_gallery_capture.py','packaging/windows/review_local_suite_distribution.py']
 permissions:
   contents: read
 jobs:
@@ -77,6 +77,15 @@ jobs:
           @{source_commit=$env:GITHUB_SHA;exe_sha256=(Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant();files=$inventory;native_window=true;redistribution_authorized=$false} | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 evidence/runtime.json
           Copy-Item source-tests.txt evidence/
           Write-Output "OFFLINE_FROZEN_QUALIFICATION_OK assets=5 critical_path=18 alternative=12 runtime_files=$($files.Count) redistribution_authorized=false"
+      - name: Collect exact runtime and wheel redistribution evidence
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          & build-env/Scripts/python.exe -B packaging/windows/review_local_suite_distribution.py dist/QryptPath evidence/runtime.json wheelhouse packaging/windows/offline-planner-build-locked.txt evidence/distribution-review offline-planner
+          if ($LASTEXITCODE -ne 0) { throw 'Distribution evidence collection failed' }
+          $r=Get-Content evidence/distribution-review/redistribution-review.json -Raw | ConvertFrom-Json
+          if ($r.profile -ne 'offline-planner' -or $r.source -ne $env:GITHUB_SHA -or $r.redistribution_authorized -ne $false -or $r.license_review_complete -ne $false -or @($r.wheels.PSObject.Properties).Count -ne 10) { throw 'Distribution evidence mismatch' }
       - name: Compile and qualify per-user installer
         shell: pwsh
         working-directory: source
