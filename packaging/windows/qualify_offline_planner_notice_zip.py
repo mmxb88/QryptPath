@@ -8,16 +8,23 @@ from derive_local_suite_runtime import inventory,restricted_environment
 from assemble_security_r1_notice_candidate import require,sha,safe_name
 from review_offline_planner_notice_continuity import review
 
+XML_NATIVE={"_internal/_elementtree.pyd","_internal/pyexpat.pyd"}
+EXPAT_NOTICE="supplemental/CPython-3.14.10-Expat-COPYING.txt"
+EXPAT_BLOB="c6d184a8aae845ce7bf4d195b214d8244d457f8f"
+
 def standalone_attribution(notices,p,d,provenance):
     """Classify the notice evidence without claiming legal applicability or clearance."""
     require(provenance["source"]==p["source"] and provenance["redistribution_authorized"] is False,
             "native provenance scope")
     native={r["path"]:r for r in provenance["native"]}
     expected_native={r["path"]:r for r in d["native"] if r["path"] in p["retained"]}
-    require(len(native)==len(provenance["native"])==24 and set(native)==set(expected_native),
+    require(len(native)==len(provenance["native"])==26 and set(native)==set(expected_native),
             "native provenance coverage")
     require(all(r["sha256"]==expected_native[n]["sha256"]==p["retained"][n]["sha256"]
                 for n,r in native.items()),"native provenance digest mismatch")
+    for name in XML_NATIVE:
+        require(name in native and "DLLs/"+Path(name).name in expected_native[name]["python_runtime_matches"],
+                "XML extension does not match locked CPython runtime")
     versions=provenance["build_environment_versions"]
     require(versions["python"]=="3.14.10" and versions["cryptography"]=="51.0.1"
             and versions["cpython_openssl"].split()[1]=="3.5.9"
@@ -25,6 +32,7 @@ def standalone_attribution(notices,p,d,provenance):
             and versions["tcl"]==versions["tk"]=="9.0.4"
             and versions["mpdecimal"]=="4.0.0"
             and versions["zlib_runtime"]=="1.3.1.zlib-ng"
+            and versions["expat"]=="expat_2.9.0"
             and native["_internal/zlib1.dll"]["file_version"]=="1.3.2",
             "runtime version changed; review attribution before assembly")
     require(all(native["_internal/"+n]["file_version"]=="3.5.9"
@@ -46,9 +54,10 @@ def standalone_attribution(notices,p,d,provenance):
         elif name.startswith("wheels/"):group="build_tool_candidates"
         else:raise ValueError("unclassified notice: "+name)
         groups[group].append(name)
-    require(sum(map(len,groups.values()))==len(notices)==114,"notice classification coverage")
+    require(sum(map(len,groups.values()))==len(notices)==115,"notice classification coverage")
     refs={
         "CPython": ["repository/repo-CPython-3.14.10-LICENSE.txt"],
+        "CPython ElementTree and pyexpat": ["repository/repo-CPython-3.14.10-LICENSE.txt",EXPAT_NOTICE],
         "CPython OpenSSL 3.5.9": ["repository/repo-OpenSSL-3.5.9-LICENSE.txt"],
         "Cryptography OpenSSL 4.1.1": ["openssl/OpenSSL-4.1.1-LICENSE.txt"],
         "Tcl and Tk": ["repository/repo-Tcl-9.0.4-license.terms","repository/repo-Tk-9.0.4-license.terms"],
@@ -83,7 +92,7 @@ def main(package,receipt,distribution,current,security,rust,folder,output):
     p=json.loads(receipt.read_bytes());d=json.loads(distribution.read_bytes())
     expected=p["retained"]
     require(p["redistribution_authorized"] is False and d["redistribution_authorized"] is False and p["source"]==d["source"],"scope mismatch")
-    require(len(expected)==38 and len(p["omitted"])==45 and inventory(package)==expected,"portable package mismatch")
+    require(len(expected)==40 and len(p["omitted"])==45 and inventory(package)==expected,"portable package mismatch")
     out.mkdir(exist_ok=False)
     review(current,security,rust,folder,out/"historical-review")
     historical=json.loads((out/"historical-review/review.json").read_bytes())
@@ -92,14 +101,15 @@ def main(package,receipt,distribution,current,security,rust,folder,output):
     with zipfile.ZipFile(current) as z:
         prior=json.loads(z.read("portable-runtime.json"))
         old=json.loads(z.read("distribution-review/redistribution-review.json"))
-    require(set(expected)==set(prior["retained"]),"runtime set changed")
+    require(not XML_NATIVE&set(prior["retained"]) and set(expected)==set(prior["retained"])|XML_NATIVE,"runtime set changed outside XML extension")
+    xml_changes={n:expected[n] for n in sorted(XML_NATIVE)}
     # Allow only the specifically reviewed first-party AD CS source revision.
     # Every other historical runtime member retains the existing continuity rule.
     approved_script="_internal/collectors/adcs_templates_readonly.ps1"
     approved_blob="ee5f80c2c5d186ad9a6c54e8d5c0580623d1b581"
     script_changes={}
     for n,rec in expected.items():
-        if n in ("QryptPath.exe","_internal/base_library.zip"):continue
+        if n in ("QryptPath.exe","_internal/base_library.zip") or n in XML_NATIVE:continue
         if n==approved_script:
             source=Path(__file__).resolve().parents[2]/"collectors"/"adcs_templates_readonly.ps1"
             raw=source.read_bytes()
@@ -114,7 +124,8 @@ def main(package,receipt,distribution,current,security,rust,folder,output):
     require(set(script_changes)=={approved_script},"reviewed AD CS source missing")
     # Only the reviewed additive resource-view checks may extend the historical
     # diagnostic. No historical assertion may disappear or change type/value.
-    additions={"resource_view_qualified":True,"resource_view_revoked":True,"resource_schedule_months":18}
+    additions={"resource_view_qualified":True,"resource_view_revoked":True,"resource_schedule_months":18,
+               "frozen_supervisor_qualified":True}
     require(not set(additions)&set(prior["diagnostic"]),"historical diagnostic schema changed")
     required_diagnostic=dict(prior["diagnostic"],**additions)
     require(type(p["diagnostic"]) is dict and set(p["diagnostic"])==set(required_diagnostic)
@@ -131,6 +142,14 @@ def main(package,receipt,distribution,current,security,rust,folder,output):
             raw=z.read("NOTICE-CANDIDATES/"+name)
             require(len(raw)==rec["bytes"] and sha(raw)==rec["sha256"] and name not in notices,"notice mismatch")
             notices[name]=raw
+    expat=(Path(__file__).resolve().parent/"standalone-xml-notices/CPython-3.14.10-Expat-COPYING.txt").read_bytes()
+    require(hashlib.sha1(b"blob "+str(len(expat)).encode("ascii")+bytes([0])+expat).hexdigest()==EXPAT_BLOB,
+            "exact upstream Expat notice required")
+    require(EXPAT_NOTICE not in notices,"duplicate XML notice")
+    notices[EXPAT_NOTICE]=expat
+    historical["reviewed_xml_runtime_additions"]=xml_changes
+    historical["supplemental_notice"]=dict(path=EXPAT_NOTICE,sha256=sha(expat),source_git_blob=EXPAT_BLOB,
+        source="https://github.com/python/cpython/blob/v3.14.10/Modules/expat/COPYING")
     provenance_raw=(receipt.parent/"native-provenance.json").read_bytes()
     provenance=json.loads(provenance_raw.decode("utf-8-sig"))
     provenance["_receipt_sha256"]=sha(provenance_raw)
@@ -146,7 +165,7 @@ def main(package,receipt,distribution,current,security,rust,folder,output):
         f.write("QryptPath standalone portable — laboratory candidate only. Unsigned. Not approved for production or redistribution. Windows x64 and compatible installed Microsoft Visual C++ v14 x64 runtime required. Keep _internal beside QryptPath.exe. Use only fictional diagnostic data and a private trusted workspace. THIRD-PARTY-NOTICES contains technical notice candidates; applicability and legal sufficiency remain under review. The current standalone attribution and component-to-notice candidate index are in THIRD-PARTY-NOTICES/REVIEW.json, under standalone_attribution. The older MSP Pilot attribution and SQLCipher notices are retained as historical evidence only, not claims about this standalone product. Distinct CPython and Cryptography OpenSSL versions and Tcl/CPython zlib variants are identified separately. Source: https://github.com/mmxb88/QryptPath/tree/"+p["source"]+"\n")
     with (stage/"THIRD-PARTY-NOTICES/REVIEW.json").open("x",encoding="utf-8") as f:json.dump(historical,f,sort_keys=True,indent=2)
     files=inventory(stage)
-    require(len(files)==38+114+3 and all(files[n]==r for n,r in expected.items()),"assembly coverage")
+    require(len(files)==40+115+3 and all(files[n]==r for n,r in expected.items()),"assembly coverage")
     archive=out/"QryptPath-standalone-portable-LAB.zip"
     with zipfile.ZipFile(archive,"x",compression=zipfile.ZIP_DEFLATED,compresslevel=6) as z:
         for n in sorted(files):z.write(stage/n,n)
@@ -165,9 +184,9 @@ def main(package,receipt,distribution,current,security,rust,folder,output):
     require(json.loads(diagnostic.read_bytes())==p["diagnostic"],"extracted diagnostic mismatch")
     require(inventory(dest)==files and inventory(stage)==files and inventory(package)==expected,"runtime mutation")
     with archive.open("rb") as f:digest=hashlib.file_digest(f,"sha256").hexdigest()
-    result=dict(schema="qryptpath-standalone-notice-zip-lab-1",source=p["source"],archive=dict(name=archive.name,bytes=archive.stat().st_size,sha256=digest),files=files,reviewed_first_party_source_changes=script_changes,reviewed_diagnostic_additions=additions,notice_count=114,runtime_files=38,attribution_review_sha256=files["THIRD-PARTY-NOTICES/REVIEW.json"]["sha256"],diagnostic=p["diagnostic"],license_review_complete=False,redistribution_authorized=False,binaries_uploaded=False)
+    result=dict(schema="qryptpath-standalone-notice-zip-lab-1",source=p["source"],archive=dict(name=archive.name,bytes=archive.stat().st_size,sha256=digest),files=files,reviewed_first_party_source_changes=script_changes,reviewed_diagnostic_additions=additions,reviewed_xml_runtime_additions=xml_changes,notice_count=115,runtime_files=40,attribution_review_sha256=files["THIRD-PARTY-NOTICES/REVIEW.json"]["sha256"],diagnostic=p["diagnostic"],license_review_complete=False,redistribution_authorized=False,binaries_uploaded=False)
     with (out/"zip-receipt.json").open("x",encoding="utf-8") as f:json.dump(result,f,sort_keys=True,indent=2)
-    print("OFFLINE_NOTICE_ZIP_OK files="+str(len(files))+" notices=114 bytes="+str(archive.stat().st_size)+" sha256="+digest+" redistribution_authorized=false")
+    print("OFFLINE_NOTICE_ZIP_OK files="+str(len(files))+" notices=115 bytes="+str(archive.stat().st_size)+" sha256="+digest+" redistribution_authorized=false")
 if __name__=="__main__":
     require(os.name=="nt" and os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted","hosted Windows lab only")
     main(*sys.argv[1:])
