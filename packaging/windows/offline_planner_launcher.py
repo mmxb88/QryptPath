@@ -1,6 +1,9 @@
 """Frozen standalone planner entry point and isolated synthetic self-check."""
 import argparse
 import json
+import os
+import sys
+from contextlib import ExitStack
 import tempfile
 from pathlib import Path
 from qryptpath.offline_planner import build_desktop, run_desktop, write_template
@@ -159,6 +162,25 @@ def diagnostic(gallery=None):
         finally:root.destroy()
 
 def main():
+    # A windowed frozen executable has no console streams. The scheduler
+    # records the actual exit code; do not emit secrets or plaintext receipts.
+    mode=sys.argv[1] if len(sys.argv)>1 else None
+    if mode in ("--inventory-supervisor","--export-logon-task"):
+        args=sys.argv[2:]
+        with ExitStack() as stack:
+            for name in ("stdout","stderr"):
+                if getattr(sys,name) is None:
+                    original=getattr(sys,name)
+                    stream=stack.enter_context(open(os.devnull,"w",encoding="utf-8"))
+                    setattr(sys,name,stream)
+                    stack.callback(setattr,sys,name,original)
+            if mode=="--inventory-supervisor":
+                if not all(flag in args for flag in ("--authorized","--system-lock","--require-private-windows-acl","--windows-secret-file","--anchor-directory")):
+                    return 2
+                from qryptpath.offline_inventory_supervisor import main as supervisor_main
+                return supervisor_main(args)
+            from qryptpath.offline_windows_task import main as export_main
+            return export_main(args)
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--synthetic-diagnostic",type=Path,metavar="NEW_JSON_RECEIPT")
     p.add_argument("--synthetic-gallery",type=Path,metavar="NEW_DIRECTORY")
@@ -170,4 +192,4 @@ def main():
         if args.synthetic_diagnostic.suffix.lower()!=".json":p.error("JSON receipt required")
         publish_report(args.synthetic_diagnostic,(json.dumps(diagnostic(args.synthetic_gallery),sort_keys=True)+"\n").encode("utf-8"))
 
-if __name__=="__main__":main()
+if __name__=="__main__":raise SystemExit(main())
