@@ -365,6 +365,8 @@ def build_desktop(root):
             automation=tk.Menu(self.menu,tearoff=False)
             automation.add_command(label="Préparer le démarrage automatique…",command=self.export_automatic_inventory,
                                    state="normal" if os.name=="nt" else "disabled")
+            automation.add_command(label="Activer à la prochaine ouverture de session…",command=self.activate_automatic_inventory,
+                                   state="normal" if os.name=="nt" else "disabled")
             self.menu.add_cascade(label="Inventaire automatique",menu=automation)
             root.configure(menu=self.menu)
             root.protocol("WM_DELETE_WINDOW",self.close)
@@ -582,6 +584,12 @@ def build_desktop(root):
             w.grab_set()
 
         def export_automatic_inventory(self):
+            return self.configure_automatic_inventory(activate=False)
+
+        def activate_automatic_inventory(self):
+            return self.configure_automatic_inventory(activate=True)
+
+        def configure_automatic_inventory(self,*,activate):
             # Independent collection scope; the planner's consent checkbox
             # does not authorize a persistent collection task.
             if os.name!="nt":return
@@ -592,7 +600,8 @@ def build_desktop(root):
             if not messagebox.askyesno("Inventaire automatique",
                 "Préparer une tâche à l’ouverture de session du compte Windows actuel. "
                 "Un manifeste de collecte, un coffre DPAPI existant et deux dossiers privés distincts sont nécessaires. "
-                "La tâche sera exportée, pas activée. Continuer ?",parent=parent):return
+                +("La tâche sera enregistrée pour les prochaines ouvertures de session, sans lancement immédiat. Continuer ?" if activate
+                   else "La tâche sera exportée, pas activée. Continuer ?"),parent=parent):return
             if not active():return
             manifest=filedialog.askopenfilename(parent=parent,title="Manifeste de collecte autorisé",filetypes=[("JSON","*.json")])
             if not manifest or not active():return
@@ -606,20 +615,28 @@ def build_desktop(root):
             interval=simpledialog.askinteger("Fréquence","Intervalle de collecte en secondes",parent=parent,
                        minvalue=MIN_INTERVAL,maxvalue=MAX_INTERVAL,initialvalue=max(MIN_INTERVAL,min(3600,MAX_INTERVAL)))
             if interval is None or not active():return
-            output=filedialog.asksaveasfilename(parent=parent,title="Nouvelle configuration de tâche",defaultextension=".xml",filetypes=[("Tâche Windows","*.xml")])
-            if not output or not active():return
+            if not activate:
+                output=filedialog.asksaveasfilename(parent=parent,title="Nouvelle configuration de tâche",defaultextension=".xml",filetypes=[("Tâche Windows","*.xml")])
+                if not output or not active():return
+            action=("Enregistrer cette tâche Windows maintenant ? Elle collectera périodiquement les données à partir de la prochaine ouverture de session, même lorsque la fenêtre QryptPath sera fermée. "
+                    "Pour l’arrêter ou la supprimer, utilisez le Planificateur de tâches Windows." if activate else
+                    "Le fichier XML contient les chemins et l’identifiant du compte, mais pas la phrase secrète. Il devra être importé séparément pour activer la tâche.")
             if not messagebox.askyesno("Autorisation de collecte périodique",
-                    "Confirmez-vous le droit de collecter périodiquement les données du manifeste sélectionné ? "
-                    "Le fichier XML contient les chemins et l’identifiant du compte, mais pas la phrase secrète. "
-                    "Il devra être importé séparément pour activer la tâche.",parent=parent):return
+                    "Confirmez-vous le droit de collecter périodiquement les données du manifeste sélectionné ?\n\n"
+                    +f"Manifeste : {manifest}\nIntervalle : {interval} secondes\n\n"+action,parent=parent):return
             if not active():return
+            from subprocess import SubprocessError
             try:
-                from .offline_windows_task import export_logon_task
-                from subprocess import SubprocessError
-                export_logon_task(manifest,history,witness,secret,interval,output,authorized=True)
+                from .offline_windows_task import export_logon_task,register_logon_task
+                if activate:
+                    name=register_logon_task(manifest,history,witness,secret,interval,authorized=True)
+                else:export_logon_task(manifest,history,witness,secret,interval,output,authorized=True)
             except (OSError,ValueError,TypeError,ImportError,SubprocessError):
-                self.status.set("Export refusé : vérifiez le coffre, le manifeste, les permissions et le nouvel emplacement XML.")
-            else:self.status.set("Configuration XML créée. Aucune tâche enregistrée ni démarrée.")
+                if activate:self.status.set("Activation refusée ou résultat incertain : vérifiez les permissions et le Planificateur de tâches avant toute nouvelle tentative.")
+                else:self.status.set("Export refusé : vérifiez le coffre, le manifeste, les permissions et le nouvel emplacement XML.")
+            else:
+                if activate:self.status.set("Tâche enregistrée : "+name+". Démarrage prévu à la prochaine ouverture de session. Aucune collecte lancée maintenant.")
+                else:self.status.set("Configuration XML créée. Aucune tâche enregistrée ni démarrée.")
 
         def template(self):
             p=filedialog.asksaveasfilename(parent=self.root,defaultextension=".csv",filetypes=[("CSV","*.csv")])
