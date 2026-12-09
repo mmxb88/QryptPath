@@ -15,3 +15,9 @@ QryptPath helps MSPs, infrastructure teams and security architects assess declar
 - [Security policy](https://github.com/mmxb88/QryptPath/blob/main/SECURITY.md)
 - [MIT license](https://github.com/mmxb88/QryptPath/blob/main/LICENSE)
 - [Public evaluation feedback](https://github.com/mmxb88/QryptPath/issues/new?template=msp-evaluation.yml): fictional data only; no credentials or real infrastructure details.
+
+## Related independent products by the same author
+- [CTXVYR](https://ctxvyr-engine.maherdaoudbricki.workers.dev/) — local-first AI context intelligence.
+- [AEVRIX](https://aevrix-vq0b.onrender.com/) — typed computational language for agents; local MCP distribution.
+- [Bastion Agent Defense](https://github.com/mmxb88/Bastion-Agent-Defense) — experimental endpoint defense, alpha preview.
+- [AxiomFlux](https://axiomflux-demo.cladgiant2.chatgpt.site/en/) — experimental swap-quote simulation.
