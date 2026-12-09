@@ -367,6 +367,11 @@ def build_desktop(root):
                                    state="normal" if os.name=="nt" else "disabled")
             automation.add_command(label="Activer à la prochaine ouverture de session…",command=self.activate_automatic_inventory,
                                    state="normal" if os.name=="nt" else "disabled")
+            automation.add_separator()
+            automation.add_command(label="Consulter l’état de la tâche…",command=self.automatic_inventory_status,
+                                   state="normal" if os.name=="nt" else "disabled")
+            automation.add_command(label="Désactiver les démarrages futurs…",command=self.disable_automatic_inventory,
+                                   state="normal" if os.name=="nt" else "disabled")
             self.menu.add_cascade(label="Inventaire automatique",menu=automation)
             root.configure(menu=self.menu)
             root.protocol("WM_DELETE_WINDOW",self.close)
@@ -637,6 +642,42 @@ def build_desktop(root):
             else:
                 if activate:self.status.set("Tâche enregistrée : "+name+". Démarrage prévu à la prochaine ouverture de session. Aucune collecte lancée maintenant.")
                 else:self.status.set("Configuration XML créée. Aucune tâche enregistrée ni démarrée.")
+
+        def automatic_inventory_status(self):
+            return self.manage_automatic_inventory(disable=False)
+
+        def disable_automatic_inventory(self):
+            return self.manage_automatic_inventory(disable=True)
+
+        def manage_automatic_inventory(self,*,disable):
+            if os.name!="nt":return
+            if any(w is not None for w in (self.editor_window,self.comparison_window,self.timeline_window,self.resource_window)):return
+            generation=self.generation
+            parent=self.root
+            manifest=filedialog.askopenfilename(parent=parent,title="Manifeste de la tâche à gérer",filetypes=[("JSON","*.json")])
+            if not manifest or generation!=self.generation:return
+            from subprocess import SubprocessError
+            try:
+                from .offline_windows_task import manage_logon_task
+                result=manage_logon_task(manifest,authorized=True)
+                if generation!=self.generation:return
+                if not result["exists"]:
+                    self.status.set("Aucune tâche QryptPath correspondante pour ce compte et ce manifeste.")
+                    return
+                if disable:
+                    if not messagebox.askyesno("Désactiver les démarrages futurs",
+                        "Tâche : "+result["name"]+"\n\nManifeste : "+manifest+
+                        "\n\nDésactiver les démarrages automatiques futurs ? "
+                        "Une collecte déjà active continuera. Aucun historique ni coffre ne sera supprimé.",parent=parent):return
+                    if generation!=self.generation:return
+                    result=manage_logon_task(manifest,operation="disable",authorized=True)
+                    if not result["exists"] or result["enabled"]:
+                        raise ValueError("désactivation non confirmée")
+                state={0:"inconnu",1:"désactivé",2:"en attente",3:"prêt",4:"en cours"}.get(result["state"],"inconnu")
+                enabled="autorisés" if result["enabled"] else "désactivés"
+                self.status.set(f"Tâche : {result['name']} | Démarrages futurs : {enabled} | État Windows : {state} | Instances actives : {result['running_instances']}.")
+            except (OSError,ValueError,TypeError,ImportError,SubprocessError,KeyError):
+                self.status.set("État ou désactivation non confirmé : vérifiez le Planificateur de tâches Windows. Aucune suppression de données demandée.")
 
         def template(self):
             p=filedialog.asksaveasfilename(parent=self.root,defaultextension=".csv",filetypes=[("CSV","*.csv")])
