@@ -1060,6 +1060,48 @@ class PlannerTests(unittest.TestCase):
             reg.clear()
         self.assertEqual(len(list(witness.glob("head-*.sha256"))),2)
 
+    def test_inventory_supervisor_windows_private_acl(self):
+        import os,subprocess
+        from qryptpath.offline_inventory_supervisor import verify_windows_private_acl
+        if os.name!="nt":self.skipTest("native Windows ACL required")
+        directory=self.base/"acl-policy";directory.mkdir()
+        target=directory/"manifest.json";target.write_text("synthetic",encoding="ascii")
+        def configure(path,mode):
+            script=r"""
+$ErrorActionPreference='Stop'
+$p=$env:QRYPTPATH_ACL_TEST_PATH
+$sid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User
+$acl=Get-Acl -LiteralPath $p
+$acl.SetOwner($sid)
+$acl.SetAccessRuleProtection($true,$false)
+foreach ($rule in @($acl.Access)) {
+    $acl.RemoveAccessRuleSpecific($rule)
+}
+$rule=[System.Security.AccessControl.FileSystemAccessRule]::new($sid,'FullControl','Allow')
+$acl.AddAccessRule($rule)
+if ($env:QRYPTPATH_ACL_TEST_MODE -eq 'broad') {
+    $everyone=[System.Security.Principal.SecurityIdentifier]::new('S-1-1-0')
+    $acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($everyone,'ReadAndExecute','Allow'))
+}
+if ($env:QRYPTPATH_ACL_TEST_MODE -eq 'inherited') {
+    $acl.SetAccessRuleProtection($false,$true)
+}
+Set-Acl -LiteralPath $p -AclObject $acl
+"""
+            env=dict(os.environ,QRYPTPATH_ACL_TEST_PATH=str(path),QRYPTPATH_ACL_TEST_MODE=mode)
+            result=subprocess.run(["powershell.exe","-NoProfile","-NonInteractive","-Command",script],
+                                  env=env,capture_output=True,timeout=20)
+            self.assertEqual(result.returncode,0,result.stderr)
+        configure(target,"private")
+        verify_windows_private_acl(target)
+        configure(target,"broad")
+        with self.assertRaises(PermissionError):verify_windows_private_acl(target)
+        configure(target,"inherited")
+        with self.assertRaises(PermissionError):verify_windows_private_acl(target)
+        configure(target,"private")
+        verify_windows_private_acl(target)
+        with self.assertRaises(OSError):verify_windows_private_acl(directory/"missing")
+
     def test_periodic_supervisor_pipe(self):
         import subprocess,sys
         from qryptpath.offline_observation_register import encode
