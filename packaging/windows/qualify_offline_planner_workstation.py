@@ -17,12 +17,12 @@ from derive_local_suite_runtime import inventory, OMIT, restricted_environment
 
 REMOTE="https://github.com/mmxb88/QryptPath.git"
 LOCK="packaging/windows/offline-planner-build-locked.txt"
-REVIEWED_SOURCE="c73e122dea69ac02d0abde340d13058a49a88bb3"
-BASELINE_ARTIFACT_SHA256="c95b07fc356e3654c0b92fcd3b197c5a8cdfd6c164ad8ca238f6a0da0baf33cd"
+REVIEWED_SOURCE="9ce4e165ec49417cb665312e9a4e8f3bf9725f71"
+BASELINE_ARTIFACT_SHA256="e0dc289905277e12cd78cd0c8c10a0c805ec053e36968abb0d5e70c3bfe3bd12"
 BASELINE_MANIFEST_SHA256="e9102c1a54c3fc8412b7c36d425d990209d3229db9d3b401b7114989b080f1ad"
-BASELINE_PORTABLE_RECEIPT_SHA256="caa1b2eb6b5f22ba0ade74f1316af9dedb7470642f706c9759cf85f43df56855"
+BASELINE_PORTABLE_RECEIPT_SHA256="396e7475474f5a64b03376e56362ebb84ef81630c8f776d0da93aaeead5131db"
 # Exact retained third-party native dependency bytes from portable-runtime.json
-# in artifact 16228430150, run 48182098912. Generated EXE excluded.
+# in artifact 16234629601, run 48197625687. Generated EXE excluded.
 NATIVE_BASELINE={
     "_internal/_bz2.pyd": {
         "sha256": "9590a3f4b7c0801cd379341d40bb89b5dc9a4e232c9498b6f3bc6b5e99d4ae7f",
@@ -188,15 +188,16 @@ def qualify(git,output,source):
     tests=command([vpy,"-B","-m","unittest","discover","-s","tests","-p","test_offline_planner.py","-v"],src,timeout=180,capture=True)
     transcript=tests.stdout+"\n"+tests.stderr
     counts=re.findall(r"Ran (\d+) tests? in [0-9.]+s",transcript)
-    require(counts==["49"] and re.search(r"(?m)^OK\s*$",transcript) is not None,
-            "expected 49 successful native regression tests")
+    require(counts==["50"] and re.search(r"(?m)^OK\s*$",transcript) is not None,
+            "expected 50 successful native regression tests")
     require("OFFLINE_RPM_GUI_OK consent=true export=true invalid_clears=true lock_revoked=true" in transcript,
             "native RPM GUI qualification absent")
     require(not re.search(r"invalid command name|Exception in Tkinter callback|Traceback",transcript),
             "unexpected Tk or Python diagnostic")
+    require("test_scenario_exposure_review_policy" in transcript,"scenario exposure regression absent")
     # Keep only a digest, not potentially workstation-specific test output.
-    regression=dict(count=49,passed=True,transcript_sha256=hashlib.sha256(transcript.encode("utf-8")).hexdigest(),
-                    rpm_gui_qualified=True,raw_transcript_retained=False)
+    regression=dict(count=50,passed=True,transcript_sha256=hashlib.sha256(transcript.encode("utf-8")).hexdigest(),
+                    rpm_gui_qualified=True,scenario_exposure_regression_present=True,raw_transcript_retained=False)
 
     args=[vpy,"-I","-m","PyInstaller","--noconfirm","--clean","--onedir","--windowed","--noupx","--name","QryptPath","--paths","."]
     for script in SCRIPTS:args+=["--add-data","collectors/"+script+":collectors"]
@@ -207,7 +208,7 @@ def qualify(git,output,source):
                      if n not in OMIT and Path(n).suffix.lower() in (".dll",".pyd",".exe") and n!="QryptPath.exe"}
     require(len(NATIVE_BASELINE)==23 and observed_native==NATIVE_BASELINE,
             "native dependency bytes differ from reviewed CI baseline; separate review required")
-    native_continuity=dict(reference_run=48182098912,reference_artifact=16228430150,
+    native_continuity=dict(reference_run=48197625687,reference_artifact=16234629601,
                            reference_artifact_sha256=BASELINE_ARTIFACT_SHA256,reference_portable_receipt_sha256=BASELINE_PORTABLE_RECEIPT_SHA256,
                            native_manifest_sha256=BASELINE_MANIFEST_SHA256,matched=23,
                            generated_executable_excluded=True)
