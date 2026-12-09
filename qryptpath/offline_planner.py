@@ -361,6 +361,12 @@ def build_desktop(root):
             x.grid(row=1,column=0,sticky="ew")
             for var in (self.file,self.tenant,self.low,self.high,self.authorized):
                 var.trace_add("write",self.invalidate)
+            self.menu=tk.Menu(root)
+            automation=tk.Menu(self.menu,tearoff=False)
+            automation.add_command(label="Préparer le démarrage automatique…",command=self.export_automatic_inventory,
+                                   state="normal" if os.name=="nt" else "disabled")
+            self.menu.add_cascade(label="Inventaire automatique",menu=automation)
+            root.configure(menu=self.menu)
             root.protocol("WM_DELETE_WINDOW",self.close)
             # This standalone application owns the Tk interpreter.
             self.activity_bindings=[]
@@ -574,6 +580,46 @@ def build_desktop(root):
             except Exception:
                 w.destroy();self.status.set("Éditeur indisponible.");return
             w.grab_set()
+
+        def export_automatic_inventory(self):
+            # Independent collection scope; the planner's consent checkbox
+            # does not authorize a persistent collection task.
+            if os.name!="nt":return
+            if any(w is not None for w in (self.editor_window,self.comparison_window,self.timeline_window,self.resource_window)):return
+            generation=self.generation
+            def active():return generation==self.generation
+            parent=self.root
+            if not messagebox.askyesno("Inventaire automatique",
+                "Préparer une tâche à l’ouverture de session du compte Windows actuel. "
+                "Un manifeste de collecte, un coffre DPAPI existant et deux dossiers privés distincts sont nécessaires. "
+                "La tâche sera exportée, pas activée. Continuer ?",parent=parent):return
+            if not active():return
+            manifest=filedialog.askopenfilename(parent=parent,title="Manifeste de collecte autorisé",filetypes=[("JSON","*.json")])
+            if not manifest or not active():return
+            secret=filedialog.askopenfilename(parent=parent,title="Coffre DPAPI existant",filetypes=[("Coffre DPAPI","*.qps"),("Tous les fichiers","*")])
+            if not secret or not active():return
+            history=filedialog.askdirectory(parent=parent,title="Dossier privé de l’historique",mustexist=True)
+            if not history or not active():return
+            witness=filedialog.askdirectory(parent=parent,title="Dossier privé des témoins d’intégrité",mustexist=True)
+            if not witness or not active():return
+            from .offline_periodic_collection import MIN_INTERVAL,MAX_INTERVAL
+            interval=simpledialog.askinteger("Fréquence","Intervalle de collecte en secondes",parent=parent,
+                       minvalue=MIN_INTERVAL,maxvalue=MAX_INTERVAL,initialvalue=max(MIN_INTERVAL,min(3600,MAX_INTERVAL)))
+            if interval is None or not active():return
+            output=filedialog.asksaveasfilename(parent=parent,title="Nouvelle configuration de tâche",defaultextension=".xml",filetypes=[("Tâche Windows","*.xml")])
+            if not output or not active():return
+            if not messagebox.askyesno("Autorisation de collecte périodique",
+                    "Confirmez-vous le droit de collecter périodiquement les données du manifeste sélectionné ? "
+                    "Le fichier XML contient les chemins et l’identifiant du compte, mais pas la phrase secrète. "
+                    "Il devra être importé séparément pour activer la tâche.",parent=parent):return
+            if not active():return
+            try:
+                from .offline_windows_task import export_logon_task
+                from subprocess import SubprocessError
+                export_logon_task(manifest,history,witness,secret,interval,output,authorized=True)
+            except (OSError,ValueError,TypeError,ImportError,SubprocessError):
+                self.status.set("Export refusé : vérifiez le coffre, le manifeste, les permissions et le nouvel emplacement XML.")
+            else:self.status.set("Configuration XML créée. Aucune tâche enregistrée ni démarrée.")
 
         def template(self):
             p=filedialog.asksaveasfilename(parent=self.root,defaultextension=".csv",filetypes=[("CSV","*.csv")])
