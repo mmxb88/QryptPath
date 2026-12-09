@@ -131,7 +131,7 @@ def _task_service_script(script,environment):
     result=subprocess.run([str(shell),"-NoProfile","-NonInteractive","-EncodedCommand",encoded],
                          env=dict(os.environ,**environment),stdin=subprocess.DEVNULL,
                          capture_output=True,timeout=30,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
-    if result.returncode!=0:raise OSError("scheduler operation refused; inspect Task Scheduler before retrying")
+    if result.returncode!=0:raise OSError(f"scheduler operation refused (code {result.returncode}); inspect Task Scheduler before retrying")
     return result.stdout
 
 def register_logon_task(manifest,history,witness_directory,secret,interval_seconds,*,authorized=False):
@@ -202,6 +202,72 @@ def manage_logon_task(manifest,*,operation="status",authorized=False):
     arguments=subprocess.list2cmdline(prefix+[str(manifest.resolve(strict=True))])
     script=r"""
 $ErrorActionPreference='Stop'
+function Resolve-TaskSid([string]$value) {
+    if ([string]::IsNullOrWhiteSpace($value)) {throw 'missing account'}
+    if ($value -match '^S-1-[0-9-]+
+    $sid=$env:QRYPTPATH_TASK_SID
+    if ([System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value -cne $sid) {exit 2}
+    $service=New-Object -ComObject 'Schedule.Service'
+    $service.Connect()
+    $folder=$service.GetFolder('\')
+    $matches=@($folder.GetTasks(1) | Where-Object {$_.Name -ceq $env:QRYPTPATH_TASK_NAME})
+    if ($matches.Count -eq 0) {
+        [Console]::WriteLine('ABSENT')
+        exit 0
+    }
+    if ($matches.Count -ne 1) {exit 3}
+    $t=$matches[0]
+    $d=$t.Definition
+    if ($d.RegistrationInfo.Description -cne 'QryptPath authorized cryptographic inventory; review before registration.' -or
+        (Resolve-TaskSid $d.Principal.UserId) -cne $sid -or $d.Principal.LogonType -ne 3 -or $d.Principal.RunLevel -ne 0 -or
+        $d.Actions.Count -ne 1 -or $d.Actions.Item(1).Type -ne 0 -or
+        $d.Triggers.Count -ne 1 -or $d.Triggers.Item(1).Type -ne 9 -or (Resolve-TaskSid $d.Triggers.Item(1).UserId) -cne $sid) {exit 4}
+    $a=$d.Actions.Item(1)
+    if ($a.Path -ine $env:QRYPTPATH_TASK_EXE -or $a.WorkingDirectory -ine $env:QRYPTPATH_TASK_WORKDIR -or
+        -not $a.Arguments.StartsWith($env:QRYPTPATH_TASK_PREFIX+' ',[StringComparison]::OrdinalIgnoreCase)) {exit 5}
+    if ($env:QRYPTPATH_TASK_OPERATION -ceq 'disable') {
+        $t.Enabled=$false
+        $t=$folder.GetTask($env:QRYPTPATH_TASK_NAME)
+        if ($t.Enabled) {exit 6}
+    }
+    $running=$t.GetInstances(0).Count
+    [Console]::WriteLine(('{0},{1},{2}' -f [int]$t.Enabled,[int]$t.State,[int]$running))
+    exit 0
+} catch {exit 7}
+"""
+    result=_task_service_script(script,dict(QRYPTPATH_TASK_SID=sid,QRYPTPATH_TASK_NAME=name,
+        QRYPTPATH_TASK_EXE=str(executable),QRYPTPATH_TASK_WORKDIR=str(working),
+        QRYPTPATH_TASK_PREFIX=arguments,QRYPTPATH_TASK_OPERATION=operation)).strip()
+    if result==b"ABSENT":return dict(name=name,exists=False,enabled=False,state=None,running_instances=0)
+    match=re.fullmatch(rb"([01]),([0-4]),([0-9]{1,6})",result)
+    if not match:raise OSError("ambiguous scheduler response")
+    return dict(name=name,exists=True,enabled=match[1]==b"1",state=int(match[2]),running_instances=int(match[3]))
+
+def main(argv=None):
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("manifest",type=Path)
+    p.add_argument("--history-directory",type=Path,required=True)
+    p.add_argument("--anchor-directory",type=Path,required=True)
+    p.add_argument("--windows-secret-file",type=Path,required=True)
+    p.add_argument("--interval-seconds",type=int,required=True)
+    p.add_argument("--output",type=Path,required=True)
+    p.add_argument("--authorized",action="store_true")
+    a=p.parse_args(argv)
+    try:
+        export_logon_task(a.manifest,a.history_directory,a.anchor_directory,a.windows_secret_file,
+                          a.interval_seconds,a.output,authorized=a.authorized)
+        print("Task XML exported; no task registered or started.")
+        return 0
+    except (OSError,ValueError,TypeError,subprocess.SubprocessError):
+        print("Task export refused; review account, scope and private paths.",file=sys.stderr)
+        return 2
+
+if __name__=="__main__":raise SystemExit(main())
+) {
+        return ([System.Security.Principal.SecurityIdentifier]::new($value)).Value
+    }
+    return ([System.Security.Principal.NTAccount]::new($value)).Translate([System.Security.Principal.SecurityIdentifier]).Value
+}
 try {
     $sid=$env:QRYPTPATH_TASK_SID
     if ([System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value -cne $sid) {exit 2}
