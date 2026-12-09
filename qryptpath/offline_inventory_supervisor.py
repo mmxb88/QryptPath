@@ -249,22 +249,48 @@ from contextlib import closing as _closing_run
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("manifest",type=Path)
-    p.add_argument("--history-directory",type=Path,required=True)
-    p.add_argument("--interval-seconds",type=int,required=True)
+    p.add_argument("--history-directory",type=Path)
+    p.add_argument("--interval-seconds",type=int)
     p.add_argument("--max-cycles",type=int)
     p.add_argument("--anchor-directory",type=Path,help="dedicated independently retained witness directory")
     p.add_argument("--expected-head",help="independently retained latest head anchor; refuse mismatch")
     p.add_argument("--authorized",action="store_true")
-    p.add_argument("--supervisor-secret-pipe",action="store_true")
+    secrets=p.add_mutually_exclusive_group(required=True)
+    secrets.add_argument("--supervisor-secret-pipe",action="store_true")
+    secrets.add_argument("--windows-secret-file",type=Path)
+    secrets.add_argument("--provision-windows-secret",type=Path,
+                         help="create a DPAPI secret from a trusted input pipe, then exit")
     a=p.parse_args(argv)
     stop=threading.Event()
     try:
-        if not a.authorized or not a.supervisor_secret_pipe:raise PermissionError("explicit scope and secret pipe required")
+        if not a.authorized:raise PermissionError("explicit scope authorization required")
         raw=read_selected_file(a.manifest,limit=MAX_MANIFEST)
         parse_manifest(raw)
+        if a.provision_windows_secret is not None:
+            if any(x is not None for x in (a.history_directory,a.interval_seconds,a.max_cycles,a.anchor_directory,a.expected_head)):
+                raise ValueError("provisioning must be separate from collection")
+            if os.name!="nt":raise OSError("Windows DPAPI required")
+            password=read_supervisor_secret(sys.stdin)
+            try:
+                provision_windows_secret(a.provision_windows_secret,raw,password,authorized=True)
+            finally:password=None
+            print(encode(dict(secret_provisioned=True,collection_started=False)).decode("ascii"),flush=True)
+            return 0
+        if a.history_directory is None or a.interval_seconds is None:
+            raise ValueError("history directory and interval required")
         integer(a.interval_seconds,MIN_INTERVAL,MAX_INTERVAL)
         if a.max_cycles is not None:integer(a.max_cycles,1,MAX_HISTORY)
-        password=read_supervisor_secret(sys.stdin)
+        if a.windows_secret_file is not None:
+            if a.anchor_directory is None:raise ValueError("unattended mode requires a separate witness directory")
+            secret=a.windows_secret_file.resolve(strict=True)
+            manifest=a.manifest.resolve(strict=True)
+            for directory in (a.history_directory,a.anchor_directory):
+                directory=private_directory(directory).resolve(strict=True)
+                if directory in secret.parents or directory in manifest.parents:
+                    raise ValueError("keep credentials and manifest outside history and witness directories")
+            password=load_windows_secret(a.windows_secret_file,raw,authorized=True)
+        else:
+            password=read_supervisor_secret(sys.stdin)
         handlers={}
         try:
             for sig in (signal.SIGINT,signal.SIGTERM):
