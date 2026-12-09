@@ -271,6 +271,56 @@ def provision_windows_secret(path,raw,password,*,authorized=False):
     if len(payload)+len(SECRET_MAGIC)>SECRET_LIMIT:raise ValueError("secret size limit")
     publish_report(path,SECRET_MAGIC+payload)
 
+def create_windows_inventory_workspace(workspace,raw,password,*,authorized=False):
+    """Create a new local private workspace; never collect or register a task.
+
+    The selected parent must be trusted by the operator. No existing path is
+    reused or overwritten. On failure, leave partial files for manual review.
+    """
+    if authorized is not True:raise PermissionError("explicit setup authorization required")
+    if os.name!="nt":raise OSError("Windows DPAPI required")
+    parse_manifest(raw)
+    _password_bytes(password)
+    workspace=Path(workspace).absolute()
+    private_directory(workspace.parent)
+    if workspace.name in ("",".","..") or ".." in workspace.parts:
+        raise ValueError("new workspace path required")
+    if str(workspace).startswith(("//",chr(92)*2)):
+        raise ValueError("local workspace required")
+    def create_private_directory(path):
+        path.mkdir(exist_ok=False)
+        script=r"""
+$ErrorActionPreference='Stop'
+try {
+    $p=$env:QRYPTPATH_ACL_TARGET
+    $sid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User
+    $acl=[System.Security.AccessControl.DirectorySecurity]::new()
+    $acl.SetOwner($sid)
+    $acl.SetAccessRuleProtection($true,$false)
+    $rule=[System.Security.AccessControl.FileSystemAccessRule]::new($sid,'FullControl','ContainerInherit,ObjectInherit','None','Allow')
+    $acl.AddAccessRule($rule)
+    [System.IO.Directory]::SetAccessControl($p,$acl)
+    exit 0
+} catch {exit 2}
+"""
+        _windows_acl_script(path,script)
+        verify_windows_private_acl(path)
+    create_private_directory(workspace)
+    history=workspace/"history"
+    witness=workspace/"witness"
+    create_private_directory(history)
+    create_private_directory(witness)
+    manifest=workspace/"manifest.json"
+    secret=workspace/"inventory.qps"
+    publish_report(manifest,raw)
+    protect_windows_secret_acl(manifest)
+    provision_windows_secret(secret,raw,password,authorized=True)
+    protect_windows_secret_acl(secret)
+    if load_windows_secret(secret,raw,authorized=True)!=password:
+        raise ValueError("credential verification failed")
+    return dict(manifest=str(manifest),history=str(history),witness=str(witness),secret=str(secret),
+                collection_started=False,scheduler_modified=False)
+
 def load_windows_secret(path,raw,*,authorized=False):
     if authorized is not True:raise PermissionError("explicit secret use required")
     path=Path(path).absolute()
