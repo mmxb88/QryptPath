@@ -369,6 +369,8 @@ def build_desktop(root):
                                    state="normal" if os.name=="nt" else "disabled")
             automation.add_command(label="Activer un espace d’inventaire…",command=self.activate_inventory_workspace,
                                    state="normal" if os.name=="nt" else "disabled")
+            automation.add_command(label="Démarrer maintenant…",command=self.start_inventory_workspace,
+                                   state="normal" if os.name=="nt" else "disabled")
             automation.add_separator()
             automation.add_command(label="Préparer le démarrage automatique…",command=self.export_automatic_inventory,
                                    state="normal" if os.name=="nt" else "disabled")
@@ -666,6 +668,12 @@ def build_desktop(root):
             finally:password=confirm=None
 
         def activate_inventory_workspace(self):
+            return self._request_workspace_task(start_now=False)
+
+        def start_inventory_workspace(self):
+            return self._request_workspace_task(start_now=True)
+
+        def _request_workspace_task(self,*,start_now):
             if os.name!="nt":return
             if any(w is not None for w in (self.editor_window,self.comparison_window,self.timeline_window,self.resource_window,self.monitor_window)):return
             generation=self.generation
@@ -679,7 +687,7 @@ def build_desktop(root):
                 from .offline_inventory_supervisor import verify_windows_private_acl,private_directory,stop_requested
                 from .offline_collection import parse_manifest,MAX_MANIFEST
                 from .offline_periodic_collection import MIN_INTERVAL,MAX_INTERVAL
-                from .offline_windows_task import register_logon_task
+                from .offline_windows_task import register_logon_task,start_logon_task,manage_logon_task
                 workspace=private_directory(Path(directory))
                 verify_windows_private_acl(workspace)
                 manifest,history,witness,secret=(workspace/n for n in ("manifest.json","history","witness","inventory.qps"))
@@ -693,22 +701,36 @@ def build_desktop(root):
                 if stop_requested(history):
                     self.status.set("Arrêt persistant demandé. Vérifiez l’intégrité et levez l’arrêt avant l’activation.")
                     return
-                interval=simpledialog.askinteger("Fréquence","Intervalle de collecte en secondes",parent=parent,
-                    minvalue=MIN_INTERVAL,maxvalue=MAX_INTERVAL,initialvalue=3600)
+                if start_now:
+                    state=manage_logon_task(manifest,authorized=True)
+                    if not state["exists"] or not state["enabled"] or state["running_instances"] or state["state"]!=3:
+                        self.status.set("Démarrage refusé : tâche absente, désactivée ou non disponible.");return
+                interval=simpledialog.askinteger("Fréquence",
+                    "Intervalle déjà enregistré dans la tâche (secondes)" if start_now else "Intervalle de collecte en secondes",
+                    parent=parent,minvalue=MIN_INTERVAL,maxvalue=MAX_INTERVAL,initialvalue=3600)
                 if interval is None or not active():return
                 sources="\n".join(t["location"]+" / "+t["store"] for t in scope["tasks"])
-                if not messagebox.askyesno("Autoriser l’inventaire périodique",
+                if not messagebox.askyesno("Autoriser le démarrage immédiat" if start_now else "Autoriser l’inventaire périodique",
                     "Espace : "+str(workspace)+"\nOrganisation : "+scope["tenant"]+"\nMachine : "+scope["machine"]+
                     "\n\nMagasins publics :\n"+sources+"\n\nIntervalle : "+str(interval)+" secondes. "
-                    "Autoriser une tâche du compte Windows actuel qui collectera à la prochaine ouverture de session, même si QryptPath est fermé ? "
-                    "Aucun lancement immédiat, aucune exportation de clé privée.",parent=parent):return
+                    ("Démarrer maintenant la tâche existante et poursuivre les collectes périodiques ? "
+                     "La tâche et sa fréquence doivent correspondre exactement à cette configuration. "
+                     "Aucune modification de la tâche ni exportation de clé privée."
+                     if start_now else
+                     "Autoriser une tâche du compte Windows actuel qui collectera à la prochaine ouverture de session, même si QryptPath est fermé ? "
+                     "Aucun lancement immédiat, aucune exportation de clé privée."),parent=parent):return
                 if not active():return
                 if read_selected_file(manifest,limit=MAX_MANIFEST)!=raw or stop_requested(history):
                     raise ValueError("scope or stop request changed after review")
-                name=register_logon_task(manifest,history,witness,secret,interval,authorized=True)
+                if start_now:
+                    result=start_logon_task(manifest,history,witness,secret,interval,authorized=True)
+                    if result["start_requested"] is not True:raise ValueError("unconfirmed start")
+                else:name=register_logon_task(manifest,history,witness,secret,interval,authorized=True)
             except (OSError,ValueError,TypeError,ImportError,KeyError,SubprocessError):
-                self.status.set("Activation non confirmée : vérifiez l’espace, les permissions et le Planificateur de tâches avant de réessayer.")
-            else:self.status.set("Tâche enregistrée : "+name+". Démarrage prévu à la prochaine ouverture de session. Aucune collecte lancée maintenant.")
+                self.status.set(("Démarrage" if start_now else "Activation")+" non confirmé : vérifiez l’espace, les permissions et le Planificateur de tâches avant de réessayer.")
+            else:
+                if start_now:self.status.set("Démarrage demandé au Planificateur de tâches. Aucun inventaire terminé n’est encore confirmé.")
+                else:self.status.set("Tâche enregistrée : "+name+". Démarrage prévu à la prochaine ouverture de session. Aucune collecte lancée maintenant.")
 
         def export_automatic_inventory(self):
             return self.configure_automatic_inventory(activate=False)
