@@ -1176,6 +1176,55 @@ $acl.AddAccessRule($rule)
         print("OFFLINE_STRICT_WINDOWS_SUPERVISOR_OK dpapi=true native_acl=true process_restart=true changes_detected=true")
 
 
+    def test_inventory_supervisor_system_lock_process_death(self):
+        import os,subprocess,sys
+        from qryptpath.offline_inventory_supervisor import supervise,supervisor_lock,LOCK
+        from qryptpath.offline_observation_register import encode
+        if os.name not in ("nt","posix"):self.skipTest("native file locks required")
+        source=self.base/"lock-packages"
+        source.write_bytes(b"Package: openssl\nStatus: install ok installed\nVersion: 3.0.1\nArchitecture: amd64\n\n")
+        raw=encode(dict(schema="qryptpath-local-collection-1",tenant="lab",machine="machine-a",tasks=[dict(kind="dpkg",path=str(source.resolve()))]))
+        root=self.base/"lock-history";root.mkdir(mode=0o700)
+        witness=self.base/"lock-witness";witness.mkdir(mode=0o700)
+        password="synthetic crash lock passphrase"
+        kw=dict(interval_seconds=60,max_cycles=1,authorized=True,anchor_directory=witness,system_lock=True)
+        first=list(supervise(raw,root,password,**kw))[0]
+        self.assertEqual(first["sequence"],1)
+        snapshot=root/"cycle-000001"/"snapshot-0001.qpr"
+        original=snapshot.read_bytes()
+        program=("from pathlib import Path; import sys; "
+                 "from qryptpath.offline_inventory_supervisor import supervisor_lock; "
+                 "lock=supervisor_lock(Path(sys.argv[1]),system_lock=True); "
+                 "lock.__enter__(); print('LOCKED',flush=True); sys.stdin.read()")
+        child=subprocess.Popen([sys.executable,"-B","-c",program,str(root)],stdin=subprocess.PIPE,
+                               stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+        try:
+            self.assertEqual(child.stdout.readline().strip(),b"LOCKED")
+            with self.assertRaises(OSError):list(supervise(raw,root,password,**kw))
+            self.assertFalse((root/"cycle-000002").exists())
+        finally:
+            child.kill()
+            child.communicate(timeout=15)
+        self.assertTrue((root/LOCK).is_file())
+        second=list(supervise(raw,root,password,**kw))[0]
+        self.assertEqual(second["sequence"],2)
+        self.assertEqual(snapshot.read_bytes(),original)
+        self.assertTrue((witness/LOCK).is_file())
+        with supervisor_lock(witness,system_lock=True):
+            with self.assertRaises(OSError):list(supervise(raw,root,password,**kw))
+        with self.assertRaises(OSError):list(supervise(raw,root,password,**dict(kw,system_lock=False)))
+        # A legacy directory remains a manual-review case.
+        legacy=self.base/"legacy-lock";legacy.mkdir(mode=0o700)
+        (legacy/LOCK).mkdir()
+        with self.assertRaises(ValueError):
+            with supervisor_lock(legacy,system_lock=True):self.fail("legacy lock accepted")
+        self.assertTrue((legacy/LOCK).is_dir())
+        (root/"cycle-000003").mkdir()
+        with self.assertRaises(ValueError):list(supervise(raw,root,password,**kw))
+        self.assertFalse((root/"cycle-000004").exists())
+        self.assertEqual(snapshot.read_bytes(),original)
+        print("OFFLINE_NATIVE_PROCESS_LOCK_OK killed_process=true concurrent_writer_refused=true incomplete_cycle_refused=true")
+
     def test_periodic_supervisor_pipe(self):
         import subprocess,sys
         from qryptpath.offline_observation_register import encode
