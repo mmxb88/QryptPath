@@ -372,6 +372,11 @@ def build_desktop(root):
                                    state="normal" if os.name=="nt" else "disabled")
             automation.add_command(label="Désactiver les démarrages futurs…",command=self.disable_automatic_inventory,
                                    state="normal" if os.name=="nt" else "disabled")
+            automation.add_separator()
+            automation.add_command(label="Demander un arrêt propre…",command=self.stop_automatic_inventory,
+                                   state="normal" if os.name=="nt" else "disabled")
+            automation.add_command(label="Lever l’arrêt après contrôle d’intégrité…",command=self.resume_automatic_inventory,
+                                   state="normal" if os.name=="nt" else "disabled")
             self.menu.add_cascade(label="Inventaire automatique",menu=automation)
             root.configure(menu=self.menu)
             root.protocol("WM_DELETE_WINDOW",self.close)
@@ -678,6 +683,52 @@ def build_desktop(root):
                 self.status.set(f"Tâche : {result['name']} | Démarrages futurs : {enabled} | État Windows : {state} | Instances actives : {result['running_instances']}.")
             except (OSError,ValueError,TypeError,ImportError,SubprocessError,KeyError):
                 self.status.set("État ou désactivation non confirmé : vérifiez le Planificateur de tâches Windows. Aucune suppression de données demandée.")
+
+        def stop_automatic_inventory(self):
+            if os.name!="nt":return
+            if any(w is not None for w in (self.editor_window,self.comparison_window,self.timeline_window,self.resource_window)):return
+            generation=self.generation
+            parent=self.root
+            root=filedialog.askdirectory(parent=parent,title="Dossier privé de l’historique à arrêter",mustexist=True)
+            if not root or generation!=self.generation:return
+            if not messagebox.askyesno("Arrêt coopératif",
+                "Historique : "+root+"\n\nDemander l’arrêt de la collecte après son cycle courant ? "
+                "La demande persistera jusqu’à sa levée explicite. La tâche Windows ne sera pas désactivée. "
+                "Aucune donnée ne sera supprimée.",parent=parent):return
+            if generation!=self.generation:return
+            try:
+                from .offline_inventory_supervisor import request_supervisor_stop
+                request_supervisor_stop(root,authorized=True)
+            except (OSError,ValueError,TypeError,ImportError):
+                self.status.set("Demande d’arrêt non confirmée : vérifiez le dossier et ses permissions.")
+            else:self.status.set("Arrêt demandé. Attendez la fin du cycle en cours et vérifiez les instances actives. La tâche Windows reste inchangée.")
+
+        def resume_automatic_inventory(self):
+            if os.name!="nt":return
+            if any(w is not None for w in (self.editor_window,self.comparison_window,self.timeline_window,self.resource_window)):return
+            generation=self.generation
+            def active():return generation==self.generation
+            parent=self.root
+            manifest=filedialog.askopenfilename(parent=parent,title="Manifeste de collecte autorisé",filetypes=[("JSON","*.json")])
+            if not manifest or not active():return
+            root=filedialog.askdirectory(parent=parent,title="Dossier privé de l’historique arrêté",mustexist=True)
+            if not root or not active():return
+            witness=filedialog.askdirectory(parent=parent,title="Dossier privé des témoins d’intégrité",mustexist=True)
+            if not witness or not active():return
+            secret=filedialog.askopenfilename(parent=parent,title="Coffre DPAPI existant",filetypes=[("Coffre DPAPI","*.qps"),("Tous les fichiers","*")])
+            if not secret or not active():return
+            if not messagebox.askyesno("Reprise contrôlée",
+                "Manifeste : "+manifest+"\nHistorique : "+root+
+                "\n\nAutorisez-vous la levée de l’arrêt persistant après vérification du coffre, des verrous et de l’intégrité ? "
+                "Aucune collecte ne sera lancée par cette commande. Une tâche Windows déjà activée pourra collecter à la prochaine ouverture de session.",parent=parent):return
+            if not active():return
+            try:
+                from .offline_inventory_supervisor import clear_windows_supervisor_stop
+                result=clear_windows_supervisor_stop(manifest,root,witness,secret,authorized=True)
+                if result["stop_request_cleared"] is not True:raise ValueError("reprise non confirmée")
+            except (OSError,ValueError,TypeError,ImportError,KeyError):
+                self.status.set("Reprise non confirmée : vérifiez l’arrêt du superviseur, les permissions, le coffre et le témoin d’intégrité.")
+            else:self.status.set(f"Arrêt levé après contrôle du cycle {result['sequence']}. Aucune collecte lancée par cette commande ; état de la tâche Windows inchangé.")
 
         def template(self):
             p=filedialog.asksaveasfilename(parent=self.root,defaultextension=".csv",filetypes=[("CSV","*.csv")])
