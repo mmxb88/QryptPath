@@ -1143,6 +1143,46 @@ if ($env:QRYPTPATH_ACL_TEST_MODE -eq 'inherited') {
             print("OFFLINE_WORKSPACE_WIZARD_OK explicit_scope=true password_confirmation=true cancellation_refused=true revoked_session_refused=true")
         finally:root.destroy()
 
+    def test_native_workspace_activation(self):
+        if os.name!="nt":self.skipTest("Windows workspace activation")
+        import tkinter as tk
+        from qryptpath.offline_observation_register import encode
+        from qryptpath.offline_inventory_supervisor import create_windows_inventory_workspace,request_supervisor_stop
+        root=tk.Tk()
+        try:
+            app=build_desktop(root)
+            workspace=self.base/"activation-workspace"
+            raw=encode(dict(schema="qryptpath-local-collection-1",tenant="lab",machine="machine-a",
+                            tasks=[dict(kind="windows-certificates",location="CurrentUser",store="My")]))
+            create_windows_inventory_workspace(workspace,raw,"synthetic activation passphrase",authorized=True)
+            def activate(answer):
+                with patch("tkinter.filedialog.askdirectory",return_value=str(workspace)), \
+                     patch("tkinter.simpledialog.askinteger",return_value=3600), \
+                     patch("tkinter.messagebox.askyesno",side_effect=answer):
+                    app.activate_inventory_workspace()
+            with patch("qryptpath.offline_windows_task.register_logon_task",return_value="QryptPath-lab") as register:
+                activate([False]);register.assert_not_called()
+                activate([True])
+                register.assert_called_once_with(workspace/"manifest.json",workspace/"history",workspace/"witness",
+                                                 workspace/"inventory.qps",3600,authorized=True)
+                self.assertIn("Aucune collecte lancée",app.status.get())
+                register.reset_mock()
+                def revoke(*args,**kwargs):
+                    app.lock()
+                    return True
+                activate(revoke);register.assert_not_called()
+                def changed(*args,**kwargs):
+                    (workspace/"manifest.json").write_bytes(raw+b" ")
+                    return True
+                try:activate(changed);register.assert_not_called()
+                finally:(workspace/"manifest.json").write_bytes(raw)
+                request_supervisor_stop(workspace/"history",authorized=True)
+                activate([]);register.assert_not_called()
+                self.assertIn("Arrêt persistant",app.status.get())
+                self.assertFalse(list((workspace/"witness").iterdir()))
+            print("OFFLINE_WORKSPACE_ACTIVATION_OK one_folder=true scope_review=true changed_scope_refused=true stop_respected=true")
+        finally:root.destroy()
+
     def test_windows_inventory_workspace_creation(self):
         if os.name!="nt":self.skipTest("native Windows workspace provisioning")
         from qryptpath.offline_inventory_supervisor import create_windows_inventory_workspace,verify_windows_private_acl,load_windows_secret
