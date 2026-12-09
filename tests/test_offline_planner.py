@@ -1321,6 +1321,39 @@ if (@($f.GetTasks(1) | Where-Object {$_.Name -ceq $env:QRYPTPATH_TASK_NAME}).Cou
         self.assertFalse((root/"cycle-000005").exists())
         print("OFFLINE_AUTHENTICATED_MONITORING_OK latest_and_previous_verified=true aggregate_only=true no_collection=true unchanged_history=true")
 
+        # Active monitoring only admits witness-committed cycles. A writer
+        # may hold both locks and have created an unfinished next directory.
+        def live():
+            return inspect_windows_inventory(manifest,root,witness,target,authorized=True,allow_active=True)
+        pending=root/"cycle-000005"
+        with supervisor_lock(root,system_lock=True),supervisor_lock(witness,system_lock=True):
+            pending.mkdir()
+            try:
+                (pending/"snapshot-0001.qpr").write_bytes(b"synthetic partial write")
+                with self.assertRaises(OSError):inspect()
+                self.assertEqual(live(),result)
+                gap=root/"cycle-000006";gap.mkdir()
+                try:
+                    with self.assertRaises(ValueError):live()
+                finally:gap.rmdir()
+                receipt_path.write_bytes(b"000003:"+b"0"*64)
+                try:
+                    with self.assertRaises(ValueError):live()
+                finally:receipt_path.write_bytes(saved)
+                # A moving witness cannot be reported as a stable view.
+                from qryptpath import offline_inventory_supervisor as supervisor
+                actual_head=supervisor.witness_head(witness)
+                with patch.object(supervisor,"witness_head",side_effect=[actual_head,actual_head,"000005:"+("0"*64)]):
+                    with self.assertRaisesRegex(ValueError,"witness advanced"):live()
+                self.assertEqual((pending/"snapshot-0001.qpr").read_bytes(),b"synthetic partial write")
+            finally:
+                (pending/"snapshot-0001.qpr").unlink()
+                pending.rmdir()
+        self.assertEqual(before,{p:p.read_bytes() for d in (root,witness) for p in d.rglob("*") if p.is_file()})
+        self.assertEqual(live(),result)
+        print("OFFLINE_ACTIVE_MONITORING_OK writer_locks_held=true partial_cycle_ignored=true moving_witness_refused=true")
+
+
 
 
 
