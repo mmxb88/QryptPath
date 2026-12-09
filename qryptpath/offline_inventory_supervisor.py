@@ -92,6 +92,7 @@ def _windows_acl_script(path,script):
     if os.name!="nt":raise OSError("Windows ACL verification required")
     import ctypes as c
     import subprocess
+    import base64
     path=Path(path).absolute()
     ordinary(path,lambda mode:stat.S_ISREG(mode) or stat.S_ISDIR(mode))
     buf=c.create_unicode_buffer(32768)
@@ -102,10 +103,11 @@ def _windows_acl_script(path,script):
     if not 0<count<len(buf):raise OSError("Windows system directory unavailable")
     executable=Path(buf.value)/"WindowsPowerShell"/"v1.0"/"powershell.exe"
     env=dict(os.environ,QRYPTPATH_ACL_TARGET=str(path))
-    result=subprocess.run([str(executable),"-NoLogo","-NoProfile","-NonInteractive","-Command",script],
+    encoded=base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+    result=subprocess.run([str(executable),"-NoLogo","-NoProfile","-NonInteractive","-EncodedCommand",encoded],
                           env=env,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
                           stderr=subprocess.DEVNULL,timeout=20)
-    if result.returncode!=0:raise PermissionError("Windows private ACL policy refused")
+    if result.returncode!=0:raise PermissionError(f"Windows private ACL policy refused (code {result.returncode})")
 
 
 def verify_windows_private_acl(path):
@@ -122,22 +124,23 @@ try {
     } else {
         $acl=[System.IO.File]::GetAccessControl($p,$sections)
     }
-    if ($acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $sid -or
-        -not $acl.AreAccessRulesProtected -or -not $acl.AreAccessRulesCanonical) {exit 2}
+    if ($acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $sid) {exit 11}
+    if (-not $acl.AreAccessRulesProtected) {exit 12}
+    if (-not $acl.AreAccessRulesCanonical) {exit 13}
     $raw=[System.Security.AccessControl.RawSecurityDescriptor]::new($acl.GetSecurityDescriptorBinaryForm(),0)
-    if ($null -eq $raw.DiscretionaryAcl -or $raw.DiscretionaryAcl.Count -eq 0) {exit 2}
+    if ($null -eq $raw.DiscretionaryAcl -or $raw.DiscretionaryAcl.Count -eq 0) {exit 14}
     $hasUser=$false
     foreach ($ace in $raw.DiscretionaryAcl) {
-        if ($ace.AceType -ne [System.Security.AccessControl.AceType]::AccessAllowed -or
-            ($ace.AceFlags -band [System.Security.AccessControl.AceFlags]::Inherited) -or
-            $ace.SecurityIdentifier.Value -notin $allowed) {exit 2}
+        if ($ace.AceType -ne [System.Security.AccessControl.AceType]::AccessAllowed) {exit 15}
+        if ($ace.AceFlags -band [System.Security.AccessControl.AceFlags]::Inherited) {exit 16}
+        if ($ace.SecurityIdentifier.Value -notin $allowed) {exit 17}
         if ($ace.SecurityIdentifier.Value -eq $sid -and
             $ace.AccessMask -ne 0 -and
             -not ($ace.AceFlags -band [System.Security.AccessControl.AceFlags]::InheritOnly)) {$hasUser=$true}
     }
-    if (-not $hasUser) {exit 2}
+    if (-not $hasUser) {exit 18}
     exit 0
-} catch {exit 2}
+} catch {exit 19}
 """
     _windows_acl_script(path,script)
 
