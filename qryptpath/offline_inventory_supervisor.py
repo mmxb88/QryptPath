@@ -111,38 +111,76 @@ def _windows_acl_script(path,script):
 
 
 def verify_windows_private_acl(path):
-    """Strict opt-in preflight; not an effective-access or parent-path audit."""
-    script=r"""
-$ErrorActionPreference='Stop'
-try {
-    $sid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-    $allowed=@($sid,'S-1-5-18','S-1-5-32-544')
-    $p=$env:QRYPTPATH_ACL_TARGET
-    $sections=[System.Security.AccessControl.AccessControlSections]'Owner,Access'
-    if ([System.IO.Directory]::Exists($p)) {
-        $acl=[System.IO.Directory]::GetAccessControl($p,$sections)
-    } else {
-        $acl=[System.IO.File]::GetAccessControl($p,$sections)
-    }
-    if ($acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $sid) {exit 11}
-    if (-not $acl.AreAccessRulesProtected) {exit 12}
-    if (-not $acl.AreAccessRulesCanonical) {exit 13}
-    $raw=[System.Security.AccessControl.RawSecurityDescriptor]::new($acl.GetSecurityDescriptorBinaryForm(),0)
-    if ($null -eq $raw.DiscretionaryAcl -or $raw.DiscretionaryAcl.Count -eq 0) {exit 14}
-    $hasUser=$false
-    foreach ($ace in $raw.DiscretionaryAcl) {
-        if ($ace.AceType -ne [System.Security.AccessControl.AceType]::AccessAllowed) {exit 15}
-        if ($ace.AceFlags -band [System.Security.AccessControl.AceFlags]::Inherited) {exit 16}
-        if ($ace.SecurityIdentifier.Value -notin $allowed) {exit 17}
-        if ($ace.SecurityIdentifier.Value -eq $sid -and
-            $ace.AccessMask -ne 0 -and
-            -not ($ace.AceFlags -band [System.Security.AccessControl.AceFlags]::InheritOnly)) {$hasUser=$true}
-    }
-    if (-not $hasUser) {exit 18}
-    exit 0
-} catch {exit 19}
-"""
-    _windows_acl_script(path,script)
+    """Inspect the native NTFS DACL; no PowerShell dependency for verification.
+
+    All ACEs must be explicit, ordinary allow entries for the current user,
+    SYSTEM or Administrators. Parent-path trust and effective access are
+    outside this preflight's guarantees.
+    """
+    if os.name!="nt":raise OSError("Windows ACL verification required")
+    import ctypes as c
+    from ctypes import wintypes as w
+    path=Path(path).absolute()
+    ordinary(path,lambda mode:stat.S_ISREG(mode) or stat.S_ISDIR(mode))
+    adv=c.WinDLL("advapi32",use_last_error=True)
+    kernel=c.WinDLL("kernel32",use_last_error=True)
+    P=c.c_void_p
+    PP=c.POINTER(P)
+    def bind(dll,name,args,result):
+        f=getattr(dll,name);f.argtypes=args;f.restype=result
+        return f
+    def require(ok,code):
+        if not ok:raise PermissionError(f"Windows private ACL policy refused ({code})")
+    get_process=bind(kernel,"GetCurrentProcess",[],w.HANDLE)
+    close=bind(kernel,"CloseHandle",[w.HANDLE],w.BOOL)
+    free=bind(kernel,"LocalFree",[P],P)
+    open_token=bind(adv,"OpenProcessToken",[w.HANDLE,w.DWORD,c.POINTER(w.HANDLE)],w.BOOL)
+    token_info=bind(adv,"GetTokenInformation",[w.HANDLE,c.c_int,P,w.DWORD,c.POINTER(w.DWORD)],w.BOOL)
+    named=bind(adv,"GetNamedSecurityInfoW",[w.LPWSTR,c.c_int,w.DWORD,PP,PP,PP,PP,PP],w.DWORD)
+    control=bind(adv,"GetSecurityDescriptorControl",[P,c.POINTER(w.WORD),c.POINTER(w.DWORD)],w.BOOL)
+    valid_acl=bind(adv,"IsValidAcl",[P],w.BOOL)
+    valid_sid=bind(adv,"IsValidSid",[P],w.BOOL)
+    equal=bind(adv,"EqualSid",[P,P],w.BOOL)
+    wellknown=bind(adv,"IsWellKnownSid",[P,c.c_int],w.BOOL)
+    ace_at=bind(adv,"GetAce",[P,w.DWORD,PP],w.BOOL)
+    token=w.HANDLE();owner=P();dacl=P();descriptor=P()
+    try:
+        require(open_token(get_process(),8,c.byref(token)),"token")
+        length=w.DWORD()
+        token_info(token,1,None,0,c.byref(length))
+        require(0<length.value<=65536,"token size")
+        data=c.create_string_buffer(length.value)
+        require(token_info(token,1,data,length.value,c.byref(length)),"token user")
+        user=c.cast(data,PP)[0]
+        require(user and valid_sid(user),"user SID")
+        status=named(str(path),1,5,c.byref(owner),None,c.byref(dacl),None,c.byref(descriptor))
+        require(status==0 and descriptor.value,"security descriptor")
+        require(owner.value and valid_sid(owner) and equal(owner,user),"owner")
+        flags=w.WORD();revision=w.DWORD()
+        require(control(descriptor,c.byref(flags),c.byref(revision)),"descriptor control")
+        require(flags.value&0x1000,"inherited DACL")
+        require(flags.value&0x0004 and dacl.value and valid_acl(dacl),"missing or invalid DACL")
+        # ACL header: revision, reserved, size, ACE count, reserved.
+        count=int.from_bytes(c.string_at(dacl.value+4,2),"little")
+        require(count>0,"empty DACL")
+        has_user=False
+        for index in range(count):
+            ace=P()
+            require(ace_at(dacl,index,c.byref(ace)) and ace.value,"ACE")
+            header=c.string_at(ace,8)
+            size=int.from_bytes(header[2:4],"little")
+            require(header[0]==0 and not header[1]&0x10 and size>=16,"nonordinary or inherited ACE")
+            sid=ace.value+8
+            subauth=c.string_at(sid+1,1)[0]
+            require(8+4*subauth<=size-8 and valid_sid(sid),"ACE SID")
+            current=bool(equal(sid,user))
+            require(current or wellknown(sid,22) or wellknown(sid,26),"unexpected principal")
+            if current and int.from_bytes(header[4:8],"little") and not header[1]&8:
+                has_user=True
+        require(has_user,"no explicit user access")
+    finally:
+        if descriptor.value:free(descriptor)
+        if token.value:close(token)
 
 def protect_windows_secret_acl(path):
     """Restrict a newly provisioned encrypted secret to the current user."""
