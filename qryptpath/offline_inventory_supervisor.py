@@ -12,6 +12,7 @@ import signal
 import stat
 import sys
 import threading
+import time
 from pathlib import Path
 from .core import integer
 from .offline_collection import parse_manifest,MAX_MANIFEST
@@ -24,6 +25,7 @@ from .msp_report_publish import publish_report
 
 MAX_HISTORY=10000
 LOCK=".supervisor-lock"
+STOP_REQUEST=".supervisor-stop"
 PATTERN=re.compile(r"cycle-([0-9]{6})")
 WITNESS_PATTERN=re.compile(r"head-([0-9]{6})\.sha256")
 ANCHOR_PATTERN=re.compile(r"[0-9]{6}:[0-9a-f]{64}")
@@ -38,6 +40,9 @@ def history(root):
     entries={}
     for p in root.iterdir():
         if p.name==LOCK:continue
+        if p.name==STOP_REQUEST:
+            if ordinary(p,stat.S_ISREG).st_size!=0:raise ValueError("invalid stop request; operator review required")
+            continue
         m=PATTERN.fullmatch(p.name)
         if not m:raise ValueError("unexpected history entry")
         n=int(m[1])
@@ -338,6 +343,38 @@ def supervisor_lock(root,*,system_lock=False):
         yield
     finally:os.close(fd)
 
+def stop_requested(root):
+    """Persistent stop request. Invalid entries fail closed."""
+    try:s=ordinary(Path(root)/STOP_REQUEST,stat.S_ISREG)
+    except FileNotFoundError:return False
+    if s.st_size!=0:raise ValueError("invalid stop request; operator review required")
+    return True
+
+def request_supervisor_stop(root,*,authorized=False):
+    """Create a persistent private stop marker; never remove or overwrite it."""
+    if authorized is not True:raise PermissionError("explicit stop authorization required")
+    root=private_directory(root)
+    if os.name=="nt":verify_windows_private_acl(root)
+    elif os.name!="posix":raise OSError("private directory policy unavailable")
+    marker=root/STOP_REQUEST
+    try:
+        fd=os.open(marker,os.O_WRONLY|os.O_CREAT|os.O_EXCL|getattr(os,"O_NOFOLLOW",0),0o600)
+    except FileExistsError:
+        if not stop_requested(root):raise ValueError("stop request changed; operator review required")
+    else:
+        try:os.fsync(fd)
+        finally:os.close(fd)
+    return marker
+
+def wait_for_stop(stop,root,interval_seconds):
+    deadline=time.monotonic()+interval_seconds
+    while not stop.is_set():
+        if stop_requested(root):return True
+        remaining=deadline-time.monotonic()
+        if remaining<=0:return False
+        if stop.wait(min(1.0,remaining)):return True
+    return True
+
 def supervise(raw,root,password,*,interval_seconds,max_cycles=None,authorized=False,stop=None,expected_head=None,anchor_directory=None,system_lock=False):
     if authorized is not True:raise PermissionError("explicit supervisor authorization required")
     if type(system_lock) is not bool:raise ValueError("invalid lock mode")
@@ -368,7 +405,7 @@ def supervise(raw,root,password,*,interval_seconds,max_cycles=None,authorized=Fa
         if witness is not None and witness_head(witness)!=current_anchor:
             raise ValueError("history differs from witness; operator review required")
         completed=0
-        while not stop.is_set() and (max_cycles is None or completed<max_cycles):
+        while not stop.is_set() and not stop_requested(root) and (max_cycles is None or completed<max_cycles):
             if n>=MAX_HISTORY:raise ValueError("history capacity reached; no automatic deletion")
             if previous is not None:
                 if head_anchor(n,previous.parent)!=current_anchor:
@@ -391,7 +428,7 @@ def supervise(raw,root,password,*,interval_seconds,max_cycles=None,authorized=Fa
                        initial_head_anchor_matched=expected_head is not None,
                        witness_receipt_saved=witness is not None,rollback_protection=False)
             if max_cycles is not None and completed>=max_cycles:break
-            if stop.wait(interval_seconds):break
+            if wait_for_stop(stop,root,interval_seconds):break
 
 from contextlib import closing as _closing_run
 
