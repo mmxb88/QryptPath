@@ -82,6 +82,32 @@ def current_sid():
     if len(matches)!=1:raise PermissionError("current local/domain account SID unavailable")
     return matches[0].decode("ascii")
 
+def export_logon_task(manifest,history,witness_directory,secret,interval_seconds,output,*,authorized=False):
+    """Validate private paths and export a reviewed definition, without registering."""
+    manifest,history,witness_directory,secret,output=map(Path,(manifest,history,witness_directory,secret,output))
+    if not authorized or os.name!="nt":raise PermissionError("authorized Windows account required")
+    if output.suffix.lower()!=".xml":raise ValueError("new XML file required")
+    for item in (manifest,secret,secret.parent,output.parent,history,witness_directory):
+        verify_windows_private_acl(item)
+    raw=read_selected_file(manifest,limit=MAX_MANIFEST);parse_manifest(raw)
+    # Verify that the current account actually owns a usable DPAPI credential.
+    password=load_windows_secret(secret,raw,authorized=True)
+    password=None
+    root=private_directory(history).resolve(strict=True)
+    witness=private_directory(witness_directory).resolve(strict=True)
+    output=output.parent.resolve(strict=True)/output.name
+    if any(d==output or d in output.parents for d in (root,witness)):
+        raise ValueError("task definition must be outside inventory storage")
+    executable=Path(sys.executable).resolve(strict=True)
+    frozen=bool(getattr(sys,"frozen",False))
+    working=executable.parent if frozen else Path(__file__).resolve(strict=True).parent.parent
+    ordinary(executable,stat.S_ISREG)
+    data=task_xml(sid=current_sid(),python=executable,working_directory=working,
+                  manifest=manifest.resolve(strict=True),history=root,witness=witness,
+                  secret=secret.resolve(strict=True),interval_seconds=interval_seconds,authorized=True,frozen=frozen)
+    publish_report(output,data)
+    return output
+
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("manifest",type=Path)
@@ -93,27 +119,8 @@ def main(argv=None):
     p.add_argument("--authorized",action="store_true")
     a=p.parse_args(argv)
     try:
-        if not a.authorized or os.name!="nt":raise PermissionError("authorized Windows account required")
-        if a.output.suffix.lower()!=".xml":raise ValueError("new XML file required")
-        for item in (a.manifest,a.windows_secret_file,a.windows_secret_file.parent,a.output.parent,a.history_directory,a.anchor_directory):
-            verify_windows_private_acl(item)
-        raw=read_selected_file(a.manifest,limit=MAX_MANIFEST);parse_manifest(raw)
-        # Verify that the current account actually owns a usable DPAPI credential.
-        password=load_windows_secret(a.windows_secret_file,raw,authorized=True)
-        password=None
-        root=private_directory(a.history_directory).resolve(strict=True)
-        witness=private_directory(a.anchor_directory).resolve(strict=True)
-        output=a.output.parent.resolve(strict=True)/a.output.name
-        if any(d==output or d in output.parents for d in (root,witness)):
-            raise ValueError("task definition must be outside inventory storage")
-        executable=Path(sys.executable).resolve(strict=True)
-        frozen=bool(getattr(sys,"frozen",False))
-        working=executable.parent if frozen else Path(__file__).resolve(strict=True).parent.parent
-        ordinary(executable,stat.S_ISREG)
-        data=task_xml(sid=current_sid(),python=executable,working_directory=working,
-                      manifest=a.manifest.resolve(strict=True),history=root,witness=witness,
-                      secret=a.windows_secret_file.resolve(strict=True),interval_seconds=a.interval_seconds,authorized=True,frozen=frozen)
-        publish_report(output,data)
+        export_logon_task(a.manifest,a.history_directory,a.anchor_directory,a.windows_secret_file,
+                          a.interval_seconds,a.output,authorized=a.authorized)
         print("Task XML exported; no task registered or started.")
         return 0
     except (OSError,ValueError,TypeError,subprocess.SubprocessError):
