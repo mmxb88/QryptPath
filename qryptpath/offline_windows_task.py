@@ -27,17 +27,20 @@ def local_path(value):
         raise ValueError("absolute local Windows path required")
     return p
 
-def task_xml(*,sid,python,working_directory,manifest,history,witness,secret,interval_seconds,authorized=False):
+def task_xml(*,sid,python,working_directory,manifest,history,witness,secret,interval_seconds,authorized=False,frozen=False):
     if authorized is not True:raise PermissionError("explicit task authorization required")
     if not isinstance(sid,str) or not ACCOUNT.fullmatch(sid):raise ValueError("local/domain user SID required")
     interval_seconds=integer(interval_seconds,MIN_INTERVAL,MAX_INTERVAL)
     python,working_directory,manifest,history,witness,secret=map(local_path,(python,working_directory,manifest,history,witness,secret))
-    if python.name.lower()!="python.exe":raise ValueError("explicit Python executable required")
+    if type(frozen) is not bool:raise ValueError("invalid executable mode")
+    if python.name.lower()!=("qryptpath.exe" if frozen else "python.exe"):
+        raise ValueError("explicit QryptPath or Python executable required")
     if history==witness or history in witness.parents or witness in history.parents:
         raise ValueError("history and witness must be disjoint")
     if manifest==secret or any(p==d or d in p.parents for p in (manifest,secret,python,working_directory) for d in (history,witness)):
         raise ValueError("inputs must remain outside history and witness")
-    arguments=subprocess.list2cmdline(["-E","-s","-B","-m","qryptpath.offline_inventory_supervisor",str(manifest),
+    prefix=["--inventory-supervisor"] if frozen else ["-E","-s","-B","-m","qryptpath.offline_inventory_supervisor"]
+    arguments=subprocess.list2cmdline(prefix+[str(manifest),
         "--authorized","--system-lock","--require-private-windows-acl","--windows-secret-file",str(secret),
         "--history-directory",str(history),"--anchor-directory",str(witness),"--interval-seconds",str(interval_seconds)])
     root=ET.Element("Task",{"xmlns":NS,"version":"1.2"})
@@ -104,11 +107,12 @@ def main(argv=None):
         if any(d==output or d in output.parents for d in (root,witness)):
             raise ValueError("task definition must be outside inventory storage")
         executable=Path(sys.executable).resolve(strict=True)
-        working=Path(__file__).resolve(strict=True).parent.parent
+        frozen=bool(getattr(sys,"frozen",False))
+        working=executable.parent if frozen else Path(__file__).resolve(strict=True).parent.parent
         ordinary(executable,stat.S_ISREG)
         data=task_xml(sid=current_sid(),python=executable,working_directory=working,
                       manifest=a.manifest.resolve(strict=True),history=root,witness=witness,
-                      secret=a.windows_secret_file.resolve(strict=True),interval_seconds=a.interval_seconds,authorized=True)
+                      secret=a.windows_secret_file.resolve(strict=True),interval_seconds=a.interval_seconds,authorized=True,frozen=frozen)
         publish_report(output,data)
         print("Task XML exported; no task registered or started.")
         return 0
