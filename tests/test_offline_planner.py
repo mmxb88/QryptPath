@@ -798,6 +798,36 @@ class PlannerTests(unittest.TestCase):
             print("OFFLINE_COMPONENTS_GUI_OK explicit_consent=true separate_from_assets=true lock_revoked=true")
         finally:root.destroy()
 
+    def test_scenario_exposure_review_policy(self):
+        import copy
+        from qryptpath.msp_pilot import assess,REVIEW_POLICY
+        from qryptpath.msp_dashboard import dashboard
+        def asset(name,conf,criticality=3,role="key-establishment",alg="RSA",deps=None,duration=10):
+            return dict(id=name,role=role,algorithm=alg,duration_months=duration,
+                        confidentiality_months=conf,criticality=criticality,depends_on=deps or [],evidence="synthetic")
+        assets=[asset("negative",0,5),asset("boundary",50),asset("some",75),
+                asset("all",120,1),asset("unknown-duration",None,5),
+                asset("signature",None,4,role="signature"),
+                asset("uncertain",None,5,role="unknown",alg="unknown"),
+                asset("prerequisite",None,1,role="symmetric",alg="AES-256",duration=20),
+                asset("dependent",45,3,deps=["prerequisite"])]
+        raw=json.dumps(dict(tenant="lab",assets=assets)).encode()
+        r=assess(raw,"json",[60,120])
+        expected=["all","some","dependent","boundary","unknown-duration","signature","negative","uncertain","prerequisite"]
+        self.assertEqual(r["review_policy"],REVIEW_POLICY)
+        self.assertEqual(r["review_order"],expected)
+        self.assertEqual([x["id"] for x in dashboard(r,"lab")["rows"]],expected)
+        self.assertFalse(r["evidence_verified"]);self.assertFalse(r["migration_authorized"])
+        bad=copy.deepcopy(r);bad["review_order"]=list(reversed(expected))
+        with self.assertRaises(ValueError):dashboard(bad,"lab")
+        bad=copy.deepcopy(r);bad["review_policy"]="unrecognized"
+        with self.assertRaises(ValueError):dashboard(bad,"lab")
+        legacy=copy.deepcopy(r);del legacy["review_policy"]
+        from qryptpath.msp_pilot import CLASS_ORDER
+        legacy["review_order"]=[x["id"] for x in sorted(legacy["analysis"]["assets"],key=lambda x:(CLASS_ORDER[x["classification"]],-x["criticality"],x["id"]))]
+        self.assertEqual([x["id"] for x in dashboard(legacy,"lab")["rows"]],legacy["review_order"])
+        self.assertEqual(assess(json.dumps(dict(tenant="lab",assets=list(reversed(assets)))).encode(),"json",[60,120])["review_order"],expected)
+
     def test_rpm_inventory_native(self):
         import tkinter as tk
         from qryptpath.offline_crypto_components import parse_snapshot
