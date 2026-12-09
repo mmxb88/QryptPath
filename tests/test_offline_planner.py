@@ -1175,6 +1175,54 @@ $acl.AddAccessRule($rule)
         self.assertEqual(target.read_bytes(),original)
         print("OFFLINE_STRICT_WINDOWS_SUPERVISOR_OK dpapi=true native_acl=true process_restart=true changes_detected=true")
 
+        # Register a uniquely scoped lab task, without starting collection.
+        from qryptpath.offline_windows_task import register_logon_task,current_sid,_task_service_script
+        sid=current_sid()
+        name="QryptPath-Inventory-"+hashlib.sha256((sid+"\0"+str(manifest.resolve()).casefold()).encode("utf-8")).hexdigest()[:32]
+        env=dict(QRYPTPATH_TASK_NAME=name)
+        prefix=r"""
+$ErrorActionPreference='Stop'
+$s=New-Object -ComObject 'Schedule.Service'
+$s.Connect()
+$f=$s.GetFolder('\')
+$matches=@($f.GetTasks(1) | Where-Object {$_.Name -ceq $env:QRYPTPATH_TASK_NAME})
+"""
+        self.assertEqual(_task_service_script(prefix+r"""
+if ($matches.Count -ne 0) {exit 2}
+[Console]::WriteLine('ABSENT')
+""",env).strip(),b"ABSENT")
+        with self.assertRaises(PermissionError):
+            register_logon_task(manifest,root,witness,target,60,authorized=False)
+        try:
+            self.assertEqual(register_logon_task(manifest,root,witness,target,60,authorized=True),name)
+            self.assertEqual(_task_service_script(prefix+r"""
+if ($matches.Count -ne 1) {exit 3}
+$t=$matches[0]
+$d=$t.Definition
+if (-not $t.Enabled -or $d.Principal.LogonType -ne 3 -or $d.Principal.RunLevel -ne 0 -or
+    $d.Triggers.Count -ne 1 -or $d.Triggers.Item(1).Type -ne 9 -or
+    $d.Actions.Count -ne 1 -or $d.Actions.Item(1).Arguments -notlike '*--system-lock*' -or
+    $d.Actions.Item(1).Arguments -notlike '*--require-private-windows-acl*') {exit 4}
+[Console]::WriteLine('VERIFIED')
+""",env).strip(),b"VERIFIED")
+            with self.assertRaises(OSError):
+                register_logon_task(manifest,root,witness,target,60,authorized=True)
+            self.assertFalse((root/"cycle-000003").exists())
+            self.assertEqual(target.read_bytes(),original)
+        finally:
+            self.assertEqual(_task_service_script(prefix+r"""
+if ($matches.Count -gt 1) {exit 6}
+if ($matches.Count -eq 1) {
+    $t=$matches[0]
+    if ($t.Definition.RegistrationInfo.Description -ne 'QryptPath authorized cryptographic inventory; review before registration.') {exit 7}
+    $f.DeleteTask($env:QRYPTPATH_TASK_NAME,0)
+}
+if (@($f.GetTasks(1) | Where-Object {$_.Name -ceq $env:QRYPTPATH_TASK_NAME}).Count -ne 0) {exit 8}
+[Console]::WriteLine('REMOVED')
+""",env).strip(),b"REMOVED")
+        print("OFFLINE_NATIVE_TASK_REGISTRATION_OK create_only=true duplicate_refused=true no_start=true lab_task_removed=true")
+
+
 
     def test_inventory_supervisor_system_lock_process_death(self):
         import os,subprocess,sys
