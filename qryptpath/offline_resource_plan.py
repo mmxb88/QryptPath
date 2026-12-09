@@ -99,3 +99,40 @@ def resource_plan(report,capacities,assignments):
                 teams=[dict(team=k,capacity=caps[k],peak_slots=peak[k],task_months=workload[k]) for k in sorted(caps)],
                 rows=rows,evidence_verified=False,migration_authorized=False,optimality_proven=False,
                 model="nonpreemptive one-slot-per-task heuristic; constant capacity; no calendar or cost")
+
+
+def main(argv=None):
+    """Explicitly authorized offline calculation; export only to a new file."""
+    import argparse,json
+    from pathlib import Path
+    from .__main__ import unique_pairs
+    from .offline_planner import read_selected_file,csv_separator
+    from .msp_pilot import assess
+    from .msp_report_publish import publish_report
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("inventory",type=Path)
+    p.add_argument("--tenant")
+    p.add_argument("--horizon",type=int,nargs=2,required=True)
+    p.add_argument("--resources",type=Path,required=True)
+    p.add_argument("--output",type=Path,required=True)
+    p.add_argument("--authorized",action="store_true")
+    p.add_argument("--plaintext-confirmed",action="store_true")
+    a=p.parse_args(argv)
+    try:
+        if not a.authorized or not a.plaintext_confirmed:raise PermissionError("explicit authorization required")
+        if a.output.suffix.lower()!=".json":raise ValueError("JSON output required")
+        raw=read_selected_file(a.inventory)
+        fmt=a.inventory.suffix.lower().lstrip(".")
+        if fmt not in ("json","csv"):raise ValueError("invalid inventory format")
+        config=json.loads(read_selected_file(a.resources,limit=2_000_000).decode("utf-8-sig"),object_pairs_hook=unique_pairs)
+        if type(config) is not dict or set(config)!={"capacities","assignments"}:raise ValueError("invalid resource configuration")
+        r=assess(raw,fmt,a.horizon,a.tenant,csv_delimiter=csv_separator(raw) if fmt=="csv" else ",")
+        result=resource_plan(r,config["capacities"],config["assignments"])
+        publish_report(a.output,(json.dumps(result,indent=2,sort_keys=True)+"\n").encode("utf-8"))
+    except (OSError,ValueError,TypeError,RecursionError):
+        print("Resource schedule refused: verify consent, inventory, capacity, assignments and new output.")
+        return 2
+    print("Hypothetical resource schedule generated; no deployment authorized.")
+    return 0
+
+if __name__=="__main__":raise SystemExit(main())
