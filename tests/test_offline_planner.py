@@ -798,6 +798,49 @@ class PlannerTests(unittest.TestCase):
             print("OFFLINE_COMPONENTS_GUI_OK explicit_consent=true separate_from_assets=true lock_revoked=true")
         finally:root.destroy()
 
+    def test_resource_view_native(self):
+        import tkinter as tk
+        root=tk.Tk()
+        try:
+            app=build_desktop(root)
+            self.assertEqual(str(app.resource_button.cget("state")),"disabled")
+            app.file.set(str(self.csv));app.tenant.set("demo-only");app.authorized.set(True)
+            app.analyze_button.invoke();app.resource_button.invoke()
+            root.update()
+            v=app.resource_view
+            self.assertIsNotNone(v)
+            self.assertEqual(len(v.tree.get_children()),5)
+            v.calculate();self.assertIsNone(v.result)
+            v.team.set("ops");v.capacity.set("1");v.set_team()
+            v.assign_all()
+            v.team.set("security");v.capacity.set("2");v.set_team()
+            v.tree.selection_set("gateway");v.assign_selected()
+            v.calculate();self.assertIsNotNone(v.result,v.status.get())
+            self.assertEqual(v.result["scheduled_months"],18)
+            self.assertEqual(v.assignments["gateway"],"security")
+            p=self.base/"resources.json"
+            with patch("tkinter.messagebox.askyesno",return_value=True),patch("tkinter.filedialog.asksaveasfilename",return_value=str(p)):
+                v.export()
+            self.assertEqual(json.loads(p.read_bytes()),v.result)
+            stale=self.base/"stale-resources.json"
+            def change(**kw):
+                v.team.set("ops");v.capacity.set("2");v.set_team()
+                return str(stale)
+            with patch("tkinter.messagebox.askyesno",return_value=True),patch("tkinter.filedialog.asksaveasfilename",side_effect=change):
+                v.export()
+            self.assertFalse(stale.exists());self.assertIsNone(v.result)
+            self.assertEqual(str(v.export_button.cget("state")),"disabled")
+            v.calculate();self.assertIsNotNone(v.result)
+            app.lock()
+            self.assertTrue(v.revoked);self.assertIsNone(v.result)
+            self.assertEqual(v.assets,[]);self.assertEqual(v.assignments,{})
+            self.assertEqual(v.capacities,{})
+            self.assertIsNone(app.resource_window)
+            self.assertEqual(str(app.resource_button.cget("state")),"disabled")
+            with self.assertRaises(ValueError):app.session.resources({}, {})
+            print("OFFLINE_RESOURCE_GUI_OK assignments=true export=true stale_refused=true lock_revoked=true")
+        finally:root.destroy()
+
     def test_capacity_limited_resource_plan(self):
         from qryptpath.msp_pilot import assess
         from qryptpath.offline_resource_plan import resource_plan
