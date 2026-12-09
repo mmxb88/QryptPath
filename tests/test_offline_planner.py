@@ -1625,12 +1625,13 @@ if ($task.Principal.LogonType -ne 3 -or $task.Principal.RunLevel -ne 0 -or
     def test_native_authenticated_inventory_monitor(self):
         if os.name!="nt":self.skipTest("Windows monitoring UI")
         import tkinter as tk
+        import time
         from tkinter import ttk
         root=tk.Tk()
         try:
             app=build_desktop(root)
             manifest,history,witness,secret=[str(self.base/n) for n in ("scope.json","history","witness","vault.qps")]
-            result=dict(sequence=4,latest_cycle_authenticated=True,comparison_authenticated=True,
+            result=dict(sequence=4,head_anchor="000004:"+("1"*64),latest_cycle_authenticated=True,comparison_authenticated=True,
                         collected_at="2026-12-01T10:00:00+00:00",stop_requested=True,
                         observations=7,changes=dict(newly_observed=2,changed=1,not_reobserved=3),
                         alerts=dict(active={"expired":2},new={"expired":1},no_longer_observed={}))
@@ -1648,7 +1649,7 @@ if ($task.Principal.LogonType -ne 3 -or $task.Principal.RunLevel -ne 0 -or
                 inspect.assert_not_called()
                 self.assertIsNone(app.monitor_window)
                 open_view([True])
-                inspect.assert_called_once_with(manifest,history,witness,secret,authorized=True)
+                inspect.assert_called_once_with(manifest,history,witness,secret,authorized=True,allow_active=True)
                 w=app.monitor_window
                 self.assertIsNotNone(w)
                 root.update()
@@ -1657,6 +1658,25 @@ if ($task.Principal.LogonType -ne 3 -or $task.Principal.RunLevel -ne 0 -or
                 self.assertEqual(len(tree.get_children()),1)
                 self.assertEqual(tuple(map(str,tree.item(tree.get_children()[0],"values"))),
                                  ("Certificats expirés","2","1","0"))
+                button=next(x for x in widgets if isinstance(x,ttk.Button) and x.cget("text")=="Actualiser")
+                def refresh():
+                    button.invoke()
+                    app.monitor_worker.join(10)
+                    self.assertFalse(app.monitor_worker.is_alive())
+                    deadline=time.monotonic()+3
+                    while str(button.cget("state"))=="disabled" and time.monotonic()<deadline:
+                        root.update()
+                        time.sleep(.01)
+                    self.assertEqual(str(button.cget("state")),"normal")
+                inspect.return_value=dict(result,sequence=5,head_anchor="000005:"+("2"*64),
+                    alerts=dict(active={"expired":4},new={"expired":2},no_longer_observed={}))
+                refresh()
+                self.assertEqual(tuple(map(str,tree.item(tree.get_children()[0],"values"))),
+                                 ("Certificats expirés","4","2","0"))
+                # A regressed or replaced committed head cannot be displayed.
+                inspect.return_value=result
+                refresh()
+                self.assertFalse(tree.get_children())
                 app.lock()
                 self.assertIsNone(app.monitor_window)
                 inspect.reset_mock()
@@ -1670,7 +1690,7 @@ if ($task.Principal.LogonType -ne 3 -or $task.Principal.RunLevel -ne 0 -or
                     return True
                 open_view(revoke)
                 inspect.assert_not_called()
-            print("OFFLINE_NATIVE_MONITOR_UI_OK authenticated_only=true aggregate_alerts=true locked_view_closed=true")
+            print("OFFLINE_NATIVE_MONITOR_UI_OK authenticated_only=true aggregate_alerts=true locked_view_closed=true refresh_verified=true regressed_head_refused=true")
         finally:root.destroy()
 
     def test_periodic_supervisor_pipe(self):
