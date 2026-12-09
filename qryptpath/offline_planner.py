@@ -248,6 +248,7 @@ def build_desktop(root):
             self.generation = 0
             self.restoring = False
             self.editor_window = None
+            self.monitor_window = None
             self.comparison_window = None
             self.timeline_window = None
             self.timeline_view = None
@@ -377,6 +378,9 @@ def build_desktop(root):
                                    state="normal" if os.name=="nt" else "disabled")
             automation.add_command(label="Lever l’arrêt après contrôle d’intégrité…",command=self.resume_automatic_inventory,
                                    state="normal" if os.name=="nt" else "disabled")
+            automation.add_separator()
+            automation.add_command(label="Tableau de surveillance…",command=self.open_inventory_monitor,
+                                   state="normal" if os.name=="nt" else "disabled")
             self.menu.add_cascade(label="Inventaire automatique",menu=automation)
             root.configure(menu=self.menu)
             root.protocol("WM_DELETE_WINDOW",self.close)
@@ -426,6 +430,7 @@ def build_desktop(root):
         def invalidate(self,*_):
             if self.restoring:return
             self.generation += 1
+            if self.monitor_window is not None:self.monitor_window.destroy()
             self.session.clear()
             if self.resource_window is not None:
                 if self.resource_view is not None:self.resource_view.revoke()
@@ -729,6 +734,84 @@ def build_desktop(root):
             except (OSError,ValueError,TypeError,ImportError,KeyError):
                 self.status.set("Reprise non confirmée : vérifiez l’arrêt du superviseur, les permissions, le coffre et le témoin d’intégrité.")
             else:self.status.set(f"Arrêt levé après contrôle du cycle {result['sequence']}. Aucune collecte lancée par cette commande ; état de la tâche Windows inchangé.")
+
+        def open_inventory_monitor(self):
+            if os.name!="nt":return
+            if self.monitor_window is not None:
+                self.monitor_window.lift();return
+            if any(w is not None for w in (self.editor_window,self.comparison_window,self.timeline_window,self.resource_window)):return
+            generation=self.generation
+            def active():return generation==self.generation
+            parent=self.root
+            manifest=filedialog.askopenfilename(parent=parent,title="Manifeste de collecte autorisé",filetypes=[("JSON","*.json")])
+            if not manifest or not active():return
+            history=filedialog.askdirectory(parent=parent,title="Historique privé",mustexist=True)
+            if not history or not active():return
+            witness=filedialog.askdirectory(parent=parent,title="Témoins d’intégrité privés",mustexist=True)
+            if not witness or not active():return
+            secret=filedialog.askopenfilename(parent=parent,title="Coffre DPAPI",filetypes=[("Coffre DPAPI","*.qps"),("Tous les fichiers","*")])
+            if not secret or not active():return
+            if not messagebox.askyesno("Surveillance locale",
+                "Autorisez-vous la consultation des deux derniers cycles enregistrés ? "
+                "Le superviseur doit être arrêté. Aucun inventaire ne sera lancé ni exporté.",parent=parent):return
+            if not active():return
+            try:
+                from .offline_inventory_supervisor import inspect_windows_inventory
+                result=inspect_windows_inventory(manifest,history,witness,secret,authorized=True)
+                if result["sequence"] and result["latest_cycle_authenticated"] is not True:
+                    raise ValueError("cycle non authentifié")
+                if result["changes"] is not None and result["comparison_authenticated"] is not True:
+                    raise ValueError("comparaison non authentifiée")
+            except (OSError,ValueError,TypeError,ImportError,KeyError):
+                self.status.set("Surveillance indisponible : vérifiez l’arrêt du superviseur, le coffre et les témoins d’intégrité.")
+                return
+            if not active():return
+            w=tk.Toplevel(parent)
+            self.monitor_window=w
+            w.title("QryptPath — Surveillance des inventaires")
+            w.transient(parent)
+            w.geometry("790x540")
+            w.minsize(660,480)
+            def destroyed(event):
+                if event.widget is w:self.monitor_window=None
+            w.bind("<Destroy>",destroyed,add="+")
+            try:
+                frame=ttk.Frame(w,padding=16);frame.pack(fill="both",expand=True)
+                ttk.Label(frame,text="Surveillance cryptographique",font=("TkDefaultFont",17,"bold")).pack(anchor="w")
+                ttk.Label(frame,text="Dernière collecte : "+(result["collected_at"] or "Aucune collecte"),wraplength=740).pack(anchor="w",pady=(4,2))
+                ttk.Label(frame,text="Arrêt persistant : "+("demandé" if result["stop_requested"] else "non demandé")).pack(anchor="w")
+                metrics=ttk.Frame(frame);metrics.pack(fill="x",pady=12)
+                changes=result["changes"] or {}
+                for index,(label,value) in enumerate((("Cycle",result["sequence"]),("Observations",result["observations"]),
+                        ("Nouveaux",changes.get("newly_observed","—")),("Modifiés",changes.get("changed","—")),
+                        ("Non réobservés",changes.get("not_reobserved","—")))):
+                    metrics.columnconfigure(index,weight=1,uniform="monitor")
+                    tile=ttk.LabelFrame(metrics,text=label,padding=8)
+                    tile.grid(row=0,column=index,sticky="nsew",padx=2)
+                    ttk.Label(tile,text=str(value),font=("TkDefaultFont",17,"bold")).pack(anchor="w")
+                ttk.Label(frame,text="Alertes au moment de la collecte",font=("TkDefaultFont",11,"bold")).pack(anchor="w")
+                labels={"expired":"Certificats expirés","renewal-review":"Renouvellement à examiner",
+                        "not-yet-valid":"Certificats pas encore valides","classical-review":"Cryptographie classique à examiner",
+                        "unknown-review":"Classification inconnue","observation-refused":"Observation refusée"}
+                table=ttk.Treeview(frame,columns=("condition","active","new","absent"),show="headings",height=7)
+                for col,label,width in (("condition","Condition",320),("active","Actives",90),("new","Nouvelles",90),("absent","Non réobservées",120)):
+                    table.heading(col,text=label);table.column(col,width=width,minwidth=60)
+                alerts=result["alerts"] or {}
+                buckets=[alerts.get(k,{}) for k in ("active","new","no_longer_observed")]
+                for key in sorted(set().union(*(set(b) for b in buckets))):
+                    table.insert("","end",values=(labels.get(key,key),*(b.get(key,0) for b in buckets)))
+                table.pack(fill="both",expand=True,pady=6)
+                integrity=("Dernier cycle et comparaison authentifiés." if result["comparison_authenticated"] else
+                           "Dernier cycle authentifié ; aucune comparaison disponible." if result["latest_cycle_authenticated"] else
+                           "Aucun cycle enregistré.")
+                ttk.Label(frame,text=integrity+" Les absences ne prouvent pas une suppression. "
+                          "Pas de garantie contre une restauration privilégiée des deux dossiers. Vue locale, non actualisée en direct.",
+                          wraplength=730).pack(anchor="w",pady=4)
+                ttk.Button(frame,text="Fermer",command=w.destroy).pack(anchor="e",pady=(4,0))
+                w.grab_set()
+            except Exception:
+                w.destroy()
+                self.status.set("Tableau de surveillance indisponible.")
 
         def template(self):
             p=filedialog.asksaveasfilename(parent=self.root,defaultextension=".csv",filetypes=[("CSV","*.csv")])
