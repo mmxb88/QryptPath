@@ -1216,9 +1216,18 @@ $acl.AddAccessRule($rule)
         # A legacy directory remains a manual-review case.
         legacy=self.base/"legacy-lock";legacy.mkdir(mode=0o700)
         (legacy/LOCK).mkdir()
-        with self.assertRaises(ValueError):
+        # Windows may deny opening a directory before O_EXCL reports existence.
+        # Either exception must reject acquisition without changing the legacy lock.
+        with self.assertRaises((ValueError,OSError)):
             with supervisor_lock(legacy,system_lock=True):self.fail("legacy lock accepted")
         self.assertTrue((legacy/LOCK).is_dir())
+        self.assertFalse(list((legacy/LOCK).iterdir()))
+        invalid=self.base/"invalid-lock";invalid.mkdir(mode=0o700)
+        invalid_lock=invalid/LOCK
+        invalid_lock.write_bytes(b"unexpected legacy content")
+        with self.assertRaises((ValueError,OSError)):
+            with supervisor_lock(invalid,system_lock=True):self.fail("nonempty lock accepted")
+        self.assertEqual(invalid_lock.read_bytes(),b"unexpected legacy content")
         (root/"cycle-000003").mkdir()
         with self.assertRaises(ValueError):list(supervise(raw,root,password,**kw))
         self.assertFalse((root/"cycle-000004").exists())
