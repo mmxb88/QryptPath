@@ -88,6 +88,54 @@ def private_directory(path):
         raise PermissionError("private owner-only directory required")
     return path
 
+def verify_windows_private_acl(path):
+    """Strict opt-in preflight for ordinary paths; not an effective-access audit.
+
+    Only the current account, SYSTEM and local Administrators may have allow
+    ACEs. Reject inherited ACLs, noncurrent ownership and null/empty DACLs.
+    Trusted parent directories and administrator control remain prerequisites.
+    """
+    if os.name!="nt":raise OSError("Windows ACL verification required")
+    import ctypes as c
+    import subprocess
+    path=Path(path).absolute()
+    ordinary(path,lambda mode:stat.S_ISREG(mode) or stat.S_ISDIR(mode))
+    buf=c.create_unicode_buffer(32768)
+    kernel=c.WinDLL("kernel32",use_last_error=True)
+    get_system=kernel.GetSystemDirectoryW
+    get_system.argtypes=[c.c_wchar_p,c.c_uint];get_system.restype=c.c_uint
+    count=get_system(buf,len(buf))
+    if not 0<count<len(buf):raise OSError("Windows system directory unavailable")
+    executable=Path(buf.value)/"WindowsPowerShell"/"v1.0"/"powershell.exe"
+    script=r"""
+$ErrorActionPreference='Stop'
+try {
+    $sid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $allowed=@($sid,'S-1-5-18','S-1-5-32-544')
+    $acl=Get-Acl -LiteralPath $env:QRYPTPATH_ACL_TARGET
+    if ($acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $sid -or
+        -not $acl.AreAccessRulesProtected -or -not $acl.AreAccessRulesCanonical) {exit 2}
+    $raw=[System.Security.AccessControl.RawSecurityDescriptor]::new($acl.GetSecurityDescriptorBinaryForm(),0)
+    if ($null -eq $raw.DiscretionaryAcl -or $raw.DiscretionaryAcl.Count -eq 0) {exit 2}
+    $hasUser=$false
+    foreach ($ace in $raw.DiscretionaryAcl) {
+        if ($ace.AceType -ne [System.Security.AccessControl.AceType]::AccessAllowed -or
+            ($ace.AceFlags -band [System.Security.AccessControl.AceFlags]::Inherited) -or
+            $ace.SecurityIdentifier.Value -notin $allowed) {exit 2}
+        if ($ace.SecurityIdentifier.Value -eq $sid -and
+            $ace.AccessMask -ne 0 -and
+            -not ($ace.AceFlags -band [System.Security.AccessControl.AceFlags]::InheritOnly)) {$hasUser=$true}
+    }
+    if (-not $hasUser) {exit 2}
+    exit 0
+} catch {exit 2}
+"""
+    env=dict(os.environ,QRYPTPATH_ACL_TARGET=str(path))
+    result=subprocess.run([str(executable),"-NoLogo","-NoProfile","-NonInteractive","-Command",script],
+                          env=env,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL,timeout=20)
+    if result.returncode!=0:raise PermissionError("Windows private ACL policy refused")
+
 SECRET_MAGIC=b"QPSD\x01"
 SECRET_LIMIT=65536
 
@@ -255,6 +303,7 @@ def main(argv=None):
     p.add_argument("--anchor-directory",type=Path,help="dedicated independently retained witness directory")
     p.add_argument("--expected-head",help="independently retained latest head anchor; refuse mismatch")
     p.add_argument("--authorized",action="store_true")
+    p.add_argument("--require-private-windows-acl",action="store_true",help="require strict private ACLs on selected input and output paths")
     secrets=p.add_mutually_exclusive_group(required=True)
     secrets.add_argument("--supervisor-secret-pipe",action="store_true")
     secrets.add_argument("--windows-secret-file",type=Path)
@@ -264,12 +313,14 @@ def main(argv=None):
     stop=threading.Event()
     try:
         if not a.authorized:raise PermissionError("explicit scope authorization required")
+        if a.require_private_windows_acl:verify_windows_private_acl(a.manifest)
         raw=read_selected_file(a.manifest,limit=MAX_MANIFEST)
         parse_manifest(raw)
         if a.provision_windows_secret is not None:
             if any(x is not None for x in (a.history_directory,a.interval_seconds,a.max_cycles,a.anchor_directory,a.expected_head)):
                 raise ValueError("provisioning must be separate from collection")
             if os.name!="nt":raise OSError("Windows DPAPI required")
+            if a.require_private_windows_acl:verify_windows_private_acl(a.provision_windows_secret.parent)
             password=read_supervisor_secret(sys.stdin)
             try:
                 provision_windows_secret(a.provision_windows_secret,raw,password,authorized=True)
@@ -280,6 +331,12 @@ def main(argv=None):
             raise ValueError("history directory and interval required")
         integer(a.interval_seconds,MIN_INTERVAL,MAX_INTERVAL)
         if a.max_cycles is not None:integer(a.max_cycles,1,MAX_HISTORY)
+        if a.require_private_windows_acl:
+            verify_windows_private_acl(a.history_directory)
+            if a.anchor_directory is not None:verify_windows_private_acl(a.anchor_directory)
+            if a.windows_secret_file is not None:
+                verify_windows_private_acl(a.windows_secret_file.parent)
+                verify_windows_private_acl(a.windows_secret_file)
         if a.windows_secret_file is not None:
             if a.anchor_directory is None:raise ValueError("unattended mode requires a separate witness directory")
             secret=a.windows_secret_file.resolve(strict=True)
