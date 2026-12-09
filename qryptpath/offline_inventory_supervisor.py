@@ -296,8 +296,51 @@ def witness_head(directory):
         raise ValueError("invalid witness receipt")
     return value
 
-def supervise(raw,root,password,*,interval_seconds,max_cycles=None,authorized=False,stop=None,expected_head=None,anchor_directory=None):
+from contextlib import contextmanager,ExitStack
+
+@contextmanager
+def supervisor_lock(root,*,system_lock=False):
+    """Exclusive writer lock. System mode leaves an empty lock file in place.
+
+    OS locks are released at process exit; never unlink a live lock file.
+    A legacy lock directory is refused, not automatically migrated. Requires
+    a trusted local filesystem and directory, not hostile same-user writers.
+    """
+    path=root/LOCK
+    if not system_lock:
+        path.mkdir(mode=0o700,exist_ok=False)
+        try:yield
+        finally:path.rmdir()
+        return
+    flags=os.O_RDWR|getattr(os,"O_BINARY",0)|getattr(os,"O_NOFOLLOW",0)|getattr(os,"O_NONBLOCK",0)
+    try:
+        fd=os.open(path,flags|os.O_CREAT|os.O_EXCL,0o600)
+    except FileExistsError:
+        ordinary(path,stat.S_ISREG)
+        fd=os.open(path,flags)
+    try:
+        opened=os.fstat(fd)
+        current=ordinary(path,stat.S_ISREG)
+        if (not stat.S_ISREG(opened.st_mode) or opened.st_size!=0 or current.st_size!=0
+                or opened.st_nlink!=1 or current.st_nlink!=1):
+            raise ValueError("invalid system lock file")
+        if os.name=="posix":
+            if (opened.st_dev,opened.st_ino)!=(current.st_dev,current.st_ino) or opened.st_uid!=os.geteuid() or opened.st_mode&0o077:
+                raise PermissionError("private stable lock file required")
+            import fcntl
+            fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        elif os.name=="nt":
+            import msvcrt
+            os.lseek(fd,0,os.SEEK_SET)
+            msvcrt.locking(fd,msvcrt.LK_NBLCK,1)
+        else:raise OSError("unsupported system locking platform")
+        # Closing the descriptor releases the lock, including on process death.
+        yield
+    finally:os.close(fd)
+
+def supervise(raw,root,password,*,interval_seconds,max_cycles=None,authorized=False,stop=None,expected_head=None,anchor_directory=None,system_lock=False):
     if authorized is not True:raise PermissionError("explicit supervisor authorization required")
+    if type(system_lock) is not bool:raise ValueError("invalid lock mode")
     parse_manifest(raw)
     interval_seconds=integer(interval_seconds,MIN_INTERVAL,MAX_INTERVAL)
     if max_cycles is not None:integer(max_cycles,1,MAX_HISTORY)
@@ -312,15 +355,10 @@ def supervise(raw,root,password,*,interval_seconds,max_cycles=None,authorized=Fa
         if a==b or a in b.parents or b in a.parents:
             raise ValueError("history and witness directories must be disjoint")
     if stop is None:stop=threading.Event()
-    lock=root/LOCK
-    # Atomic exclusive acquisition; stale lock never removed automatically.
-    lock.mkdir(mode=0o700,exist_ok=False)
-    witness_lock=None
-    try:
+    with ExitStack() as locks:
+        locks.enter_context(supervisor_lock(root,system_lock=system_lock))
         if witness is not None:
-            candidate=witness/LOCK
-            candidate.mkdir(mode=0o700,exist_ok=False)
-            witness_lock=candidate
+            locks.enter_context(supervisor_lock(witness,system_lock=system_lock))
         entries=history(root)
         n=len(entries)
         previous=entries[n]/"checkpoint-0001.qpc" if n else None
@@ -354,10 +392,6 @@ def supervise(raw,root,password,*,interval_seconds,max_cycles=None,authorized=Fa
                        witness_receipt_saved=witness is not None,rollback_protection=False)
             if max_cycles is not None and completed>=max_cycles:break
             if stop.wait(interval_seconds):break
-    finally:
-        try:
-            if witness_lock is not None:witness_lock.rmdir()
-        finally:lock.rmdir()
 
 from contextlib import closing as _closing_run
 
@@ -370,6 +404,7 @@ def main(argv=None):
     p.add_argument("--anchor-directory",type=Path,help="dedicated independently retained witness directory")
     p.add_argument("--expected-head",help="independently retained latest head anchor; refuse mismatch")
     p.add_argument("--authorized",action="store_true")
+    p.add_argument("--system-lock",action="store_true",help="use persistent OS lock files released on process exit")
     p.add_argument("--require-private-windows-acl",action="store_true",help="require strict private ACLs on selected input and output paths")
     secrets=p.add_mutually_exclusive_group(required=True)
     secrets.add_argument("--supervisor-secret-pipe",action="store_true")
@@ -384,7 +419,7 @@ def main(argv=None):
         raw=read_selected_file(a.manifest,limit=MAX_MANIFEST)
         parse_manifest(raw)
         if a.provision_windows_secret is not None:
-            if any(x is not None for x in (a.history_directory,a.interval_seconds,a.max_cycles,a.anchor_directory,a.expected_head)):
+            if a.system_lock or any(x is not None for x in (a.history_directory,a.interval_seconds,a.max_cycles,a.anchor_directory,a.expected_head)):
                 raise ValueError("provisioning must be separate from collection")
             if os.name!="nt":raise OSError("Windows DPAPI required")
             if a.require_private_windows_acl:verify_windows_private_acl(a.provision_windows_secret.parent)
@@ -421,7 +456,7 @@ def main(argv=None):
             for sig in (signal.SIGINT,signal.SIGTERM):
                 handlers[sig]=signal.signal(sig,lambda *_:stop.set())
             for receipt in supervise(raw,a.history_directory,password,interval_seconds=a.interval_seconds,
-                                     max_cycles=a.max_cycles,authorized=True,stop=stop,expected_head=a.expected_head,anchor_directory=a.anchor_directory):
+                                     max_cycles=a.max_cycles,authorized=True,stop=stop,expected_head=a.expected_head,anchor_directory=a.anchor_directory,system_lock=a.system_lock):
                 print(encode(receipt).decode("ascii"),flush=True)
         finally:
             password=None
