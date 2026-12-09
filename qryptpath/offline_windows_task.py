@@ -1,4 +1,4 @@
-"""Export a reviewed, per-user Windows logon task; never register or run it."""
+"""Prepare or explicitly register a reviewed per-user Windows logon task."""
 import argparse
 import ctypes
 import os
@@ -82,12 +82,11 @@ def current_sid():
     if len(matches)!=1:raise PermissionError("current local/domain account SID unavailable")
     return matches[0].decode("ascii")
 
-def export_logon_task(manifest,history,witness_directory,secret,interval_seconds,output,*,authorized=False):
-    """Validate private paths and export a reviewed definition, without registering."""
-    manifest,history,witness_directory,secret,output=map(Path,(manifest,history,witness_directory,secret,output))
-    if not authorized or os.name!="nt":raise PermissionError("authorized Windows account required")
-    if output.suffix.lower()!=".xml":raise ValueError("new XML file required")
-    for item in (manifest,secret,secret.parent,output.parent,history,witness_directory):
+def prepare_logon_task(manifest,history,witness_directory,secret,interval_seconds,*,authorized=False):
+    """Build a task definition only from validated local scope and credential."""
+    manifest,history,witness_directory,secret=map(Path,(manifest,history,witness_directory,secret))
+    if authorized is not True or os.name!="nt":raise PermissionError("authorized Windows account required")
+    for item in (manifest,secret,secret.parent,history,witness_directory):
         verify_windows_private_acl(item)
     raw=read_selected_file(manifest,limit=MAX_MANIFEST);parse_manifest(raw)
     # Verify that the current account actually owns a usable DPAPI credential.
@@ -95,18 +94,84 @@ def export_logon_task(manifest,history,witness_directory,secret,interval_seconds
     password=None
     root=private_directory(history).resolve(strict=True)
     witness=private_directory(witness_directory).resolve(strict=True)
-    output=output.parent.resolve(strict=True)/output.name
-    if any(d==output or d in output.parents for d in (root,witness)):
-        raise ValueError("task definition must be outside inventory storage")
     executable=Path(sys.executable).resolve(strict=True)
     frozen=bool(getattr(sys,"frozen",False))
     working=executable.parent if frozen else Path(__file__).resolve(strict=True).parent.parent
     ordinary(executable,stat.S_ISREG)
-    data=task_xml(sid=current_sid(),python=executable,working_directory=working,
+    sid=current_sid()
+    data=task_xml(sid=sid,python=executable,working_directory=working,
                   manifest=manifest.resolve(strict=True),history=root,witness=witness,
                   secret=secret.resolve(strict=True),interval_seconds=interval_seconds,authorized=True,frozen=frozen)
+    return sid,data,root,witness
+
+def export_logon_task(manifest,history,witness_directory,secret,interval_seconds,output,*,authorized=False):
+    """Export only; never register a task."""
+    if authorized is not True:raise PermissionError("explicit authorization required")
+    output=Path(output)
+    if output.suffix.lower()!=".xml":raise ValueError("new XML file required")
+    verify_windows_private_acl(output.parent)
+    _,data,root,witness=prepare_logon_task(manifest,history,witness_directory,secret,interval_seconds,authorized=True)
+    output=output.parent.resolve(strict=True)/output.name
+    if any(d==output or d in output.parents for d in (root,witness)):
+        raise ValueError("task definition must be outside inventory storage")
     publish_report(output,data)
     return output
+
+def _task_service_script(script,environment):
+    """Use the native scheduler COM interface via the system PowerShell."""
+    if os.name!="nt":raise OSError("Windows required")
+    import base64
+    buf=ctypes.create_unicode_buffer(32768)
+    get_system=ctypes.WinDLL("kernel32",use_last_error=True).GetSystemDirectoryW
+    get_system.argtypes=[ctypes.c_wchar_p,ctypes.c_uint];get_system.restype=ctypes.c_uint
+    if not 0<get_system(buf,len(buf))<len(buf):raise OSError("Windows system directory unavailable")
+    shell=Path(buf.value)/"WindowsPowerShell"/"v1.0"/"powershell.exe"
+    ordinary(shell,stat.S_ISREG)
+    encoded=base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+    result=subprocess.run([str(shell),"-NoProfile","-NonInteractive","-EncodedCommand",encoded],
+                         env=dict(os.environ,**environment),stdin=subprocess.DEVNULL,
+                         capture_output=True,timeout=30,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+    if result.returncode!=0:raise OSError("scheduler operation refused; inspect Task Scheduler before retrying")
+    return result.stdout
+
+def register_logon_task(manifest,history,witness_directory,secret,interval_seconds,*,authorized=False):
+    """Create a new task for this user and scope; never overwrite or start it now.
+
+    An authorized task can run on subsequent logon. On timeout or an ambiguous
+    response, inspect Task Scheduler; registration may already have occurred.
+    """
+    if authorized is not True:raise PermissionError("explicit registration authorization required")
+    import hashlib,base64
+    sid,data,root,witness=prepare_logon_task(manifest,history,witness_directory,secret,interval_seconds,authorized=True)
+    scope=str(Path(manifest).resolve(strict=True)).casefold()
+    name="QryptPath-Inventory-"+hashlib.sha256((sid+"\0"+scope).encode("utf-8")).hexdigest()[:32]
+    script=r"""
+$ErrorActionPreference='Stop'
+try {
+    $sid=$env:QRYPTPATH_TASK_SID
+    if ([System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value -cne $sid) {exit 2}
+    $service=New-Object -ComObject 'Schedule.Service'
+    $service.Connect()
+    $folder=$service.GetFolder('\')
+    $xml=[System.Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($env:QRYPTPATH_TASK_XML))
+    if ($xml.Length -gt 0 -and [int]$xml[0] -eq 65279) {$xml=$xml.Substring(1)}
+    $definition=$service.NewTask(0)
+    $definition.XmlText=$xml
+    if ($definition.Principal.LogonType -ne 3 -or $definition.Principal.RunLevel -ne 0 -or
+        $definition.Triggers.Count -ne 1 -or $definition.Triggers.Item(1).Type -ne 9 -or
+        $definition.Actions.Count -ne 1 -or $definition.Actions.Item(1).Type -ne 0) {exit 3}
+    # TASK_CREATE only, no update, no password, no immediate Run call.
+    $task=$folder.RegisterTaskDefinition($env:QRYPTPATH_TASK_NAME,$definition,2,$sid,$null,3,$null)
+    if ($task.Name -cne $env:QRYPTPATH_TASK_NAME) {exit 4}
+    [Console]::WriteLine('QRYPTPATH_TASK_CREATED')
+    exit 0
+} catch {exit 5}
+"""
+    result=_task_service_script(script,dict(QRYPTPATH_TASK_SID=sid,QRYPTPATH_TASK_NAME=name,
+                        QRYPTPATH_TASK_XML=base64.b64encode(data).decode("ascii")))
+    if result.strip()!=b"QRYPTPATH_TASK_CREATED":
+        raise OSError("ambiguous registration result; inspect Task Scheduler")
+    return name
 
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
