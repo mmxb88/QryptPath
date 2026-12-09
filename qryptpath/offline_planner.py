@@ -249,6 +249,7 @@ def build_desktop(root):
             self.restoring = False
             self.editor_window = None
             self.monitor_window = None
+            self.monitor_worker = None
             self.comparison_window = None
             self.timeline_window = None
             self.timeline_view = None
@@ -740,6 +741,9 @@ def build_desktop(root):
             if self.monitor_window is not None:
                 self.monitor_window.lift();return
             if any(w is not None for w in (self.editor_window,self.comparison_window,self.timeline_window,self.resource_window)):return
+            if self.monitor_worker is not None and self.monitor_worker.is_alive():
+                self.status.set("Une lecture précédente se termine ; réessayez ensuite.")
+                return
             generation=self.generation
             def active():return generation==self.generation
             parent=self.root
@@ -753,17 +757,20 @@ def build_desktop(root):
             if not secret or not active():return
             if not messagebox.askyesno("Surveillance locale",
                 "Autorisez-vous la consultation des deux derniers cycles enregistrés ? "
-                "Le superviseur doit être arrêté. Aucun inventaire ne sera lancé ni exporté.",parent=parent):return
+                "La vue se réactualise toutes les 30 secondes tant qu’elle reste ouverte. "
+                "Seuls les cycles terminés sont consultés. Aucun inventaire ne sera lancé ni exporté.",parent=parent):return
             if not active():return
-            try:
+            def read_monitor():
                 from .offline_inventory_supervisor import inspect_windows_inventory
-                result=inspect_windows_inventory(manifest,history,witness,secret,authorized=True)
+                result=inspect_windows_inventory(manifest,history,witness,secret,authorized=True,allow_active=True)
                 if result["sequence"] and result["latest_cycle_authenticated"] is not True:
                     raise ValueError("cycle non authentifié")
                 if result["changes"] is not None and result["comparison_authenticated"] is not True:
                     raise ValueError("comparaison non authentifiée")
-            except (OSError,ValueError,TypeError,ImportError,KeyError):
-                self.status.set("Surveillance indisponible : vérifiez l’arrêt du superviseur, le coffre et les témoins d’intégrité.")
+                return result
+            try:result=read_monitor()
+            except Exception:
+                self.status.set("Surveillance indisponible : vérifiez le coffre et les témoins d’intégrité, ou réessayez si un cycle vient de se terminer.")
                 return
             if not active():return
             w=tk.Toplevel(parent)
@@ -772,23 +779,39 @@ def build_desktop(root):
             w.transient(parent)
             w.geometry("790x540")
             w.minsize(660,480)
+            import queue
+            import threading
+            pending=queue.SimpleQueue()
+            callbacks={"refresh":None,"poll":None}
+            last_head=[None]
+            last_sequence=[None]
+            def alive():return active() and self.monitor_window is w
+            def cancel(kind):
+                if callbacks[kind] is not None:
+                    w.after_cancel(callbacks[kind])
+                    callbacks[kind]=None
             def destroyed(event):
-                if event.widget is w:self.monitor_window=None
+                if event.widget is w:
+                    for kind in callbacks:cancel(kind)
+                    self.monitor_window=None
             w.bind("<Destroy>",destroyed,add="+")
             try:
                 frame=ttk.Frame(w,padding=16);frame.pack(fill="both",expand=True)
                 ttk.Label(frame,text="Surveillance cryptographique",font=("TkDefaultFont",17,"bold")).pack(anchor="w")
-                ttk.Label(frame,text="Dernière collecte : "+(result["collected_at"] or "Aucune collecte"),wraplength=740).pack(anchor="w",pady=(4,2))
-                ttk.Label(frame,text="Arrêt persistant : "+("demandé" if result["stop_requested"] else "non demandé")).pack(anchor="w")
+                collected=tk.StringVar(master=w)
+                stopped=tk.StringVar(master=w)
+                feedback=tk.StringVar(master=w)
+                ttk.Label(frame,textvariable=collected,wraplength=740).pack(anchor="w",pady=(4,2))
+                ttk.Label(frame,textvariable=stopped).pack(anchor="w")
+                ttk.Label(frame,textvariable=feedback,wraplength=740).pack(anchor="w")
                 metrics=ttk.Frame(frame);metrics.pack(fill="x",pady=12)
-                changes=result["changes"] or {}
-                for index,(label,value) in enumerate((("Cycle",result["sequence"]),("Observations",result["observations"]),
-                        ("Nouveaux",changes.get("newly_observed","—")),("Modifiés",changes.get("changed","—")),
-                        ("Non réobservés",changes.get("not_reobserved","—")))):
+                values={}
+                for index,(key,label) in enumerate((("sequence","Cycle"),("observations","Observations"),("newly_observed","Nouveaux"),("changed","Modifiés"),("not_reobserved","Non réobservés"))):
                     metrics.columnconfigure(index,weight=1,uniform="monitor")
                     tile=ttk.LabelFrame(metrics,text=label,padding=8)
                     tile.grid(row=0,column=index,sticky="nsew",padx=2)
-                    ttk.Label(tile,text=str(value),font=("TkDefaultFont",17,"bold")).pack(anchor="w")
+                    values[key]=tk.StringVar(master=w,value="—")
+                    ttk.Label(tile,textvariable=values[key],font=("TkDefaultFont",17,"bold")).pack(anchor="w")
                 ttk.Label(frame,text="Alertes au moment de la collecte",font=("TkDefaultFont",11,"bold")).pack(anchor="w")
                 labels={"expired":"Certificats expirés","renewal-review":"Renouvellement à examiner",
                         "not-yet-valid":"Certificats pas encore valides","classical-review":"Cryptographie classique à examiner",
@@ -796,18 +819,67 @@ def build_desktop(root):
                 table=ttk.Treeview(frame,columns=("condition","active","new","absent"),show="headings",height=7)
                 for col,label,width in (("condition","Condition",320),("active","Actives",90),("new","Nouvelles",90),("absent","Non réobservées",120)):
                     table.heading(col,text=label);table.column(col,width=width,minwidth=60)
-                alerts=result["alerts"] or {}
-                buckets=[alerts.get(k,{}) for k in ("active","new","no_longer_observed")]
-                for key in sorted(set().union(*(set(b) for b in buckets))):
-                    table.insert("","end",values=(labels.get(key,key),*(b.get(key,0) for b in buckets)))
                 table.pack(fill="both",expand=True,pady=6)
-                integrity=("Dernier cycle et comparaison authentifiés." if result["comparison_authenticated"] else
-                           "Dernier cycle authentifié ; aucune comparaison disponible." if result["latest_cycle_authenticated"] else
-                           "Aucun cycle enregistré.")
-                ttk.Label(frame,text=integrity+" Les absences ne prouvent pas une suppression. "
-                          "Pas de garantie contre une restauration privilégiée des deux dossiers. Vue locale, non actualisée en direct.",
+                ttk.Label(frame,text="Les absences ne prouvent pas une suppression. Pas de garantie contre une restauration privilégiée des deux dossiers. Actualisation locale des cycles terminés toutes les 30 secondes.",
                           wraplength=730).pack(anchor="w",pady=4)
-                ttk.Button(frame,text="Fermer",command=w.destroy).pack(anchor="e",pady=(4,0))
+                def clear_view(message):
+                    collected.set("Dernière collecte : —")
+                    stopped.set("Arrêt persistant : —")
+                    for v in values.values():v.set("—")
+                    table.delete(*table.get_children())
+                    feedback.set(message)
+                def render(data):
+                    sequence=data["sequence"];head=data["head_anchor"]
+                    if last_sequence[0] is not None and (sequence<last_sequence[0] or
+                            sequence==last_sequence[0] and head!=last_head[0]):
+                        raise ValueError("committed head regressed")
+                    collected.set("Dernière collecte : "+(data["collected_at"] or "Aucune collecte"))
+                    stopped.set("Arrêt persistant : "+("demandé" if data["stop_requested"] else "non demandé"))
+                    changes=data["changes"] or {}
+                    for key,v in values.items():v.set(str(data[key] if key in ("sequence","observations") else changes.get(key,"—")))
+                    alerts=data["alerts"] or {}
+                    buckets=[alerts.get(k,{}) for k in ("active","new","no_longer_observed")]
+                    table.delete(*table.get_children())
+                    for key in sorted(set().union(*(set(b) for b in buckets))):
+                        table.insert("","end",values=(labels.get(key,key),*(b.get(key,0) for b in buckets)))
+                    feedback.set("Dernier cycle et comparaison authentifiés." if data["comparison_authenticated"] else
+                                 "Dernier cycle authentifié ; aucune comparaison disponible." if data["latest_cycle_authenticated"] else
+                                 "Aucun cycle enregistré.")
+                    last_sequence[0],last_head[0]=sequence,head
+                def schedule():
+                    if alive():callbacks["refresh"]=w.after(30000,refresh)
+                def poll():
+                    callbacks["poll"]=None
+                    if not alive():return
+                    try:ok,data=pending.get_nowait()
+                    except queue.Empty:
+                        callbacks["poll"]=w.after(100,poll)
+                        return
+                    try:
+                        if not ok:raise ValueError("monitor unavailable")
+                        render(data)
+                    except Exception:clear_view("Lecture non confirmée : intégrité ou cycle en transition. Nouvelle tentative automatique.")
+                    refresh_button.configure(state="normal")
+                    schedule()
+                def refresh():
+                    cancel("refresh")
+                    if not alive():return
+                    if self.monitor_worker is not None and self.monitor_worker.is_alive():
+                        schedule();return
+                    clear_view("Vérification des derniers cycles terminés…")
+                    refresh_button.configure(state="disabled")
+                    def worker():
+                        try:pending.put((True,read_monitor()))
+                        except Exception:pending.put((False,None))
+                    self.monitor_worker=threading.Thread(target=worker,daemon=True)
+                    self.monitor_worker.start()
+                    callbacks["poll"]=w.after(100,poll)
+                buttons=ttk.Frame(frame);buttons.pack(fill="x",pady=(4,0))
+                refresh_button=ttk.Button(buttons,text="Actualiser",command=refresh)
+                refresh_button.pack(side="left")
+                ttk.Button(buttons,text="Fermer",command=w.destroy).pack(side="right")
+                render(result)
+                schedule()
                 w.grab_set()
             except Exception:
                 w.destroy()
