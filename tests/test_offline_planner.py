@@ -1262,6 +1262,38 @@ if (@($f.GetTasks(1) | Where-Object {$_.Name -ceq $env:QRYPTPATH_TASK_NAME}).Cou
         self.assertEqual(marker.read_bytes(),b"invalid")
         print("OFFLINE_COOPERATIVE_STOP_OK persistent=true cycle_committed=true restart_refused=true malformed_refused=true")
 
+        from qryptpath.offline_inventory_supervisor import clear_windows_supervisor_stop,supervisor_lock
+        with self.assertRaises(PermissionError):
+            clear_windows_supervisor_stop(manifest,root,witness,target,authorized=False)
+        with self.assertRaises(ValueError):
+            clear_windows_supervisor_stop(manifest,root,witness,target,authorized=True)
+        self.assertEqual(marker.read_bytes(),b"invalid")
+        # Restore only the synthetic marker for the subsequent resume checks.
+        marker.write_bytes(b"")
+        with supervisor_lock(root,system_lock=True):
+            with self.assertRaises(OSError):
+                clear_windows_supervisor_stop(manifest,root,witness,target,authorized=True)
+        self.assertTrue(stop_requested(root))
+        receipt_path=witness/"head-000003.sha256"
+        saved=receipt_path.read_bytes()
+        receipt_path.write_bytes(b"000003:"+b"0"*64)
+        with self.assertRaises(ValueError):
+            clear_windows_supervisor_stop(manifest,root,witness,target,authorized=True)
+        self.assertTrue(stop_requested(root))
+        receipt_path.write_bytes(saved)
+        result=clear_windows_supervisor_stop(manifest,root,witness,target,authorized=True)
+        self.assertEqual(result,dict(sequence=3,head_anchor=third["head_anchor"],
+            stop_request_cleared=True,collection_started=False,scheduler_modified=False))
+        self.assertFalse(stop_requested(root))
+        self.assertFalse((root/"cycle-000004").exists())
+        resumed=list(supervise(raw,root,password,**dict(kw,max_cycles=1)))[0]
+        self.assertEqual(resumed["sequence"],4)
+        verify_cycle(root/"cycle-000004",raw,password)
+        self.assertEqual((witness/"head-000004.sha256").read_text("ascii"),resumed["head_anchor"])
+        self.assertEqual(target.read_bytes(),original)
+        print("OFFLINE_CONTROLLED_RESUME_OK lock_required=true witness_required=true malformed_refused=true sequence_continued=true")
+
+
 
 
 
