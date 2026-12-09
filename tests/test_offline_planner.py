@@ -824,6 +824,32 @@ class PlannerTests(unittest.TestCase):
             with self.assertRaises(ValueError):parse_manifest(encode(dict(base,tasks=bad)))
         print("OFFLINE_MANIFEST_EXTENDED_OK rpm_import=true tls_explicit_scope=true refusal_retained=true network_simulated=true")
 
+    def test_periodic_supervisor_pipe(self):
+        import subprocess,sys
+        from qryptpath.offline_observation_register import encode
+        from qryptpath.offline_register_crypto import open_register
+        p=self.base/"supervisor-status"
+        p.write_bytes(b"Package: openssl\nStatus: install ok installed\nVersion: 3.0.1\nArchitecture: amd64\n\n")
+        m=self.base/"supervisor-manifest.json"
+        m.write_bytes(encode(dict(schema="qryptpath-local-collection-1",tenant="lab",machine="machine-a",tasks=[dict(kind="dpkg",path=str(p.resolve()))])))
+        password="synthetic supervisor passphrase"
+        out=self.base/"supervised"
+        command=[sys.executable,"-B","-m","qryptpath.offline_periodic_collection",str(m),"--new-run-directory",str(out),"--cycles","1","--interval-seconds","60"]
+        def execute(flags,secret):
+            return subprocess.run(command+flags,input=secret,capture_output=True,timeout=30)
+        for flags,secret in ((["--checkpoint","--supervisor-secret-pipe"],password.encode()+b"\n"),(["--authorized","--supervisor-secret-pipe"],password.encode()+b"\n"),(["--authorized","--checkpoint"],password.encode()+b"\n"),(["--authorized","--checkpoint","--supervisor-secret-pipe"],b"short\n"),(["--authorized","--checkpoint","--supervisor-secret-pipe"],password.encode()+b"\nextra\n")):
+            r=execute(flags,secret);self.assertEqual(r.returncode,2,(r.stdout,r.stderr))
+            self.assertFalse(out.exists())
+        flags=["--authorized","--checkpoint","--supervisor-secret-pipe"]
+        r=execute(flags,password.encode()+b"\n")
+        self.assertEqual(r.returncode,0,(r.stdout,r.stderr))
+        self.assertNotIn(password.encode(),r.stdout+r.stderr)
+        self.assertTrue(json.loads(r.stdout)["checkpoint_saved"])
+        self.assertTrue((out/"checkpoint-0001.qpc").is_file())
+        reg=open_register((out/"snapshot-0001.qpr").read_bytes(),"lab",password,authorized=True)
+        self.assertEqual(len(reg.snapshot()["rows"]),1)
+        print("OFFLINE_SUPERVISOR_PIPE_OK real_subprocess=true secret_not_echoed=true unauthorized_refused=true checkpoint_saved=true")
+
     def test_periodic_checkpoint_resume(self):
         from qryptpath.offline_periodic_collection import run
         from qryptpath.offline_collection_checkpoint import load_checkpoint

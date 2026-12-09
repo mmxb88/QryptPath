@@ -8,6 +8,7 @@ import argparse
 import getpass
 import os
 import sys
+import stat
 import time
 import warnings
 from datetime import datetime,timezone
@@ -80,6 +81,25 @@ def run(raw,destination,password,*,cycles,interval_seconds,authorized=False,chec
         if previous is not None:previous.clear()
         if current is not None:current.clear()
 
+def read_supervisor_secret(stream):
+    """Read one UTF-8 passphrase from an explicitly selected anonymous/named pipe.
+
+    The trusted supervisor must close the writer after the single line.
+    No environment variables, command arguments or regular-file input.
+    """
+    if stream.isatty() or not stat.S_ISFIFO(os.fstat(stream.fileno()).st_mode):
+        raise ValueError("supervisor pipe required")
+    raw=stream.buffer.read(4099)
+    if not raw.endswith(b"\n") or len(raw)>4098:
+        raise ValueError("one bounded secret line required")
+    raw=raw[:-1]
+    if raw.endswith(b"\r"):raw=raw[:-1]
+    if b"\n" in raw or b"\r" in raw or b"\x00" in raw or len(raw)>4096:
+        raise ValueError("invalid secret line")
+    password=raw.decode("utf-8")
+    if not 16<=len(password)<=1024:raise ValueError("invalid passphrase")
+    return password
+
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("manifest",type=Path)
@@ -88,6 +108,7 @@ def main(argv=None):
     p.add_argument("--interval-seconds",required=True,type=int)
     p.add_argument("--authorized",action="store_true")
     p.add_argument("--checkpoint",action="store_true")
+    p.add_argument("--supervisor-secret-pipe",action="store_true",help="explicitly accept a single passphrase line from a trusted supervisor pipe")
     p.add_argument("--resume-from",type=Path)
     a=p.parse_args(argv)
     try:
@@ -95,12 +116,17 @@ def main(argv=None):
         raw=read_selected_file(a.manifest,limit=MAX_MANIFEST)
         parse_manifest(raw)
         integer(a.cycles,1,MAX_CYCLES);integer(a.interval_seconds,MIN_INTERVAL,MAX_INTERVAL)
-        if not sys.stdin.isatty():raise ValueError("interactive terminal required")
-        with warnings.catch_warnings():
-            warnings.simplefilter("error",getpass.GetPassWarning)
-            password=getpass.getpass("Register passphrase (minimum 16 characters): ")
-            confirm=getpass.getpass("Confirm passphrase: ")
-        if password!=confirm:raise ValueError("passphrase mismatch")
+        if a.supervisor_secret_pipe:
+            if not a.checkpoint:raise ValueError("supervised execution requires checkpoint mode")
+            password=read_supervisor_secret(sys.stdin)
+            confirm=None
+        else:
+            if not sys.stdin.isatty():raise ValueError("interactive terminal required")
+            with warnings.catch_warnings():
+                warnings.simplefilter("error",getpass.GetPassWarning)
+                password=getpass.getpass("Register passphrase (minimum 16 characters): ")
+                confirm=getpass.getpass("Confirm passphrase: ")
+            if password!=confirm:raise ValueError("passphrase mismatch")
         try:
             for receipt in run(raw,a.new_run_directory,password,cycles=a.cycles,interval_seconds=a.interval_seconds,authorized=True,checkpoint=a.checkpoint,resume_from=a.resume_from):
                 print(encode(receipt).decode("ascii"),flush=True)
