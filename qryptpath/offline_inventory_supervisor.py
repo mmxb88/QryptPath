@@ -88,13 +88,7 @@ def private_directory(path):
         raise PermissionError("private owner-only directory required")
     return path
 
-def verify_windows_private_acl(path):
-    """Strict opt-in preflight for ordinary paths; not an effective-access audit.
-
-    Only the current account, SYSTEM and local Administrators may have allow
-    ACEs. Reject inherited ACLs, noncurrent ownership and null/empty DACLs.
-    Trusted parent directories and administrator control remain prerequisites.
-    """
+def _windows_acl_script(path,script):
     if os.name!="nt":raise OSError("Windows ACL verification required")
     import ctypes as c
     import subprocess
@@ -107,6 +101,15 @@ def verify_windows_private_acl(path):
     count=get_system(buf,len(buf))
     if not 0<count<len(buf):raise OSError("Windows system directory unavailable")
     executable=Path(buf.value)/"WindowsPowerShell"/"v1.0"/"powershell.exe"
+    env=dict(os.environ,QRYPTPATH_ACL_TARGET=str(path))
+    result=subprocess.run([str(executable),"-NoLogo","-NoProfile","-NonInteractive","-Command",script],
+                          env=env,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL,timeout=20)
+    if result.returncode!=0:raise PermissionError("Windows private ACL policy refused")
+
+
+def verify_windows_private_acl(path):
+    """Strict opt-in preflight; not an effective-access or parent-path audit."""
     script=r"""
 $ErrorActionPreference='Stop'
 try {
@@ -136,11 +139,28 @@ try {
     exit 0
 } catch {exit 2}
 """
-    env=dict(os.environ,QRYPTPATH_ACL_TARGET=str(path))
-    result=subprocess.run([str(executable),"-NoLogo","-NoProfile","-NonInteractive","-Command",script],
-                          env=env,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
-                          stderr=subprocess.DEVNULL,timeout=20)
-    if result.returncode!=0:raise PermissionError("Windows private ACL policy refused")
+    _windows_acl_script(path,script)
+
+def protect_windows_secret_acl(path):
+    """Restrict a newly provisioned encrypted secret to the current user."""
+    path=Path(path).absolute()
+    ordinary(path,stat.S_ISREG)
+    script=r"""
+$ErrorActionPreference='Stop'
+try {
+    $p=$env:QRYPTPATH_ACL_TARGET
+    $sid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User
+    $acl=[System.Security.AccessControl.FileSecurity]::new()
+    $acl.SetOwner($sid)
+    $acl.SetAccessRuleProtection($true,$false)
+    $rule=[System.Security.AccessControl.FileSystemAccessRule]::new($sid,'FullControl','Allow')
+    $acl.AddAccessRule($rule)
+    [System.IO.File]::SetAccessControl($p,$acl)
+    exit 0
+} catch {exit 2}
+"""
+    _windows_acl_script(path,script)
+    verify_windows_private_acl(path)
 
 SECRET_MAGIC=b"QPSD\x01"
 SECRET_LIMIT=65536
@@ -330,6 +350,7 @@ def main(argv=None):
             password=read_supervisor_secret(sys.stdin)
             try:
                 provision_windows_secret(a.provision_windows_secret,raw,password,authorized=True)
+                if a.require_private_windows_acl:protect_windows_secret_acl(a.provision_windows_secret)
             finally:password=None
             print(encode(dict(secret_provisioned=True,collection_started=False)).decode("ascii"),flush=True)
             return 0
