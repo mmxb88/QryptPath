@@ -112,7 +112,13 @@ $ErrorActionPreference='Stop'
 try {
     $sid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     $allowed=@($sid,'S-1-5-18','S-1-5-32-544')
-    $acl=Get-Acl -LiteralPath $env:QRYPTPATH_ACL_TARGET
+    $p=$env:QRYPTPATH_ACL_TARGET
+    $sections=[System.Security.AccessControl.AccessControlSections]'Owner,Access'
+    if ([System.IO.Directory]::Exists($p)) {
+        $acl=[System.IO.Directory]::GetAccessControl($p,$sections)
+    } else {
+        $acl=[System.IO.File]::GetAccessControl($p,$sections)
+    }
     if ($acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $sid -or
         -not $acl.AreAccessRulesProtected -or -not $acl.AreAccessRulesCanonical) {exit 2}
     $raw=[System.Security.AccessControl.RawSecurityDescriptor]::new($acl.GetSecurityDescriptorBinaryForm(),0)
