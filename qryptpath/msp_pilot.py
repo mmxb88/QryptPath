@@ -64,6 +64,25 @@ def read_inventory(raw, fmt, tenant=None, *, csv_delimiter=","):
     return {"tenant": tenant, "assets": rows}
 
 
+REVIEW_POLICY="scenario-exposure-v1"
+
+def review_sort_key(row):
+    """Indicative review order, not a risk score or execution order."""
+    classification=row["classification"]
+    margin=row["margin_months"]
+    # Within the classical class, prioritize positive exposure in all scenarios,
+    # then some scenarios, exact boundary, missing estimate, and negative margin.
+    # Keep unknown estimates visible; never equate them with a favorable margin.
+    if classification=="quantum-vulnerable":
+        if margin is None:band=3
+        elif margin[0]>0:band=0
+        elif margin[1]>0:band=1
+        elif margin[1]==0:band=2
+        else:band=4
+    else:band=0
+    return (CLASS_ORDER[classification],band,-row["criticality"],
+            -margin[1] if margin is not None else 0,row["id"])
+
 def assess(raw, fmt, horizon, tenant=None, *, csv_delimiter=","):
     doc = read_inventory(raw, fmt, tenant, csv_delimiter=csv_delimiter)
     result = plan(doc, horizon)
@@ -74,12 +93,12 @@ def assess(raw, fmt, horizon, tenant=None, *, csv_delimiter=","):
         row.update(role=asset["role"], algorithm=asset["algorithm"].upper(),
                    duration_months=asset["duration_months"])
     counts = Counter(row["classification"] for row in rows)
-    ranked = sorted(rows, key=lambda r: (CLASS_ORDER[r["classification"]], -r["criticality"], r["id"]))
+    ranked = sorted(rows, key=review_sort_key)
     return dict(version=VERSION, source_sha256=hashlib.sha256(raw).hexdigest(),
                 evidence_verified=False, migration_authorized=False,
                 inventory_size=len(rows), counts={k: counts[k] for k in CLASS_ORDER},
                 critical_path_months=max((r["earliest_finish_months"] for r in rows), default=0),
-                review_order=[r["id"] for r in ranked], analysis=result)
+                review_policy=REVIEW_POLICY, review_order=[r["id"] for r in ranked], analysis=result)
 
 
 def render_html(report, language):
@@ -104,8 +123,8 @@ def render_html(report, language):
         ("Actif","Rôle","Algorithme","Classification","Criticité","Fin (mois)","Marge (mois)","Dépendances","Référence","Action proposée"),
         ("Asset","Role","Algorithm","Classification","Criticality","Finish (months)","Margin (months)","Dependencies","Reference","Proposed action"))
     metrics = "".join(f"<div class='tile'><small>{e(LABELS[k][lang])}</small><strong>{v}</strong></div>" for k,v in report["counts"].items())
-    warning = tr("Inventaire fourni, non vérifié. Aucun audit de conformité, aucune migration autorisée. L’horizon est un scénario, pas une prévision quantique. Le calendrier est une borne inférieure selon les dépendances, sans contrainte de ressources. L’ordre de revue est indicatif.",
-                 "Supplied, unverified inventory. No compliance audit or migration authorization. Horizon is a scenario, not a quantum forecast. Schedule is a dependency-only lower bound without resource constraints. Review order is indicative.")
+    warning = tr("Inventaire fourni, non vérifié. Aucun audit de conformité, aucune migration autorisée. L’horizon est un scénario, pas une prévision quantique. Le calendrier est une borne inférieure selon les dépendances, sans contrainte de ressources. L’ordre de revue est indicatif : exposition selon les scénarios, criticité et données manquantes ; il ne constitue pas un ordre d’exécution.",
+                 "Supplied, unverified inventory. No compliance audit or migration authorization. Horizon is a scenario, not a quantum forecast. Schedule is a dependency-only lower bound without resource constraints. Review order is indicative: scenario exposure, criticality and missing estimates; it is not an execution order.")
     return f"""<!doctype html><html lang="{language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>QryptPath MSP</title><style>
 *{{box-sizing:border-box}}body{{margin:0;background:#f2f5f8;color:#172d40;font:15px/1.55 system-ui,sans-serif}}main{{max-width:1280px;margin:auto;padding:24px}}header{{border-bottom:1px solid #ccd8e2;padding:18px 0;color:#12665d;font-weight:800}}h1{{font-size:clamp(28px,4vw,44px);margin:24px 0 4px}}.notice{{background:#fff5df;border-left:4px solid #b77922;padding:14px;margin:20px 0}}.grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}}.tile,section{{background:white;border:1px solid #d8e1e9;border-radius:12px;padding:16px}}.tile strong{{display:block;font-size:34px}}section{{margin-top:18px}}.scroll{{overflow:auto}}table{{border-collapse:collapse;min-width:1050px;width:100%}}th,td{{text-align:left;padding:10px;border-bottom:1px solid #e2e8ef;vertical-align:top;overflow-wrap:anywhere}}th{{background:#edf3f6}}footer{{margin:24px 0;overflow-wrap:anywhere;color:#53677b}}@media print{{body{{background:white}}main{{max-width:none;padding:0}}table{{min-width:0;font-size:8pt}}th,td{{padding:4px}}tr{{break-inside:avoid}}.scroll{{overflow:visible}}}}
 </style></head><body><main><header>QryptPath / MSP PILOT · {VERSION}</header><h1>{tr('Plan de migration post-quantique','Post-quantum migration plan')}</h1><p>{e(analysis['tenant'])} · {report['inventory_size']} {tr('actifs','assets')} · {tr('Horizon','Horizon')} {e(analysis['horizon_months'])} {tr('mois','months')}</p><div class="notice">{e(warning)}</div><div class="grid">{metrics}<div class="tile"><small>{tr('Chemin critique (mois)','Critical path (months)')}</small><strong>{report['critical_path_months']}</strong></div></div><section><h2>{tr('Priorités de revue et dépendances','Review priorities and dependencies')}</h2><div class="scroll"><table><thead><tr>{''.join('<th>'+e(h)+'</th>' for h in headers)}</tr></thead><tbody>{''.join(cells)}</tbody></table></div></section><footer>{tr('SHA-256 de l’inventaire fourni (non signé)','Supplied inventory SHA-256 (unsigned)')}: {e(report['source_sha256'])}<br>© 2026 Maher Daoud-Brikci · MIT · {tr('Rapport local confidentiel : partager uniquement avec autorisation.','Confidential local report: share only with authorization.')}</footer></main></body></html>"""
