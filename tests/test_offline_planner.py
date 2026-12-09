@@ -1284,6 +1284,38 @@ if ($task.Principal.LogonType -ne 3 -or $task.Principal.RunLevel -ne 0 -or
             self.assertEqual(result.returncode,0,(result.stdout,result.stderr))
         print("OFFLINE_WINDOWS_LOGON_TASK_OK least_privilege=true registration=false")
 
+    def test_native_automatic_inventory_export_consent(self):
+        if os.name!="nt":self.skipTest("Windows task preparation")
+        import tkinter as tk
+        from qryptpath.offline_periodic_collection import MIN_INTERVAL
+        root=tk.Tk()
+        try:
+            app=build_desktop(root)
+            paths=[str(self.base/n) for n in ("scope.json","vault.qps","history","witness","task.xml")]
+            def exercise(consent,export):
+                with patch("tkinter.messagebox.askyesno",side_effect=consent), \
+                     patch("tkinter.filedialog.askopenfilename",side_effect=paths[:2]), \
+                     patch("tkinter.filedialog.askdirectory",side_effect=paths[2:4]), \
+                     patch("tkinter.simpledialog.askinteger",return_value=MIN_INTERVAL), \
+                     patch("tkinter.filedialog.asksaveasfilename",return_value=paths[4]):
+                    app.export_automatic_inventory()
+            with patch("qryptpath.offline_windows_task.export_logon_task") as export:
+                exercise([True,False],export)
+                export.assert_not_called()
+                exercise([True,True],export)
+                export.assert_called_once_with(paths[0],paths[2],paths[3],paths[1],MIN_INTERVAL,paths[4],authorized=True)
+                self.assertIn("Aucune tâche enregistrée",app.status.get())
+                export.reset_mock()
+                def revoke(**kwargs):
+                    app.lock()
+                    return paths[0]
+                with patch("tkinter.messagebox.askyesno",return_value=True),patch("tkinter.filedialog.askopenfilename",side_effect=revoke):
+                    app.export_automatic_inventory()
+                export.assert_not_called()
+            self.assertFalse((self.base/"task.xml").exists())
+            print("OFFLINE_NATIVE_AUTOMATION_EXPORT_UI_OK consent_required=true revoked_session_refused=true registration=false")
+        finally:root.destroy()
+
     def test_periodic_supervisor_pipe(self):
         import subprocess,sys
         from qryptpath.offline_observation_register import encode
