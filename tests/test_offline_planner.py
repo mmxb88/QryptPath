@@ -830,6 +830,22 @@ class PlannerTests(unittest.TestCase):
         result=resource_plan(z,dict(ops=1),dict(z="ops",z2="ops"))
         self.assertEqual(result["scheduled_months"],0)
         self.assertEqual(result["teams"][0]["peak_slots"],0)
+        from qryptpath.offline_resource_plan import main
+        inp=self.base/"capacity-input.json";inp.write_bytes(raw)
+        config=self.base/"capacity-config.json"
+        config.write_text(json.dumps(dict(capacities=dict(ops=1,security=1),assignments=assign)))
+        out=self.base/"capacity-result.json"
+        args=[str(inp),"--horizon","6","12","--resources",str(config),"--output",str(out)]
+        self.assertEqual(main(args),2)
+        self.assertFalse(out.exists())
+        self.assertEqual(main(args+["--authorized"]),2)
+        self.assertFalse(out.exists())
+        self.assertEqual(main(args+["--authorized","--plaintext-confirmed"]),0)
+        self.assertEqual(json.loads(out.read_bytes()),one)
+        self.assertEqual(main(args+["--authorized","--plaintext-confirmed"]),2)
+        self.assertEqual(inp.read_bytes(),raw)
+        print("OFFLINE_RESOURCE_PLAN_OK dependency_only=6 constrained=8 increased_capacity=6")
+
 
     def test_scenario_exposure_review_policy(self):
         import copy
