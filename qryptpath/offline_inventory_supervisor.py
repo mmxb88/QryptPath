@@ -88,6 +88,77 @@ def private_directory(path):
         raise PermissionError("private owner-only directory required")
     return path
 
+SECRET_MAGIC=b"QPSD\x01"
+SECRET_LIMIT=65536
+
+def _windows_dpapi(data,entropy,*,protect):
+    """Current-user DPAPI, noninteractive; never machine-wide protection."""
+    if os.name!="nt":raise OSError("Windows DPAPI required")
+    import ctypes as c
+    from ctypes import wintypes as w
+    class Blob(c.Structure):
+        _fields_=[("cbData",w.DWORD),("pbData",c.POINTER(c.c_ubyte))]
+    src=(c.c_ubyte*len(data)).from_buffer_copy(data)
+    extra=(c.c_ubyte*len(entropy)).from_buffer_copy(entropy)
+    incoming=Blob(len(data),src);binding=Blob(len(entropy),extra);out=Blob()
+    api=c.WinDLL("crypt32",use_last_error=True)
+    kernel=c.WinDLL("kernel32",use_last_error=True)
+    kernel.LocalFree.argtypes=[c.c_void_p];kernel.LocalFree.restype=c.c_void_p
+    fn=api.CryptProtectData if protect else api.CryptUnprotectData
+    fn.argtypes=[c.POINTER(Blob),c.c_wchar_p if protect else c.c_void_p,
+                 c.POINTER(Blob),c.c_void_p,c.c_void_p,w.DWORD,c.POINTER(Blob)]
+    fn.restype=w.BOOL
+    try:
+        if not fn(c.byref(incoming),None,c.byref(binding),None,None,1,c.byref(out)):
+            raise PermissionError("Windows DPAPI operation refused")
+        if not out.pbData or not 1<=out.cbData<=SECRET_LIMIT:
+            raise ValueError("invalid DPAPI result")
+        return c.string_at(out.pbData,out.cbData)
+    finally:
+        c.memset(src,0,len(data))
+        if out.pbData:
+            if not protect:c.memset(out.pbData,0,out.cbData)
+            kernel.LocalFree(c.cast(out.pbData,c.c_void_p))
+
+def _secret_entropy(raw):
+    from .offline_collection_checkpoint import scope
+    _,digest=scope(raw)
+    return b"qryptpath-supervisor-dpapi-v1:"+digest.encode("ascii")
+
+def _password_bytes(password):
+    if type(password) is not str or not 16<=len(password)<=1024:
+        raise ValueError("invalid passphrase")
+    data=password.encode("utf-8")
+    if len(data)>4096 or any(x in data for x in (b"\x00",b"\r",b"\n")):
+        raise ValueError("invalid passphrase")
+    return data
+
+def provision_windows_secret(path,raw,password,*,authorized=False):
+    """Create a new encrypted file; caller must provide private Windows ACLs."""
+    if authorized is not True:raise PermissionError("explicit secret provisioning required")
+    path=Path(path).absolute()
+    private_directory(path.parent)
+    entropy=_secret_entropy(raw)
+    data=_password_bytes(password)
+    payload=_windows_dpapi(SECRET_MAGIC+entropy+data,entropy,protect=True)
+    if len(payload)+len(SECRET_MAGIC)>SECRET_LIMIT:raise ValueError("secret size limit")
+    publish_report(path,SECRET_MAGIC+payload)
+
+def load_windows_secret(path,raw,*,authorized=False):
+    if authorized is not True:raise PermissionError("explicit secret use required")
+    path=Path(path).absolute()
+    private_directory(path.parent)
+    entropy=_secret_entropy(raw)
+    blob=read_selected_file(path,limit=SECRET_LIMIT)
+    if not blob.startswith(SECRET_MAGIC) or len(blob)<=len(SECRET_MAGIC):
+        raise ValueError("invalid Windows secret file")
+    data=_windows_dpapi(blob[len(SECRET_MAGIC):],entropy,protect=False)
+    prefix=SECRET_MAGIC+entropy
+    if not data.startswith(prefix):raise ValueError("secret scope mismatch")
+    password=data[len(prefix):].decode("utf-8")
+    _password_bytes(password)
+    return password
+
 def witness_head(directory):
     """Read the latest receipt in an externally trusted, append-only directory.
 
