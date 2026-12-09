@@ -1329,10 +1329,29 @@ if (-not $t.Enabled -or $d.Principal.LogonType -ne 3 -or $d.Principal.RunLevel -
             self.assertTrue(state["enabled"])
             self.assertEqual(state["name"],name)
             self.assertEqual(state["running_instances"],0)
+            from qryptpath.offline_windows_task import start_logon_task
+            with self.assertRaises(PermissionError):
+                start_logon_task(manifest,root,witness,target,60)
+            # Exercise the start contract without launching an unbounded task
+            # on a shared CI runner. The native disabled refusal below is real.
+            with patch("qryptpath.offline_windows_task._task_service_script",return_value=b"START_REQUESTED") as call:
+                start=start_logon_task(manifest,root,witness,target,60,authorized=True)
+                self.assertTrue(start["start_requested"])
+                self.assertFalse(start["collection_completed"])
+                script,env=call.call_args.args
+                self.assertIn("$t.Run($null)",script)
+                self.assertIn("$a.Arguments -cne",script)
+                self.assertEqual(env["QRYPTPATH_TASK_OPERATION"],"start")
+                self.assertIn("--interval-seconds 60",env["QRYPTPATH_TASK_EXPECTED"])
+                self.assertIn("--system-lock",env["QRYPTPATH_TASK_EXPECTED"])
             disabled=manage_logon_task(manifest,operation="disable",authorized=True)
             self.assertTrue(disabled["exists"])
             self.assertFalse(disabled["enabled"])
             self.assertFalse(manage_logon_task(manifest,authorized=True)["enabled"])
+            with self.assertRaises(OSError):
+                start_logon_task(manifest,root,witness,target,60,authorized=True)
+            self.assertEqual(manage_logon_task(manifest,authorized=True)["running_instances"],0)
+            print("OFFLINE_TASK_START_CONTRACT_OK authorized_only=true exact_arguments=true disabled_native_refused=true real_start_not_executed=true")
             self.assertFalse(manage_logon_task(source,authorized=True)["exists"])
             self.assertFalse((root/"cycle-000003").exists())
             self.assertEqual(target.read_bytes(),original)
