@@ -1139,6 +1139,42 @@ $acl.AddAccessRule($rule)
         result=subprocess.run(command,input=password.encode()+b"\n",capture_output=True,timeout=45)
         self.assertEqual(result.returncode,2)
         self.assertEqual(target.read_bytes(),original)
+        # Both output directories must meet the same policy as the vault.
+        root=self.base/"strict-history";root.mkdir()
+        witness=self.base/"strict-witness";witness.mkdir()
+        collection=[sys.executable,"-B","-m","qryptpath.offline_inventory_supervisor",str(manifest),
+                    "--authorized","--require-private-windows-acl","--windows-secret-file",str(target),
+                    "--history-directory",str(root),"--anchor-directory",str(witness),
+                    "--interval-seconds","60","--max-cycles","1"]
+        def collect():
+            result=subprocess.run(collection,stdin=subprocess.DEVNULL,capture_output=True,timeout=45)
+            self.assertNotIn(password.encode(),result.stdout+result.stderr)
+            return result
+        self.assertEqual(collect().returncode,2)
+        self.assertFalse(list(root.iterdir()))
+        self.assertFalse(list(witness.iterdir()))
+        for output in (root,witness):
+            result=subprocess.run(["powershell.exe","-NoProfile","-NonInteractive","-Command",script],
+                                  env=dict(os.environ,QRYPTPATH_TEST_DIRECTORY=str(output)),capture_output=True,timeout=20)
+            self.assertEqual(result.returncode,0,result.stderr)
+            verify_windows_private_acl(output)
+        from qryptpath.offline_register_crypto import open_register
+        for sequence,version in ((1,"3.0.1"),(2,"3.0.2")):
+            source.write_text(f"Package: openssl\nStatus: install ok installed\nVersion: {version}\nArchitecture: amd64\n\n",encoding="utf-8")
+            result=collect()
+            self.assertEqual(result.returncode,0,(result.stdout,result.stderr))
+            receipt=json.loads(result.stdout)
+            self.assertEqual(receipt["sequence"],sequence)
+            self.assertTrue(receipt["witness_receipt_saved"])
+            if sequence==2:self.assertEqual(receipt["changes"]["changed"],1)
+            snapshot=root/f"cycle-{sequence:06d}"/"snapshot-0001.qpr"
+            register=open_register(snapshot.read_bytes(),"lab",password,authorized=True)
+            self.assertEqual(len(register.snapshot()["rows"]),1)
+            register.clear()
+            self.assertEqual((witness/f"head-{sequence:06d}.sha256").read_text("ascii"),receipt["head_anchor"])
+        self.assertEqual(target.read_bytes(),original)
+        print("OFFLINE_STRICT_WINDOWS_SUPERVISOR_OK dpapi=true native_acl=true process_restart=true changes_detected=true")
+
 
     def test_periodic_supervisor_pipe(self):
         import subprocess,sys
