@@ -1516,6 +1516,50 @@ if ($task.Principal.LogonType -ne 3 -or $task.Principal.RunLevel -ne 0 -or
             print("OFFLINE_NATIVE_AUTOMATION_MANAGEMENT_UI_OK consent_required=true active_instances_reported=true revoked_session_refused=true")
         finally:root.destroy()
 
+    def test_native_automatic_inventory_stop_resume_consent(self):
+        if os.name!="nt":self.skipTest("Windows stop and resume UI")
+        import tkinter as tk
+        root=tk.Tk()
+        try:
+            app=build_desktop(root)
+            manifest,history,witness,secret=[str(self.base/n) for n in ("scope.json","history","witness","vault.qps")]
+            with patch("tkinter.filedialog.askdirectory",return_value=history), \
+                 patch("qryptpath.offline_inventory_supervisor.request_supervisor_stop") as stop:
+                with patch("tkinter.messagebox.askyesno",return_value=False):
+                    app.stop_automatic_inventory()
+                stop.assert_not_called()
+                with patch("tkinter.messagebox.askyesno",return_value=True):
+                    app.stop_automatic_inventory()
+                stop.assert_called_once_with(history,authorized=True)
+                self.assertIn("Arrêt demandé",app.status.get())
+                stop.reset_mock()
+                def revoke(*args,**kwargs):
+                    app.lock()
+                    return True
+                with patch("tkinter.messagebox.askyesno",side_effect=revoke):
+                    app.stop_automatic_inventory()
+                stop.assert_not_called()
+            def resume(consent):
+                with patch("tkinter.filedialog.askopenfilename",side_effect=[manifest,secret]), \
+                     patch("tkinter.filedialog.askdirectory",side_effect=[history,witness]), \
+                     patch("tkinter.messagebox.askyesno",side_effect=consent):
+                    app.resume_automatic_inventory()
+            with patch("qryptpath.offline_inventory_supervisor.clear_windows_supervisor_stop",
+                       return_value=dict(stop_request_cleared=True,sequence=4)) as clear:
+                resume([False])
+                clear.assert_not_called()
+                resume([True])
+                clear.assert_called_once_with(manifest,history,witness,secret,authorized=True)
+                self.assertIn("cycle 4",app.status.get())
+                clear.reset_mock()
+                resume(revoke)
+                clear.assert_not_called()
+                clear.side_effect=ValueError("integrity check failed")
+                resume([True])
+                self.assertIn("Reprise non confirmée",app.status.get())
+            print("OFFLINE_NATIVE_STOP_RESUME_UI_OK consent_required=true revoked_session_refused=true integrity_failure_reported=true")
+        finally:root.destroy()
+
     def test_periodic_supervisor_pipe(self):
         import subprocess,sys
         from qryptpath.offline_observation_register import encode
