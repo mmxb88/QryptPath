@@ -99,7 +99,23 @@ jobs:
           & build-env/Scripts/python.exe -B packaging/windows/derive_offline_planner_runtime.py dist/QryptPath evidence/runtime.json evidence/diagnostic.json portable-runtime evidence/portable-runtime.json
           if ($LASTEXITCODE -ne 0) { throw 'Portable derivative qualification failed' }
           $r=Get-Content evidence/portable-runtime.json -Raw | ConvertFrom-Json
+          Write-Output ('Exact retained runtime members: ' + (($r.retained.PSObject.Properties.Name | Sort-Object) -join ', '))
+          if ($r.diagnostic.frozen_supervisor_qualified -ne $true) { throw 'Frozen supervisor qualification missing' }
           if ($r.source -ne $env:GITHUB_SHA -or @($r.retained.PSObject.Properties).Count -ne 38 -or @($r.omitted.PSObject.Properties).Count -ne 45 -or $r.system_path_only -ne $true -or $r.redistribution_authorized -ne $false) { throw 'Portable evidence mismatch' }
+      - name: Preserve nonbinary receipts when distribution is blocked
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: QryptPath-blocked-distribution-evidence
+          path: |
+            source/evidence/runtime.json
+            source/evidence/diagnostic.json
+            source/evidence/portable-runtime.json
+            source/evidence/portable-diagnostic.json
+            source/evidence/distribution-review/redistribution-review.json
+            source/evidence/source-tests.txt
+          if-no-files-found: warn
+          retention-days: 14
       - name: Record portable native version metadata for license provenance
         shell: pwsh
         working-directory: source
