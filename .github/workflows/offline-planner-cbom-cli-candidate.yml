@@ -58,12 +58,37 @@ jobs:
           for name in ('CycloneDX.Utils','CycloneDX.Spdx.Interop'):
               path=(Path('dotnet-lib/src')/name/(name+'.csproj')).resolve()
               changes.append((f'<PackageReference Include="{name}" Version="12.1.2" />',f'<ProjectReference Include="{path}" />'))
+          changes.append(('<PackageReference Include="System.Security.Cryptography.Xml" Version="10.0.10" />',
+                          '<PackageReference Include="System.Security.Cryptography.Xml" Version="10.0.13" />\n    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.13" />'))
           patch(project,changes)
+          # SourceLink is a build-time dependency; keep its patched version explicit.
+          projects=list(Path('dotnet-lib/src').glob('*/*.csproj'))
+          count=0
+          for project_file in projects:
+              if '<PackageReference Include="Microsoft.SourceLink.GitHub" Version="10.0.301">' in project_file.read_text(encoding='utf-8-sig'):
+                  patch(project_file,[('<PackageReference Include="Microsoft.SourceLink.GitHub" Version="10.0.301">','<PackageReference Include="Microsoft.SourceLink.GitHub" Version="10.0.303">')])
+                  count+=1
+          assert count==4
           Path('evidence/cli.json').write_text(json.dumps(dict(official_release=False,base_cli='b3cfa4b0edc356dad07e0b6e7ab6da0a94af0246',base_library='66d9850b39b32d9b0b42d5af2392af016d08572e',patch='nullable optional strengths, key state, certificate validity and guarded XML proxies',protobuf_compatibility_qualified=False),indent=2)+'\n')
           PY
           git -C dotnet-lib diff -- src/CycloneDX.Core/Models > evidence/candidate.patch.txt
           dotnet --version > evidence/sdk.txt
-          dotnet build cli/src/cyclonedx/cyclonedx.csproj -c Release -f net10.0 -p:TargetFrameworks=net10.0 -p:RuntimeIdentifiers=linux-x64 -o "$PWD/cli-build"
+          dotnet build cli/src/cyclonedx/cyclonedx.csproj -c Release -f net10.0 -p:TargetFrameworks=net10.0 -p:RuntimeIdentifiers=linux-x64 -p:NuGetAudit=true -p:NuGetAuditMode=all '-p:WarningsAsErrors=NU1901%3BNU1902%3BNU1903%3BNU1904' -o "$PWD/cli-build" 2>&1 | tee evidence/build-log.txt
+          if grep -Eq 'warning NU190[1-4]|error NU190[1-4]' evidence/build-log.txt; then
+            echo 'Vulnerable dependency detected; refusing candidate'
+            exit 1
+          fi
+          python - <<'PY'
+          import json,pathlib
+          projects=[pathlib.Path('cli/src/cyclonedx/obj/project.assets.json'),*pathlib.Path('dotnet-lib/src').glob('*/obj/project.assets.json')]
+          packages={}
+          for p in projects:
+              packages[str(p)]=sorted(json.loads(p.read_bytes())['libraries'])
+          all_packages=set(x.lower() for values in packages.values() for x in values)
+          for name,version in [('system.security.cryptography.xml','10.0.13'),('system.security.cryptography.pkcs','10.0.13'),('microsoft.build.tasks.git','10.0.303')]:
+              assert {x for x in all_packages if x.startswith(name+'/')}=={name+'/'+version}, name
+          pathlib.Path('evidence/resolved-packages.json').write_text(json.dumps(packages,indent=2,sort_keys=True)+'\n')
+          PY
           test -f cli-build/cyclonedx.dll
           printf '%s\n' '#!/bin/bash' 'exec dotnet "$(dirname "$0")/cli-build/cyclonedx.dll" "$@"' > cyclonedx
           chmod +x cyclonedx
