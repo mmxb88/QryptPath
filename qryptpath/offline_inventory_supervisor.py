@@ -20,10 +20,12 @@ from .offline_register_crypto import open_register,MAX_ENVELOPE
 from .offline_observation_register import encode
 from .offline_periodic_collection import run,read_supervisor_secret,MIN_INTERVAL,MAX_INTERVAL
 from .offline_planner import read_selected_file
+from .msp_report_publish import publish_report
 
 MAX_HISTORY=10000
 LOCK=".supervisor-lock"
 PATTERN=re.compile(r"cycle-([0-9]{6})")
+WITNESS_PATTERN=re.compile(r"head-([0-9]{6})\.sha256")
 ANCHOR_PATTERN=re.compile(r"[0-9]{6}:[0-9a-f]{64}")
 
 def ordinary(path,mode):
@@ -79,7 +81,36 @@ def head_anchor(sequence,directory=None):
             digest.update(hashlib.sha256(read_selected_file(directory/name,limit=6_000_000)).digest())
     return f"{sequence:06d}:{digest.hexdigest()}"
 
-def supervise(raw,root,password,*,interval_seconds,max_cycles=None,authorized=False,stop=None,expected_head=None):
+def private_directory(path):
+    path=Path(path).absolute()
+    s=ordinary(path,stat.S_ISDIR)
+    if os.name=="posix" and (s.st_uid!=os.geteuid() or s.st_mode&0o077):
+        raise PermissionError("private owner-only directory required")
+    return path
+
+def witness_head(directory):
+    """Read the latest receipt in an externally trusted, append-only directory.
+
+    Local filesystem permissions alone do not prevent a privileged rollback.
+    """
+    entries={}
+    for path in directory.iterdir():
+        if path.name==LOCK:continue
+        match=WITNESS_PATTERN.fullmatch(path.name)
+        if not match:raise ValueError("unexpected witness entry")
+        n=integer(int(match[1]),1,MAX_HISTORY)
+        ordinary(path,stat.S_ISREG)
+        entries[n]=path
+    if set(entries)!=set(range(1,len(entries)+1)):
+        raise ValueError("witness gap; operator review required")
+    if not entries:return head_anchor(0)
+    n=len(entries)
+    value=read_selected_file(entries[n],limit=72).decode("ascii")
+    if not ANCHOR_PATTERN.fullmatch(value) or int(value[:6])!=n:
+        raise ValueError("invalid witness receipt")
+    return value
+
+def supervise(raw,root,password,*,interval_seconds,max_cycles=None,authorized=False,stop=None,expected_head=None,anchor_directory=None):
     if authorized is not True:raise PermissionError("explicit supervisor authorization required")
     parse_manifest(raw)
     interval_seconds=integer(interval_seconds,MIN_INTERVAL,MAX_INTERVAL)
@@ -88,24 +119,39 @@ def supervise(raw,root,password,*,interval_seconds,max_cycles=None,authorized=Fa
         raise ValueError("invalid passphrase")
     if expected_head is not None and (type(expected_head) is not str or not ANCHOR_PATTERN.fullmatch(expected_head)):
         raise ValueError("invalid expected head anchor")
-    root=Path(root).absolute()
-    s=ordinary(root,stat.S_ISDIR)
-    if os.name=="posix" and (s.st_uid!=os.geteuid() or s.st_mode&0o077):
-        raise PermissionError("private owner-only history directory required")
+    root=private_directory(root)
+    witness=None if anchor_directory is None else private_directory(anchor_directory)
+    if witness is not None:
+        a,b=root.resolve(strict=True),witness.resolve(strict=True)
+        if a==b or a in b.parents or b in a.parents:
+            raise ValueError("history and witness directories must be disjoint")
     if stop is None:stop=threading.Event()
     lock=root/LOCK
     # Atomic exclusive acquisition; stale lock never removed automatically.
     lock.mkdir(mode=0o700,exist_ok=False)
+    witness_lock=None
     try:
+        if witness is not None:
+            candidate=witness/LOCK
+            candidate.mkdir(mode=0o700,exist_ok=False)
+            witness_lock=candidate
         entries=history(root)
         n=len(entries)
         previous=entries[n]/"checkpoint-0001.qpc" if n else None
-        if expected_head is not None and head_anchor(n,previous.parent if previous else None)!=expected_head:
+        current_anchor=head_anchor(n,previous.parent if previous else None)
+        if expected_head is not None and current_anchor!=expected_head:
             raise ValueError("history head differs from independent anchor; operator review required")
+        if witness is not None and witness_head(witness)!=current_anchor:
+            raise ValueError("history differs from witness; operator review required")
         completed=0
         while not stop.is_set() and (max_cycles is None or completed<max_cycles):
             if n>=MAX_HISTORY:raise ValueError("history capacity reached; no automatic deletion")
-            if previous is not None:verify_cycle(previous.parent,raw,password)
+            if previous is not None:
+                if head_anchor(n,previous.parent)!=current_anchor:
+                    raise ValueError("history changed between cycles")
+                verify_cycle(previous.parent,raw,password)
+            if witness is not None and witness_head(witness)!=current_anchor:
+                raise ValueError("witness changed between cycles")
             target=root/f"cycle-{n+1:06d}"
             with _closing_run(run(raw,target,password,cycles=1,interval_seconds=interval_seconds,
                                   authorized=True,checkpoint=True,resume_from=previous)) as one:
@@ -113,12 +159,19 @@ def supervise(raw,root,password,*,interval_seconds,max_cycles=None,authorized=Fa
                 if next(one,None) is not None:raise RuntimeError("unexpected extra cycle")
             n+=1;completed+=1
             previous=target/"checkpoint-0001.qpc"
-            yield dict(receipt,sequence=n,head_anchor=head_anchor(n,target),
-                       initial_head_anchor_matched=expected_head is not None,rollback_protection=False)
+            current_anchor=head_anchor(n,target)
+            if witness is not None:
+                verify_cycle(target,raw,password)
+                publish_report(witness/f"head-{n:06d}.sha256",current_anchor.encode("ascii"))
+            yield dict(receipt,sequence=n,head_anchor=current_anchor,
+                       initial_head_anchor_matched=expected_head is not None,
+                       witness_receipt_saved=witness is not None,rollback_protection=False)
             if max_cycles is not None and completed>=max_cycles:break
             if stop.wait(interval_seconds):break
     finally:
-        lock.rmdir()
+        try:
+            if witness_lock is not None:witness_lock.rmdir()
+        finally:lock.rmdir()
 
 from contextlib import closing as _closing_run
 
@@ -128,6 +181,7 @@ def main(argv=None):
     p.add_argument("--history-directory",type=Path,required=True)
     p.add_argument("--interval-seconds",type=int,required=True)
     p.add_argument("--max-cycles",type=int)
+    p.add_argument("--anchor-directory",type=Path,help="dedicated independently retained witness directory")
     p.add_argument("--expected-head",help="independently retained latest head anchor; refuse mismatch")
     p.add_argument("--authorized",action="store_true")
     p.add_argument("--supervisor-secret-pipe",action="store_true")
@@ -145,7 +199,7 @@ def main(argv=None):
             for sig in (signal.SIGINT,signal.SIGTERM):
                 handlers[sig]=signal.signal(sig,lambda *_:stop.set())
             for receipt in supervise(raw,a.history_directory,password,interval_seconds=a.interval_seconds,
-                                     max_cycles=a.max_cycles,authorized=True,stop=stop,expected_head=a.expected_head):
+                                     max_cycles=a.max_cycles,authorized=True,stop=stop,expected_head=a.expected_head,anchor_directory=a.anchor_directory):
                 print(encode(receipt).decode("ascii"),flush=True)
         finally:
             password=None
