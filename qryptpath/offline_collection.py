@@ -11,10 +11,12 @@ from .core import identifier
 from .offline_planner import read_selected_file
 from .offline_observation_register import ObservationRegister,encode
 from .offline_register_crypto import save_register
-from .offline_crypto_components import python_inventory,read_dpkg
+from .offline_crypto_components import python_inventory,read_dpkg,read_rpm
 from .offline_public_certificates import collect_file as collect_cert
 from .offline_ssh_keys import collect_file as collect_ssh
 from .offline_acquisition import CertificateAcquisition
+from .offline_tls_batch import acquire_list,MAX_ENDPOINTS
+from .msp_tls_discovery import validate_endpoint
 
 SCHEMA="qryptpath-local-collection-1"
 MAX_TASKS=32
@@ -22,6 +24,8 @@ MAX_MANIFEST=65536
 FIELDS={
     "python":set(),
     "dpkg":{"path"},
+    "rpm-tsv":{"path"},
+    "tls-endpoints":{"endpoints"},
     "public-certificates":{"path"},
     "ssh-public-keys":{"path"},
     "windows-certificates":{"location","store"},
@@ -36,6 +40,7 @@ def parse_manifest(raw):
     tasks=d["tasks"]
     if type(tasks) is not list or not 1<=len(tasks)<=MAX_TASKS:raise ValueError("task count")
     seen=set()
+    tls_seen=set()
     for t in tasks:
         if type(t) is not dict or type(t.get("kind")) is not str or t["kind"] not in FIELDS or set(t)!={"kind"}|FIELDS[t["kind"]]:raise ValueError("unsupported task")
         if "path" in t:
@@ -44,6 +49,15 @@ def parse_manifest(raw):
                 raise ValueError("explicit absolute local path required")
             if ".." in Path(p).parts:raise ValueError("parent traversal refused")
         if t["kind"] in ("windows-certificates","windows-pki") and (t["location"] not in ("CurrentUser","LocalMachine") or t["store"] not in ("My","CA","Root")):raise ValueError("unsupported store")
+        if t["kind"]=="tls-endpoints":
+            endpoints=t["endpoints"]
+            if type(endpoints) is not list or not 1<=len(endpoints)<=MAX_ENDPOINTS:raise ValueError("bounded explicit TLS list required")
+            for e in endpoints:
+                if type(e) is not dict or set(e)!={"host","port"}:raise ValueError("invalid endpoint")
+                ep=validate_endpoint(e["host"],e["port"])
+                if ep!=(e["host"],e["port"]) or ep in tls_seen:raise ValueError("canonical unique endpoint required")
+                tls_seen.add(ep)
+                if len(tls_seen)>MAX_ENDPOINTS:raise ValueError("global endpoint limit")
         key=encode(t)
         if key in seen:raise ValueError("duplicate task")
         seen.add(key)
@@ -60,6 +74,10 @@ def collect_manifest(raw,*,authorized=False):
             kind=t["kind"]
             if kind=="python":result=python_inventory(authorized=True)
             elif kind=="dpkg":result=read_dpkg(t["path"],authorized=True)
+            elif kind=="rpm-tsv":result=read_rpm(t["path"],authorized=True)
+            elif kind=="tls-endpoints":
+                result=acquire_list(tuple((e["host"],e["port"]) for e in t["endpoints"]),authorized=True)
+                if result["complete"] is not True:raise ValueError("incomplete TLS list")
             elif kind=="public-certificates":result=collect_cert(t["path"],authorized=True)
             elif kind=="ssh-public-keys":result=collect_ssh(t["path"],authorized=True)
             elif kind=="windows-pki":

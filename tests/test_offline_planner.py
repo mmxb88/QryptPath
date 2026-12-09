@@ -798,6 +798,32 @@ class PlannerTests(unittest.TestCase):
             print("OFFLINE_COMPONENTS_GUI_OK explicit_consent=true separate_from_assets=true lock_revoked=true")
         finally:root.destroy()
 
+    def test_manifest_extended_scope(self):
+        from qryptpath.offline_collection import parse_manifest,collect_manifest
+        from qryptpath.offline_tls_batch import acquire_list
+        from qryptpath.offline_observation_register import encode
+        p=self.base/"selected-rpm.tsv"
+        p.write_bytes(b"openssl-libs\t1:3.2.2-8.el9\tx86_64\n")
+        base=dict(schema="qryptpath-local-collection-1",tenant="lab",machine="collector-a")
+        ep=dict(host="example.test",port=443)
+        task=dict(kind="tls-endpoints",endpoints=[ep])
+        raw=encode(dict(base,tasks=[dict(kind="rpm-tsv",path=str(p.resolve())),task]))
+        calls=[]
+        def refused(host,port,*,authorized):
+            calls.append((host,port,authorized))
+            raise OSError("synthetic refusal")
+        def acquire(endpoints,*,authorized):
+            return acquire_list(endpoints,authorized=authorized,collector=refused)
+        with patch("qryptpath.offline_collection.acquire_list",side_effect=acquire):
+            with self.assertRaises(PermissionError):collect_manifest(raw)
+            self.assertEqual(calls,[])
+            result=collect_manifest(raw,authorized=True)
+        self.assertEqual(calls,[("example.test",443,True)])
+        self.assertEqual({r["kind"] for r in result.snapshot()["rows"]},{"component","tls-refused"})
+        for bad in ([task,task],[dict(kind="tls-endpoints",endpoints=[dict(host="*.test",port=443)])],[dict(kind="tls-endpoints",endpoints=[dict(host="10.0.0.0/24",port=443)])],[dict(kind="tls-endpoints",endpoints=[dict(host="EXAMPLE.test",port=443)])],[dict(kind="tls-endpoints",endpoints=[dict(host=f"h{i}.test",port=443) for i in range(33)])]):
+            with self.assertRaises(ValueError):parse_manifest(encode(dict(base,tasks=bad)))
+        print("OFFLINE_MANIFEST_EXTENDED_OK rpm_import=true tls_explicit_scope=true refusal_retained=true network_simulated=true")
+
     def test_periodic_alert_transitions(self):
         from datetime import datetime,timezone
         from qryptpath.offline_inventory_alerts import alert_summary
