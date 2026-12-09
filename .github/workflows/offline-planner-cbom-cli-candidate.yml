@@ -1,0 +1,172 @@
+name: Evaluate candidate CycloneDX CLI source correction (unofficial)
+on:
+  push:
+    branches: [product/offline-planner-r1]
+    paths: ['.github/workflows/offline-planner-cbom-cli-candidate.yml']
+permissions:
+  contents: read
+jobs:
+  interop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.14.10'
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '10.0'
+      - name: Build exact upstream source with isolated candidate patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          for item in 'source https://github.com/mmxb88/QryptPath.git '\"$GITHUB_SHA\" 'dotnet-lib https://github.com/CycloneDX/cyclonedx-dotnet-library.git 66d9850b39b32d9b0b42d5af2392af016d08572e' 'cli https://github.com/CycloneDX/cyclonedx-cli.git b3cfa4b0edc356dad07e0b6e7ab6da0a94af0246'; do
+            read -r dir remote sha <<< "$item"
+            git init "$dir"
+            git -C "$dir" fetch --depth=1 "$remote" "$sha"
+            git -C "$dir" checkout --detach FETCH_HEAD
+            test "$(git -C "$dir" rev-parse HEAD)" = "$sha"
+          done
+          python - <<'PY'
+          from pathlib import Path
+          import json,hashlib
+          base=Path('dotnet-lib/src/CycloneDX.Core/Models')
+          def patch(path,changes):
+              data=path.read_text(encoding='utf-8-sig')
+              for old,new in changes:
+                  if data.count(old)!=1:raise ValueError('upstream source mismatch: '+old)
+                  data=data.replace(old,new)
+              path.write_text(data,encoding='utf-8')
+          def optional(typ,name,xml,field,already_nullable=False):
+              old=f'[XmlElement("{xml}")]\n        [ProtoMember({field})]\n        public {typ}{"?" if already_nullable else ""} {name} {{ get; set; }}'
+              new=f'[XmlIgnore]\n        [ProtoMember({field})]\n        public {typ}? {name} {{ get; set; }}\n        [XmlElement("{xml}"), JsonIgnore]\n        public {typ} {name}_XML {{ get => {name}.Value; set => {name} = value; }}\n        public bool ShouldSerialize{name}_XML() => {name}.HasValue;'
+              return old,new
+          patch(base/'Algorithms/AlgorithmProperties.cs',[
+              optional('ExecutionEnvironment','ExecutionEnvironment','executionEnvironment',4,True),
+              optional('ImplementationPlatform','ImplementationPlatform','implementationPlatform',5,True),
+              optional('int','ClassicalSecurityLevel','classicalSecurityLevel',10),
+              optional('int','NistQuantumSecurityLevel','nistQuantumSecurityLevel',11)])
+          patch(base/'Crypto/RelatedCryptoMaterialProperties.cs',[optional('KeyState','State','state',3)])
+          project=Path('cli/src/cyclonedx/cyclonedx.csproj')
+          changes=[]
+          for name in ('CycloneDX.Utils','CycloneDX.Spdx.Interop'):
+              path=(Path('dotnet-lib/src')/name/(name+'.csproj')).resolve()
+              changes.append((f'<PackageReference Include="{name}" Version="12.1.2" />',f'<ProjectReference Include="{path}" />'))
+          patch(project,changes)
+          Path('evidence/cli.json').write_text(json.dumps(dict(official_release=False,base_cli='b3cfa4b0edc356dad07e0b6e7ab6da0a94af0246',base_library='66d9850b39b32d9b0b42d5af2392af016d08572e',patch='nullable optional values and guarded XML proxies',protobuf_compatibility_qualified=False),indent=2)+'\n')
+          PY
+          git -C dotnet-lib diff -- src/CycloneDX.Core/Models > evidence/candidate.patch.txt
+          dotnet --version > evidence/sdk.txt
+          dotnet build cli/src/cyclonedx/cyclonedx.csproj -c Release -f net10.0 -p:TargetFrameworks=net10.0 -p:RuntimeIdentifiers=linux-x64 -o "$PWD/cli-build"
+          test -f cli-build/cyclonedx.dll
+          printf '%s\n' '#!/bin/bash' 'exec dotnet "$(dirname "$0")/cli-build/cyclonedx.dll" "$@"' > cyclonedx
+          chmod +x cyclonedx
+          ./cyclonedx --version
+      - name: Export synthetic observations with actual QryptPath
+        shell: bash
+        working-directory: source
+        run: |
+          set -euo pipefail
+          python -B - <<'PY'
+          from qryptpath.offline_observation_register import ObservationRegister,encode
+          from qryptpath.offline_cbom import export_cbom
+          from pathlib import Path
+          r=ObservationRegister("synthetic")
+          inputs=[
+            {"schema":"qryptpath-windows-pki-1","location":"LocalMachine","store":"Root","total":1,"rows":[{"sha256":"a"*64,"public_key_oid":"1.2.840.113549.1.1.1","signature_oid":"1.2.840.113549.1.1.11","key_bits":2048,"not_before":"2020-01-01T00:00:00Z","not_after":"2030-01-01T00:00:00Z","ca_declared":True,"key_usage_mask":6}]},
+            {"schema":"qryptpath-ssh-public-keys-1","total":1,"rows":[{"sha256":"b"*64,"key_type":"ssh-ed25519","algorithm":"ED25519","bits":256}]},
+            {"schema":"qryptpath-crypto-components-1","total":1,"rows":[{"source":"debian-dpkg","name":"openssl","version":"3.0.2","architecture":"amd64"}]},
+            {"schema":"qryptpath-process-crypto-mappings-1","application":"app-a","total":1,"rows":[{"library":"libssl.so.3","deleted":False}]},
+            {"schema":"qryptpath-adcs-templates-1","total":1,"rows":[{"template_id":"c"*64,"schema_version":3,"minimum_key_bits":2048,"asymmetric_algorithm":"RSA","request_hash":"SHA256"}]},
+            {"schema":"qryptpath-msp-tls-observation-1","host":"example.test","port":443,"observed_at":"2026-01-01T00:00:00Z","protocol":"TLSv1.3","cipher_suite":"TLS_AES_256_GCM_SHA384","certificate_sha256":"a"*64,"trust_profile":"runtime-default-trust","certificate_hostname_verified":True,"handshake_completed":True,"cipher_classification":"synthetic","negotiated_key_exchange":"X25519","server_handshake_signature":"not-observed","key_exchange_classification":"classical-group-observed","certificate_signature_algorithm":"not-observed","pqc_status":"unknown","migration_authorized":False,"coverage":"one-successful-handshake-only","limitations":"Fictional observation for interoperability test; no connection."}
+          ]
+          for d in inputs:r.add("machine-a",encode(d),authorized=True)
+          export_cbom(r,Path("../evidence/input.json").resolve(),plaintext_confirmed=True)
+          import json
+          p=Path("../evidence")
+          known=json.loads((p/"input.json").read_bytes())
+          alg=next(c for c in known["components"] if "algorithmProperties" in c.get("cryptoProperties",{}))
+          alg["cryptoProperties"]["algorithmProperties"].update(classicalSecurityLevel=128,nistQuantumSecurityLevel=1)
+          key=next(c for c in known["components"] if "relatedCryptoMaterialProperties" in c.get("cryptoProperties",{}))
+          key["cryptoProperties"]["relatedCryptoMaterialProperties"]["state"]="active"
+          out=p/"known";out.mkdir()
+          (out/"input.json").write_text(json.dumps(known),encoding="utf-8")
+          (out/"cli.json").write_bytes((p/"cli.json").read_bytes())
+          PY
+      - name: Independently validate absent and explicit observations through candidate conversions
+        shell: bash
+        run: |
+          set -euo pipefail
+          status=0
+          for fixture in evidence evidence/known; do
+          FIXTURE_DIR="$fixture" python - <<'PY' || status=1
+          import json,hashlib,pathlib,os,collections,subprocess,xml.etree.ElementTree as ET
+          p=pathlib.Path(os.environ['FIXTURE_DIR'])
+          commands={}
+          def run(name,*args):
+              r=subprocess.run(['./cyclonedx',*args],capture_output=True,text=True,timeout=60)
+              commands[name]={'returncode':r.returncode,'stdout':r.stdout,'stderr':r.stderr}
+              print(name,'exit=',r.returncode,r.stdout,r.stderr,flush=True)
+              return r.returncode==0
+          def validate(name,file,fmt):
+              return run(name,'validate','--input-file',str(p/file),'--input-format',fmt,'--input-version','v1_6','--fail-on-errors')
+          def convert(name,src,dst,inf,outf):
+              return run(name,'convert','--input-file',str(p/src),'--input-format',inf,'--output-file',str(p/dst),'--output-format',outf,'--output-version','v1_6')
+          def index(d):
+              r={c['bom-ref']:c for c in d['components']}
+              assert len(r)==len(d['components'])
+              return r
+          def properties(x):
+              return sorted((v['name'],v['value']) for v in x.get('properties',[]))
+          a=json.loads((p/'input.json').read_bytes())
+          aa=index(a)
+          kinds=collections.Counter(c.get('cryptoProperties',{}).get('assetType','library') for c in aa.values())
+          assert kinds=={'certificate':1,'algorithm':2,'related-crypto-material':1,'library':2,'protocol':1}
+          def compare(name):
+              b=json.loads((p/name).read_bytes())
+              bb=index(b)
+              errors=[]
+              for k in ('specVersion','bomFormat','version'):
+                  if a.get(k)!=b.get(k):errors.append('document:'+k)
+              if set(aa)!=set(bb):errors.append('component reference inventory changed')
+              for ref,c in aa.items():
+                  if ref not in bb:continue
+                  d=bb[ref]
+                  for k in ('type','name','version','cryptoProperties','hashes'):
+                      if c.get(k)!=d.get(k):errors.append({'ref':ref,'field':k,'expected':c.get(k),'actual':d.get(k)})
+                  if properties(c)!=properties(d):errors.append(ref+':properties')
+              if properties(a['metadata'])!=properties(b['metadata']):errors.append('metadata properties')
+              if a['metadata']['tools']!=b['metadata'].get('tools'):errors.append('tool attribution')
+              return errors
+          input_valid=validate('input_json_validation','input.json','json')
+          direct=convert('json_to_json','input.json','direct.json','json','json')
+          direct_valid=validate('direct_json_validation','direct.json','json') if direct else False
+          direct_errors=compare('direct.json') if direct else ['conversion failed']
+          xml=convert('json_to_xml','input.json','converted.xml','json','xml')
+          xml_valid=validate('xml_validation','converted.xml','xml') if xml else False
+          # An invalid intermediate can be inspected, never admitted as qualified.
+          back=convert('xml_to_json','converted.xml','roundtrip.json','xml','json') if xml else False
+          back_valid=validate('roundtrip_json_validation','roundtrip.json','json') if back else False
+          back_errors=compare('roundtrip.json') if back else ['conversion failed']
+          nil_fields=[]
+          if xml:
+              root=ET.parse(p/'converted.xml').getroot()
+              nil_fields=[e.tag for e in root.iter() if e.get('{http://www.w3.org/2001/XMLSchema-instance}nil')=='true']
+          direct_ok=input_valid and direct and direct_valid and not direct_errors
+          xml_ok=input_valid and xml and xml_valid and back and back_valid and not back_errors
+          result=dict(source=os.environ['GITHUB_SHA'],synthetic_only=True,tool=json.loads((p/'cli.json').read_bytes()),components=len(aa),asset_types=dict(kinds),commands=commands,input_json_valid=input_valid,json_roundtrip_qualified=direct_ok,json_semantic_differences=direct_errors,xml_roundtrip_qualified=xml_ok,xml_semantic_differences=back_errors,xml_nil_fields=nil_fields,files={f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(p.iterdir()) if f.is_file()},official_cli_qualified=False,production_import_qualified=False,redistribution_authorized=False)
+          (p/'interop.json').write_text(json.dumps(result,indent=2,sort_keys=True)+'\n')
+          print('CBOM_INTEROP_DIAGNOSTIC input_json_valid='+str(input_valid)+' json_roundtrip_qualified='+str(direct_ok)+' xml_roundtrip_qualified='+str(xml_ok))
+          if not (direct_ok and xml_ok):raise SystemExit('Full round-trip qualification blocked; see recorded diagnostics')
+          PY
+          done
+          exit "$status"
+      - name: Retain synthetic evidence only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: QryptPath-CBOM-CLI-candidate
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 14
