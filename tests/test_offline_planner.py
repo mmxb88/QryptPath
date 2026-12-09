@@ -1236,6 +1236,33 @@ if (@($f.GetTasks(1) | Where-Object {$_.Name -ceq $env:QRYPTPATH_TASK_NAME}).Cou
 """,env).strip(),b"REMOVED")
         print("OFFLINE_NATIVE_TASK_REGISTRATION_OK create_only=true duplicate_refused=true no_start=true lab_task_removed=true")
 
+        # A cooperative stop between committed cycles never terminates a writer.
+        from qryptpath.offline_inventory_supervisor import supervise,request_supervisor_stop,stop_requested,verify_cycle
+        from contextlib import closing
+        with self.assertRaises(PermissionError):
+            request_supervisor_stop(root,authorized=False)
+        self.assertFalse(stop_requested(root))
+        kw=dict(interval_seconds=60,max_cycles=2,authorized=True,anchor_directory=witness,system_lock=True)
+        with closing(supervise(raw,root,password,**kw)) as stream:
+            third=next(stream)
+            self.assertEqual(third["sequence"],3)
+            marker=request_supervisor_stop(root,authorized=True)
+            self.assertEqual(request_supervisor_stop(root,authorized=True),marker)
+            self.assertIsNone(next(stream,None))
+        self.assertTrue(stop_requested(root))
+        self.assertEqual(list(supervise(raw,root,password,**kw)),[])
+        self.assertFalse((root/"cycle-000004").exists())
+        verify_cycle(root/"cycle-000003",raw,password)
+        self.assertEqual((witness/"head-000003.sha256").read_text("ascii"),third["head_anchor"])
+        self.assertEqual(target.read_bytes(),original)
+        # An invalid marker must never be overwritten or interpreted as resume.
+        marker.write_bytes(b"invalid")
+        with self.assertRaises(ValueError):request_supervisor_stop(root,authorized=True)
+        with self.assertRaises(ValueError):list(supervise(raw,root,password,**kw))
+        self.assertEqual(marker.read_bytes(),b"invalid")
+        print("OFFLINE_COOPERATIVE_STOP_OK persistent=true cycle_committed=true restart_refused=true malformed_refused=true")
+
+
 
 
     def test_inventory_supervisor_system_lock_process_death(self):
