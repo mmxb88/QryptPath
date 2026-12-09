@@ -1071,12 +1071,9 @@ class PlannerTests(unittest.TestCase):
 $ErrorActionPreference='Stop'
 $p=$env:QRYPTPATH_ACL_TEST_PATH
 $sid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User
-$acl=[System.IO.File]::GetAccessControl($p,[System.Security.AccessControl.AccessControlSections]'Owner,Access')
+$acl=[System.Security.AccessControl.FileSecurity]::new()
 $acl.SetOwner($sid)
 $acl.SetAccessRuleProtection($true,$false)
-foreach ($rule in $acl.GetAccessRules($true,$false,[System.Security.Principal.SecurityIdentifier])) {
-    $acl.RemoveAccessRuleSpecific($rule)
-}
 $rule=[System.Security.AccessControl.FileSystemAccessRule]::new($sid,'FullControl','Allow')
 $acl.AddAccessRule($rule)
 if ($env:QRYPTPATH_ACL_TEST_MODE -eq 'broad') {
