@@ -1015,6 +1015,51 @@ class PlannerTests(unittest.TestCase):
         target.write_bytes(original)
         self.assertEqual(load_windows_secret(target,raw,authorized=True),password)
 
+    def test_inventory_supervisor_dpapi_unattended_subprocess(self):
+        import os,subprocess,sys
+        from qryptpath.offline_observation_register import encode
+        from qryptpath.offline_register_crypto import open_register
+        if os.name!="nt":self.skipTest("native Windows DPAPI required")
+        source=self.base/"unattended-packages"
+        source.write_bytes(b"Package: openssl\nStatus: install ok installed\nVersion: 3.0.1\nArchitecture: amd64\n\n")
+        manifest=self.base/"unattended-manifest.json"
+        manifest.write_bytes(encode(dict(schema="qryptpath-local-collection-1",tenant="lab",machine="machine-a",tasks=[dict(kind="dpkg",path=str(source.resolve()))])))
+        root=self.base/"unattended-history";root.mkdir(mode=0o700)
+        witness=self.base/"unattended-witness";witness.mkdir(mode=0o700)
+        vault=self.base/"unattended-vault";vault.mkdir(mode=0o700)
+        target=vault/"inventory.qps"
+        password="synthetic unattended passphrase"
+        command=[sys.executable,"-B","-m","qryptpath.offline_inventory_supervisor",str(manifest)]
+        def execute(flags,secret=None):
+            if secret is None:
+                result=subprocess.run(command+flags,stdin=subprocess.DEVNULL,capture_output=True,timeout=45)
+            else:
+                result=subprocess.run(command+flags,input=secret,capture_output=True,timeout=45)
+            self.assertNotIn(password.encode(),result.stdout+result.stderr)
+            return result
+        provisioning=["--provision-windows-secret",str(target)]
+        collection=["--history-directory",str(root),"--interval-seconds","60","--max-cycles","1"]
+        secret_file=["--windows-secret-file",str(target)]
+        self.assertEqual(execute(provisioning,password.encode()+b"\n").returncode,2)
+        self.assertEqual(execute(provisioning+collection+["--authorized"],password.encode()+b"\n").returncode,2)
+        self.assertFalse(target.exists())
+        result=execute(provisioning+["--authorized"],password.encode()+b"\n")
+        self.assertEqual(result.returncode,0,(result.stdout,result.stderr))
+        self.assertEqual(json.loads(result.stdout),dict(secret_provisioned=True,collection_started=False))
+        self.assertFalse(list(root.iterdir()))
+        self.assertEqual(execute(collection+secret_file+["--authorized"]).returncode,2)
+        args=collection+secret_file+["--authorized","--anchor-directory",str(witness)]
+        self.assertEqual(execute(args+["--supervisor-secret-pipe"]).returncode,2)
+        for n in (1,2):
+            result=execute(args)
+            self.assertEqual(result.returncode,0,(result.stdout,result.stderr))
+            self.assertEqual(json.loads(result.stdout)["sequence"],n)
+            snapshot=root/f"cycle-{n:06d}"/"snapshot-0001.qpr"
+            reg=open_register(snapshot.read_bytes(),"lab",password,authorized=True)
+            self.assertEqual(len(reg.snapshot()["rows"]),1)
+            reg.clear()
+        self.assertEqual(len(list(witness.glob("head-*.sha256"))),2)
+
     def test_periodic_supervisor_pipe(self):
         import subprocess,sys
         from qryptpath.offline_observation_register import encode
