@@ -1416,6 +1416,47 @@ if ($task.Principal.LogonType -ne 3 -or $task.Principal.RunLevel -ne 0 -or
             print("OFFLINE_NATIVE_AUTOMATION_ACTIVATION_UI_OK consent_required=true revoked_session_refused=true ambiguous_result_reported=true")
         finally:root.destroy()
 
+    def test_native_automatic_inventory_management_consent(self):
+        if os.name!="nt":self.skipTest("Windows task management")
+        import tkinter as tk
+        root=tk.Tk()
+        try:
+            app=build_desktop(root)
+            manifest=str(self.base/"scope.json")
+            ready=dict(name="QryptPath-Inventory-test",exists=True,enabled=True,state=3,running_instances=0)
+            disabled=dict(ready,enabled=False,state=1,running_instances=1)
+            with patch("tkinter.filedialog.askopenfilename",return_value=manifest), \
+                 patch("qryptpath.offline_windows_task.manage_logon_task",return_value=ready) as manage:
+                app.automatic_inventory_status()
+                manage.assert_called_once_with(manifest,authorized=True)
+                self.assertIn("Démarrages futurs : autorisés",app.status.get())
+                manage.reset_mock()
+                with patch("tkinter.messagebox.askyesno",return_value=False):
+                    app.disable_automatic_inventory()
+                manage.assert_called_once_with(manifest,authorized=True)
+                manage.reset_mock()
+                manage.side_effect=[ready,disabled]
+                with patch("tkinter.messagebox.askyesno",return_value=True):
+                    app.disable_automatic_inventory()
+                self.assertEqual(manage.call_count,2)
+                manage.assert_called_with(manifest,operation="disable",authorized=True)
+                self.assertIn("Démarrages futurs : désactivés",app.status.get())
+                self.assertIn("Instances actives : 1",app.status.get())
+                manage.reset_mock()
+                manage.side_effect=None
+                def revoke(*args,**kwargs):
+                    app.lock()
+                    return True
+                with patch("tkinter.messagebox.askyesno",side_effect=revoke):
+                    app.disable_automatic_inventory()
+                manage.assert_called_once_with(manifest,authorized=True)
+                manage.reset_mock()
+                manage.return_value=dict(ready,exists=False,enabled=False,state=None)
+                app.automatic_inventory_status()
+                self.assertIn("Aucune tâche",app.status.get())
+            print("OFFLINE_NATIVE_AUTOMATION_MANAGEMENT_UI_OK consent_required=true active_instances_reported=true revoked_session_refused=true")
+        finally:root.destroy()
+
     def test_periodic_supervisor_pipe(self):
         import subprocess,sys
         from qryptpath.offline_observation_register import encode
