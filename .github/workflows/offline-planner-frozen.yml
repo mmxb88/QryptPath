@@ -234,7 +234,7 @@ jobs:
             $png=Join-Path $gallery ($name+'.png')
             if ($c.process_owned -ne $true -or $c.visual_review_complete -ne $false -or $c.width -lt 500 -or $c.height -lt 350 -or (Get-FileHash $png -Algorithm SHA256).Hash.ToLowerInvariant() -ne $c.sha256) { throw 'Capture receipt refused' }
           }
-          Write-Output 'OFFLINE_FROZEN_GALLERY_OK actual_windows=6 synthetic_only=true visual_review_complete=false'
+          Write-Output 'OFFLINE_FROZEN_GALLERY_OK actual_windows=7 synthetic_only=true visual_review_complete=false'
       - name: Retain evidence only
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
