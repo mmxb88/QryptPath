@@ -21,3 +21,7 @@ QryptPath helps MSPs, infrastructure teams and security architects assess declar
 - [AEVRIX](https://aevrix-vq0b.onrender.com/) — typed computational language for agents; local MCP distribution.
 - [Bastion Agent Defense](https://github.com/mmxb88/Bastion-Agent-Defense) — experimental endpoint defense, alpha preview.
 - [AxiomFlux](https://axiomflux-demo.cladgiant2.chatgpt.site/en/) — experimental swap-quote simulation.
+
+## Practical migration assessment guides
+- [English](https://mmxb88.github.io/QryptPath/migration-assessment.html) — fictional worked assessment.
+- [Français](https://mmxb88.github.io/QryptPath/evaluation-migration.html) — exemple fictif d'évaluation.
