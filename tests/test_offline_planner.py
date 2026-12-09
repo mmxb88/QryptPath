@@ -1102,6 +1102,47 @@ if ($env:QRYPTPATH_ACL_TEST_MODE -eq 'inherited') {
         verify_windows_private_acl(target)
         with self.assertRaises(OSError):verify_windows_private_acl(directory/"missing")
 
+    def test_inventory_supervisor_strict_dpapi_provisioning(self):
+        import os,subprocess,sys
+        from qryptpath.offline_inventory_supervisor import protect_windows_secret_acl,verify_windows_private_acl,load_windows_secret
+        from qryptpath.offline_observation_register import encode
+        if os.name!="nt":self.skipTest("native Windows ACL and DPAPI required")
+        source=self.base/"strict-packages"
+        source.write_bytes(b"Package: openssl\nStatus: install ok installed\nVersion: 3.0.1\nArchitecture: amd64\n\n")
+        manifest=self.base/"strict-manifest.json"
+        raw=encode(dict(schema="qryptpath-local-collection-1",tenant="lab",machine="machine-a",tasks=[dict(kind="dpkg",path=str(source.resolve()))]))
+        manifest.write_bytes(raw)
+        protect_windows_secret_acl(manifest)
+        directory=self.base/"strict-vault";directory.mkdir()
+        script=r"""
+$ErrorActionPreference='Stop'
+$p=$env:QRYPTPATH_TEST_DIRECTORY
+$sid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User
+$acl=[System.Security.AccessControl.DirectorySecurity]::new()
+$acl.SetOwner($sid)
+$acl.SetAccessRuleProtection($true,$false)
+$rule=[System.Security.AccessControl.FileSystemAccessRule]::new($sid,'FullControl','ContainerInherit,ObjectInherit','None','Allow')
+$acl.AddAccessRule($rule)
+[System.IO.Directory]::SetAccessControl($p,$acl)
+"""
+        result=subprocess.run(["powershell.exe","-NoProfile","-NonInteractive","-Command",script],
+                              env=dict(os.environ,QRYPTPATH_TEST_DIRECTORY=str(directory)),capture_output=True,timeout=20)
+        self.assertEqual(result.returncode,0,result.stderr)
+        verify_windows_private_acl(directory)
+        target=directory/"inventory.qps"
+        password="synthetic strict ACL passphrase"
+        command=[sys.executable,"-B","-m","qryptpath.offline_inventory_supervisor",str(manifest),
+                 "--authorized","--require-private-windows-acl","--provision-windows-secret",str(target)]
+        result=subprocess.run(command,input=password.encode()+b"\n",capture_output=True,timeout=45)
+        self.assertEqual(result.returncode,0,(result.stdout,result.stderr))
+        self.assertNotIn(password.encode(),result.stdout+result.stderr)
+        verify_windows_private_acl(target)
+        self.assertEqual(load_windows_secret(target,raw,authorized=True),password)
+        original=target.read_bytes()
+        result=subprocess.run(command,input=password.encode()+b"\n",capture_output=True,timeout=45)
+        self.assertEqual(result.returncode,2)
+        self.assertEqual(target.read_bytes(),original)
+
     def test_periodic_supervisor_pipe(self):
         import subprocess,sys
         from qryptpath.offline_observation_register import encode
