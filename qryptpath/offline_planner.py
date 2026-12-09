@@ -632,6 +632,31 @@ def build_desktop(root):
                     "Les clés privées ne seront pas exportées.",parent=parent)
                 if choice is None or not active():return
                 if choice:tasks.extend(dict(kind="windows-certificates",location=location,store=store) for store in ("My","CA","Root"))
+            from pathlib import Path
+            from .offline_collection import MAX_TASKS
+            from .offline_windows_task import local_path
+            for kind,label,filters in (
+                    ("ssh-public-keys","Fichiers de clés publiques SSH", [("Clés publiques OpenSSH","*.pub")]),
+                    ("public-certificates","Fichiers de certificats publics", [("Certificats publics","*.pem *.cer *.crt *.der")])):
+                choice=messagebox.askyesnocancel("Sources locales","Inclure des "+label.lower()+" explicitement sélectionnés ? "
+                    "Aucune recherche réseau ou exploration automatique de dossiers.",parent=parent)
+                if choice is None or not active():return
+                if not choice:continue
+                selected=filedialog.askopenfilenames(parent=parent,title=label,filetypes=filters)
+                if not selected or not active():return
+                try:
+                    from .offline_inventory_supervisor import ordinary
+                    import stat
+                    for filename in selected:
+                        candidate=Path(str(local_path(filename)))
+                        ordinary(candidate,stat.S_ISREG)
+                        allowed=(".pub",) if kind=="ssh-public-keys" else (".pem",".cer",".crt",".der")
+                        if candidate.suffix.lower() not in allowed:raise ValueError("public file extension required")
+                        task=dict(kind=kind,path=str(candidate.resolve(strict=True)))
+                        if task not in tasks:tasks.append(task)
+                        if len(tasks)>MAX_TASKS:raise ValueError("source limit")
+                except (OSError,ValueError,TypeError):
+                    self.status.set("Source locale refusée : fichier public ordinaire requis et 32 sources au maximum.");return
             if not tasks:
                 self.status.set("Aucune source sélectionnée ; espace non créé.");return
             directory=filedialog.askdirectory(parent=parent,title="Dossier parent local de confiance",mustexist=True)
@@ -657,7 +682,7 @@ def build_desktop(root):
                 parse_manifest(raw)
                 if not messagebox.askyesno("Créer l’espace privé",
                     "Destination : "+str(workspace)+"\nOrganisation : "+tenant+"\nMachine : "+machine+
-                    "\nMagasins sélectionnés : "+str(len(tasks))+
+                    "\nSources sélectionnées : "+str(len(tasks))+
                     "\n\nCréer les fichiers et les permissions privées ? Aucune tâche ne sera activée.",parent=parent):return
                 if not active():return
                 from .offline_inventory_supervisor import create_windows_inventory_workspace
@@ -694,10 +719,19 @@ def build_desktop(root):
                 for item in (manifest,history,witness,secret):verify_windows_private_acl(item)
                 raw=read_selected_file(manifest,limit=MAX_MANIFEST)
                 scope=parse_manifest(raw)
-                # The simplified path only supports the local certificate
-                # sources created by the wizard, never hidden TLS endpoints.
-                if any(t["kind"]!="windows-certificates" for t in scope["tasks"]):
-                    raise ValueError("unsupported simplified workspace scope")
+                # Only the explicitly reviewed local sources supported by the
+                # wizard; no remote endpoint or implicit filesystem search.
+                from .offline_windows_task import local_path
+                from .offline_inventory_supervisor import ordinary
+                import stat
+                for task in scope["tasks"]:
+                    if task["kind"]=="windows-certificates":continue
+                    if task["kind"] not in ("ssh-public-keys","public-certificates"):
+                        raise ValueError("unsupported simplified workspace scope")
+                    candidate=Path(str(local_path(task["path"])))
+                    ordinary(candidate,stat.S_ISREG)
+                    allowed=(".pub",) if task["kind"]=="ssh-public-keys" else (".pem",".cer",".crt",".der")
+                    if candidate.suffix.lower() not in allowed:raise ValueError("public file extension required")
                 if stop_requested(history):
                     self.status.set("Arrêt persistant demandé. Vérifiez l’intégrité et levez l’arrêt avant l’activation.")
                     return
@@ -709,10 +743,10 @@ def build_desktop(root):
                     "Intervalle déjà enregistré dans la tâche (secondes)" if start_now else "Intervalle de collecte en secondes",
                     parent=parent,minvalue=MIN_INTERVAL,maxvalue=MAX_INTERVAL,initialvalue=3600)
                 if interval is None or not active():return
-                sources="\n".join(t["location"]+" / "+t["store"] for t in scope["tasks"])
+                sources="\n".join(t["location"]+" / "+t["store"] if t["kind"]=="windows-certificates" else ("SSH public : " if t["kind"]=="ssh-public-keys" else "Certificat public : ")+t["path"] for t in scope["tasks"])
                 if not messagebox.askyesno("Autoriser le démarrage immédiat" if start_now else "Autoriser l’inventaire périodique",
                     "Espace : "+str(workspace)+"\nOrganisation : "+scope["tenant"]+"\nMachine : "+scope["machine"]+
-                    "\n\nMagasins publics :\n"+sources+"\n\nIntervalle : "+str(interval)+" secondes. "+
+                    "\n\nSources publiques :\n"+sources+"\n\nIntervalle : "+str(interval)+" secondes. "+
                     ("Démarrer maintenant la tâche existante et poursuivre les collectes périodiques ? "
                      "La tâche et sa fréquence doivent correspondre exactement à cette configuration. "
                      "Aucune modification de la tâche ni exportation de clé privée."
