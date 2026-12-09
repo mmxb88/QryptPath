@@ -938,6 +938,50 @@ class PlannerTests(unittest.TestCase):
         self.assertTrue(third["initial_head_anchor_matched"])
         self.assertFalse(third["rollback_protection"])
 
+    def test_inventory_supervisor_witness_directory(self):
+        from qryptpath.offline_inventory_supervisor import supervise,LOCK
+        from qryptpath.offline_observation_register import encode
+        from unittest.mock import patch
+        source=self.base/"witness-packages"
+        source.write_bytes(b"Package: openssl\nStatus: install ok installed\nVersion: 3.0.1\nArchitecture: amd64\n\n")
+        raw=encode(dict(schema="qryptpath-local-collection-1",tenant="lab",machine="machine-a",tasks=[dict(kind="dpkg",path=str(source.resolve()))]))
+        root=self.base/"witness-history";root.mkdir(mode=0o700)
+        witness=self.base/"witness-receipts";witness.mkdir(mode=0o700)
+        password="synthetic witness passphrase"
+        kw=dict(interval_seconds=60,max_cycles=1,authorized=True,anchor_directory=witness)
+        first=list(supervise(raw,root,password,**kw))[0]
+        self.assertTrue(first["witness_receipt_saved"])
+        self.assertFalse(first["rollback_protection"])
+        receipt=witness/"head-000001.sha256"
+        self.assertEqual(receipt.read_text("ascii"),first["head_anchor"])
+        second=list(supervise(raw,root,password,**kw))[0]
+        self.assertEqual(second["sequence"],2)
+        self.assertEqual(receipt.read_text("ascii"),first["head_anchor"])
+        self.assertEqual((witness/"head-000002.sha256").read_text("ascii"),second["head_anchor"])
+        held=self.base/"held-witness-cycle"
+        latest=root/"cycle-000002"
+        latest.rename(held)
+        try:
+            with self.assertRaises(ValueError):list(supervise(raw,root,password,**kw))
+            self.assertFalse(latest.exists())
+        finally:held.rename(latest)
+        empty=self.base/"empty-witness";empty.mkdir(mode=0o700)
+        for bad in (root,empty):
+            with self.assertRaises(ValueError):list(supervise(raw,root,password,**dict(kw,anchor_directory=bad)))
+        (witness/LOCK).mkdir()
+        with self.assertRaises(FileExistsError):list(supervise(raw,root,password,**kw))
+        self.assertTrue((witness/LOCK).exists())
+        (witness/LOCK).rmdir()
+        self.assertFalse((root/LOCK).exists())
+        with patch("qryptpath.offline_inventory_supervisor.publish_report",side_effect=OSError("witness unavailable")):
+            with self.assertRaises(OSError):list(supervise(raw,root,password,**kw))
+        self.assertTrue((root/"cycle-000003"/"checkpoint-0001.qpc").exists())
+        self.assertFalse((witness/"head-000003.sha256").exists())
+        self.assertFalse((witness/LOCK).exists())
+        self.assertFalse((root/LOCK).exists())
+        with self.assertRaises(ValueError):list(supervise(raw,root,password,**kw))
+        self.assertFalse((root/"cycle-000004").exists())
+
     def test_periodic_supervisor_pipe(self):
         import subprocess,sys
         from qryptpath.offline_observation_register import encode
