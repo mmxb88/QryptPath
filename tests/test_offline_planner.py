@@ -1257,6 +1257,82 @@ if ($env:QRYPTPATH_ACL_TEST_MODE -eq 'inherited') {
         self.assertEqual(Path(result["secret"]).read_bytes(),original)
         print("OFFLINE_WORKSPACE_PROVISIONING_OK private_acl=true dpapi_verified=true no_overwrite=true no_collection=true no_task=true")
 
+    def test_native_scheduled_inventory_start_and_cooperative_exit(self):
+        if os.name!="nt":self.skipTest("native Windows Task Scheduler required")
+        import time
+        from qryptpath.offline_observation_register import encode
+        from qryptpath.offline_inventory_supervisor import (create_windows_inventory_workspace,
+            request_supervisor_stop,inspect_windows_inventory,supervisor_lock,verify_cycle)
+        from qryptpath.offline_windows_task import (register_logon_task,start_logon_task,
+            manage_logon_task,current_sid,scoped_task_name,_task_service_script)
+        source=self.base/"scheduler-synthetic-packages"
+        source.write_bytes(b"Package: openssl\nStatus: install ok installed\nVersion: 3.0.1\nArchitecture: amd64\n\n")
+        raw=encode(dict(schema="qryptpath-local-collection-1",tenant="scheduler-lab",machine="lab-machine",
+                        tasks=[dict(kind="dpkg",path=str(source.resolve()))]))
+        password="synthetic scheduler qualification passphrase"
+        workspace=self.base/"scheduler-workspace"
+        result=create_windows_inventory_workspace(workspace,raw,password,authorized=True)
+        manifest,history,witness,secret=(Path(result[k]) for k in ("manifest","history","witness","secret"))
+        name=scoped_task_name(current_sid(),manifest)
+        self.assertFalse(manage_logon_task(manifest,authorized=True)["exists"])
+        original=secret.read_bytes()
+        try:
+            self.assertEqual(register_logon_task(manifest,history,witness,secret,60,authorized=True),name)
+            with self.assertRaises(OSError):
+                start_logon_task(manifest,history,witness,secret,61,authorized=True)
+            self.assertFalse(list(witness.glob("head-*.sha256")))
+            started=start_logon_task(manifest,history,witness,secret,60,authorized=True)
+            self.assertTrue(started["start_requested"])
+            self.assertFalse(started["collection_completed"])
+            deadline=time.monotonic()+45
+            receipt=witness/"head-000001.sha256"
+            while not receipt.is_file() and time.monotonic()<deadline:
+                time.sleep(.25)
+            self.assertTrue(receipt.is_file(),"scheduled task did not commit first synthetic cycle")
+            request_supervisor_stop(history,authorized=True)
+            deadline=time.monotonic()+25
+            while time.monotonic()<deadline:
+                if manage_logon_task(manifest,authorized=True)["running_instances"]==0:break
+                time.sleep(.25)
+            self.assertEqual(manage_logon_task(manifest,authorized=True)["running_instances"],0)
+            with supervisor_lock(history,system_lock=True),supervisor_lock(witness,system_lock=True):
+                verify_cycle(history/"cycle-000001",raw,password)
+            report=inspect_windows_inventory(manifest,history,witness,secret,authorized=True)
+            self.assertEqual(report["sequence"],1)
+            self.assertTrue(report["latest_cycle_authenticated"])
+            self.assertEqual(report["observations"],1)
+            self.assertTrue(report["stop_requested"])
+            self.assertFalse((history/"cycle-000002").exists())
+            self.assertEqual(secret.read_bytes(),original)
+        finally:
+            # Never leave the test task scheduled. The stop marker is local
+            # to this disposable lab. Any forced stop is emergency cleanup
+            # only and fails qualification; no production task is touched.
+            request_supervisor_stop(history,authorized=True)
+            cleanup=_task_service_script(r"""
+$ErrorActionPreference='Stop'
+$s=New-Object -ComObject 'Schedule.Service'
+$s.Connect()
+$f=$s.GetFolder('\')
+$m=@($f.GetTasks(1) | Where-Object {$_.Name -ceq $env:QRYPTPATH_TASK_NAME})
+if ($m.Count -gt 1) {exit 2}
+$forced=$false
+if ($m.Count -eq 1) {
+    $t=$m[0]
+    if ($t.Definition.RegistrationInfo.Description -ne 'QryptPath authorized cryptographic inventory; review before registration.' -or
+        $t.Definition.Actions.Count -ne 1 -or
+        -not $t.Definition.Actions.Item(1).Arguments.Contains($env:QRYPTPATH_LAB_MANIFEST)) {exit 3}
+    $t.Enabled=$false
+    for ($i=0; $i -lt 20 -and $t.GetInstances(0).Count -gt 0; $i++) {Start-Sleep -Milliseconds 250}
+    if ($t.GetInstances(0).Count -gt 0) {$forced=$true; $t.Stop(0)}
+    $f.DeleteTask($env:QRYPTPATH_TASK_NAME,0)
+}
+if (@($f.GetTasks(1) | Where-Object {$_.Name -ceq $env:QRYPTPATH_TASK_NAME}).Count -ne 0) {exit 4}
+if ($forced) {[Console]::WriteLine('FORCED_CLEANUP')} else {[Console]::WriteLine('REMOVED')}
+""",dict(QRYPTPATH_TASK_NAME=name,QRYPTPATH_LAB_MANIFEST=str(manifest.resolve()))).strip()
+            self.assertEqual(cleanup,b"REMOVED","cooperative scheduler exit not confirmed")
+        print("OFFLINE_REAL_SCHEDULED_START_OK synthetic_cycle_committed=true cooperative_exit=true exact_scope=true lab_task_removed=true")
+
     def test_inventory_supervisor_strict_dpapi_provisioning(self):
         import os,subprocess,sys
         from qryptpath.offline_inventory_supervisor import protect_windows_secret_acl,verify_windows_private_acl,load_windows_secret
