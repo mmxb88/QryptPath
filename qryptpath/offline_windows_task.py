@@ -179,19 +179,44 @@ def scoped_task_name(sid,manifest):
     scope=str(Path(manifest).resolve(strict=True)).casefold()
     return "QryptPath-Inventory-"+hashlib.sha256((sid+"\0"+scope).encode("utf-8")).hexdigest()[:32]
 
+def start_logon_task(manifest,history,witness,secret,interval_seconds,*,authorized=False):
+    """Request an immediate start of an existing, exactly reviewed task.
+
+    Never create, enable, replace or forcibly stop a task. A successful
+    response acknowledges the scheduler request, not a completed inventory.
+    """
+    if authorized is not True:raise PermissionError("explicit start authorization required")
+    from .offline_inventory_supervisor import stop_requested
+    sid,data,root,_=prepare_logon_task(manifest,history,witness,secret,interval_seconds,authorized=True)
+    if stop_requested(root):raise ValueError("persistent stop request")
+    definition=ET.fromstring(data)
+    action=definition.find("{"+NS+"}Actions/{"+NS+"}Exec")
+    expected=action.findtext("{"+NS+"}Arguments")
+    if not expected:raise ValueError("missing reviewed task arguments")
+    result=_manage_logon_task(manifest,operation="start",expected_arguments=expected,expected_sid=sid)
+    if not result["exists"]:raise ValueError("task not registered")
+    return result
+
 def manage_logon_task(manifest,*,operation="status",authorized=False):
+    """Inspect or disable an existing task without launching collection."""
+    if operation not in ("status","disable"):raise ValueError("unsupported task operation")
+    if authorized is not True:raise PermissionError("explicit task management authorization required")
+    return _manage_logon_task(manifest,operation=operation)
+
+def _manage_logon_task(manifest,*,operation,expected_arguments=None,expected_sid=None):
     """Inspect or disable the exact current-account task, never delete data.
 
     Disabling prevents future scheduled starts; it deliberately does not kill
     a running inventory writer. Use Task Scheduler to stop a running task,
     accepting that an interrupted cycle may require manual integrity review.
     """
-    if operation not in ("status","disable"):raise ValueError("unsupported task operation")
-    if authorized is not True:raise PermissionError("explicit task management authorization required")
+    if operation not in ("status","disable","start"):raise ValueError("unsupported task operation")
+    if operation=="start" and (not expected_arguments or not expected_sid):raise ValueError("reviewed task required")
     if os.name!="nt":raise OSError("Windows required")
     manifest=Path(manifest)
     ordinary(manifest,stat.S_ISREG)
     sid=current_sid()
+    if expected_sid is not None and sid!=expected_sid:raise PermissionError("account changed")
     name=scoped_task_name(sid,manifest)
     executable=Path(sys.executable).resolve(strict=True)
     frozen=bool(getattr(sys,"frozen",False))
@@ -237,6 +262,16 @@ try {
         $t=$folder.GetTask($env:QRYPTPATH_TASK_NAME)
         if ($t.Enabled) {exit 6}
     }
+    if ($env:QRYPTPATH_TASK_OPERATION -ceq 'start') {
+        if ($a.Arguments -cne $env:QRYPTPATH_TASK_EXPECTED -or
+            $d.Settings.MultipleInstances -ne 2 -or -not $d.Settings.AllowDemandStart -or
+            -not $d.Triggers.Item(1).Enabled) {exit 12}
+        if (-not $t.Enabled -or $t.GetInstances(0).Count -ne 0 -or [int]$t.State -ne 3) {exit 13}
+        $instance=$t.Run($null)
+        if ($null -eq $instance) {exit 14}
+        [Console]::WriteLine('START_REQUESTED')
+        exit 0
+    }
     $running=$t.GetInstances(0).Count
     [Console]::WriteLine(('{0},{1},{2}' -f [int]$t.Enabled,[int]$t.State,[int]$running))
     exit 0
@@ -244,8 +279,12 @@ try {
 """
     result=_task_service_script(script,dict(QRYPTPATH_TASK_SID=sid,QRYPTPATH_TASK_NAME=name,
         QRYPTPATH_TASK_EXE=str(executable),QRYPTPATH_TASK_WORKDIR=str(working),
-        QRYPTPATH_TASK_PREFIX=arguments,QRYPTPATH_TASK_OPERATION=operation)).strip()
+        QRYPTPATH_TASK_PREFIX=arguments,QRYPTPATH_TASK_OPERATION=operation,
+        QRYPTPATH_TASK_EXPECTED=expected_arguments or "")).strip()
+    if operation=="start" and result==b"START_REQUESTED":
+        return dict(name=name,exists=True,start_requested=True,collection_completed=False)
     if result==b"ABSENT":return dict(name=name,exists=False,enabled=False,state=None,running_instances=0)
+    if operation=="start":raise OSError("ambiguous start result; inspect Task Scheduler before retrying")
     match=re.fullmatch(rb"([01]),([0-4]),([0-9]{1,6})",result)
     if not match:raise OSError("ambiguous scheduler response")
     return dict(name=name,exists=True,enabled=match[1]==b"1",state=int(match[2]),running_instances=int(match[3]))
