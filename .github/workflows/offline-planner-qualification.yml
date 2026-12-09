@@ -23,6 +23,7 @@ on:
       - 'qryptpath/offline_collection.py'
       - 'qryptpath/offline_periodic_collection.py'
       - 'qryptpath/offline_inventory_supervisor.py'
+      - 'qryptpath/offline_windows_task.py'
       - 'qryptpath/offline_collection_checkpoint.py'
       - 'qryptpath/offline_inventory_alerts.py'
       - 'qryptpath/offline_pki.py'
@@ -62,6 +63,13 @@ jobs:
         with:
           python-version: '3.14.10'
           architecture: x64
+      - name: Check planner and scheduler Python syntax before native tests
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference='Stop'
+          python -B -c "import ast; from pathlib import Path; paths=[Path('qryptpath/offline_windows_task.py'),Path('qryptpath/offline_inventory_supervisor.py'),Path('qryptpath/offline_planner.py'),Path('packaging/windows/offline_planner_launcher.py'),Path('tests/test_offline_planner.py')]; [compile(ast.parse(p.read_bytes(),filename=str(p)),str(p),'exec') for p in paths]; print('OFFLINE_AUTOMATION_SYNTAX_OK files='+str(len(paths)))"
+          if ($LASTEXITCODE -ne 0) { throw 'Python syntax qualification failed' }
       - name: Install exact locked crypto wheels
         shell: pwsh
         working-directory: source
