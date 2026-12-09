@@ -1183,6 +1183,50 @@ if ($env:QRYPTPATH_ACL_TEST_MODE -eq 'inherited') {
             print("OFFLINE_WORKSPACE_ACTIVATION_OK one_folder=true scope_review=true changed_scope_refused=true stop_respected=true")
         finally:root.destroy()
 
+    def test_native_workspace_start_ui(self):
+        if os.name!="nt":self.skipTest("Windows workspace start")
+        import tkinter as tk
+        from qryptpath.offline_observation_register import encode
+        from qryptpath.offline_inventory_supervisor import create_windows_inventory_workspace,request_supervisor_stop
+        root=tk.Tk()
+        try:
+            app=build_desktop(root)
+            workspace=self.base/"start-workspace"
+            raw=encode(dict(schema="qryptpath-local-collection-1",tenant="lab",machine="machine-a",
+                            tasks=[dict(kind="windows-certificates",location="CurrentUser",store="My")]))
+            create_windows_inventory_workspace(workspace,raw,"synthetic start passphrase",authorized=True)
+            ready=dict(name="QryptPath-lab",exists=True,enabled=True,state=3,running_instances=0)
+            def launch(answer):
+                with patch("tkinter.filedialog.askdirectory",return_value=str(workspace)), \
+                     patch("tkinter.simpledialog.askinteger",return_value=3600), \
+                     patch("tkinter.messagebox.askyesno",side_effect=answer):
+                    app.start_inventory_workspace()
+            with patch("qryptpath.offline_windows_task.manage_logon_task",return_value=ready) as status, \
+                 patch("qryptpath.offline_windows_task.start_logon_task",return_value=dict(start_requested=True,collection_completed=False)) as start, \
+                 patch("qryptpath.offline_windows_task.register_logon_task") as register:
+                launch([False]);start.assert_not_called()
+                launch([True])
+                start.assert_called_once_with(workspace/"manifest.json",workspace/"history",workspace/"witness",
+                                              workspace/"inventory.qps",3600,authorized=True)
+                self.assertIn("Aucun inventaire terminé",app.status.get())
+                start.reset_mock()
+                for changed in (dict(ready,exists=False),dict(ready,enabled=False),dict(ready,running_instances=1)):
+                    status.return_value=changed
+                    launch([]);start.assert_not_called()
+                status.return_value=ready
+                def revoke(*args,**kwargs):
+                    app.lock()
+                    return True
+                launch(revoke);start.assert_not_called()
+                start.return_value=dict(start_requested=False)
+                launch([True]);self.assertIn("Démarrage non confirmé",app.status.get())
+                start.reset_mock()
+                request_supervisor_stop(workspace/"history",authorized=True)
+                launch([]);start.assert_not_called()
+                register.assert_not_called()
+            print("OFFLINE_WORKSPACE_START_UI_OK consent_required=true inactive_task_refused=true no_registration=true request_not_completion=true")
+        finally:root.destroy()
+
     def test_windows_inventory_workspace_creation(self):
         if os.name!="nt":self.skipTest("native Windows workspace provisioning")
         from qryptpath.offline_inventory_supervisor import create_windows_inventory_workspace,verify_windows_private_acl,load_windows_secret
