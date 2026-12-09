@@ -21,7 +21,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir evidence
-          for item in 'source https://github.com/mmxb88/QryptPath.git '\"$GITHUB_SHA\" 'dotnet-lib https://github.com/CycloneDX/cyclonedx-dotnet-library.git 66d9850b39b32d9b0b42d5af2392af016d08572e' 'cli https://github.com/CycloneDX/cyclonedx-cli.git b3cfa4b0edc356dad07e0b6e7ab6da0a94af0246'; do
+          for item in "source https://github.com/mmxb88/QryptPath.git $GITHUB_SHA" 'dotnet-lib https://github.com/CycloneDX/cyclonedx-dotnet-library.git 66d9850b39b32d9b0b42d5af2392af016d08572e' 'cli https://github.com/CycloneDX/cyclonedx-cli.git b3cfa4b0edc356dad07e0b6e7ab6da0a94af0246'; do
             read -r dir remote sha <<< "$item"
             git init "$dir"
             git -C "$dir" fetch --depth=1 "$remote" "$sha"
