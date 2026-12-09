@@ -5,6 +5,7 @@ directory and credential provider are external prerequisites. No remote
 execution, OS service installation, automatic deletion or rollback guarantee.
 """
 import argparse
+import hashlib
 import os
 import re
 import signal
@@ -23,6 +24,7 @@ from .offline_planner import read_selected_file
 MAX_HISTORY=10000
 LOCK=".supervisor-lock"
 PATTERN=re.compile(r"cycle-([0-9]{6})")
+ANCHOR_PATTERN=re.compile(r"[0-9]{6}:[0-9a-f]{64}")
 
 def ordinary(path,mode):
     s=path.lstat()
@@ -66,13 +68,26 @@ def verify_cycle(directory,raw,password):
         if checkpoint is not None:checkpoint.clear()
         if snapshot is not None:snapshot.clear()
 
-def supervise(raw,root,password,*,interval_seconds,max_cycles=None,authorized=False,stop=None):
+def head_anchor(sequence,directory=None):
+    """Fingerprint the exact encrypted head, for independent trusted retention."""
+    integer(sequence,0,MAX_HISTORY)
+    if (sequence==0)!=(directory is None):
+        raise ValueError("invalid head anchor inputs")
+    digest=hashlib.sha256(b"qryptpath-supervisor-head-v1\x00"+sequence.to_bytes(4,"big"))
+    if directory is not None:
+        for name in ("snapshot-0001.qpr","checkpoint-0001.qpc"):
+            digest.update(hashlib.sha256(read_selected_file(directory/name,limit=6_000_000)).digest())
+    return f"{sequence:06d}:{digest.hexdigest()}"
+
+def supervise(raw,root,password,*,interval_seconds,max_cycles=None,authorized=False,stop=None,expected_head=None):
     if authorized is not True:raise PermissionError("explicit supervisor authorization required")
     parse_manifest(raw)
     interval_seconds=integer(interval_seconds,MIN_INTERVAL,MAX_INTERVAL)
     if max_cycles is not None:integer(max_cycles,1,MAX_HISTORY)
     if type(password) is not str or not 16<=len(password)<=1024 or len(password.encode("utf-8"))>4096:
         raise ValueError("invalid passphrase")
+    if expected_head is not None and (type(expected_head) is not str or not ANCHOR_PATTERN.fullmatch(expected_head)):
+        raise ValueError("invalid expected head anchor")
     root=Path(root).absolute()
     s=ordinary(root,stat.S_ISDIR)
     if os.name=="posix" and (s.st_uid!=os.geteuid() or s.st_mode&0o077):
@@ -85,6 +100,8 @@ def supervise(raw,root,password,*,interval_seconds,max_cycles=None,authorized=Fa
         entries=history(root)
         n=len(entries)
         previous=entries[n]/"checkpoint-0001.qpc" if n else None
+        if expected_head is not None and head_anchor(n,previous.parent if previous else None)!=expected_head:
+            raise ValueError("history head differs from independent anchor; operator review required")
         completed=0
         while not stop.is_set() and (max_cycles is None or completed<max_cycles):
             if n>=MAX_HISTORY:raise ValueError("history capacity reached; no automatic deletion")
@@ -96,7 +113,8 @@ def supervise(raw,root,password,*,interval_seconds,max_cycles=None,authorized=Fa
                 if next(one,None) is not None:raise RuntimeError("unexpected extra cycle")
             n+=1;completed+=1
             previous=target/"checkpoint-0001.qpc"
-            yield dict(receipt,sequence=n,rollback_protection=False)
+            yield dict(receipt,sequence=n,head_anchor=head_anchor(n,target),
+                       initial_head_anchor_matched=expected_head is not None,rollback_protection=False)
             if max_cycles is not None and completed>=max_cycles:break
             if stop.wait(interval_seconds):break
     finally:
@@ -110,6 +128,7 @@ def main(argv=None):
     p.add_argument("--history-directory",type=Path,required=True)
     p.add_argument("--interval-seconds",type=int,required=True)
     p.add_argument("--max-cycles",type=int)
+    p.add_argument("--expected-head",help="independently retained latest head anchor; refuse mismatch")
     p.add_argument("--authorized",action="store_true")
     p.add_argument("--supervisor-secret-pipe",action="store_true")
     a=p.parse_args(argv)
@@ -126,7 +145,7 @@ def main(argv=None):
             for sig in (signal.SIGINT,signal.SIGTERM):
                 handlers[sig]=signal.signal(sig,lambda *_:stop.set())
             for receipt in supervise(raw,a.history_directory,password,interval_seconds=a.interval_seconds,
-                                     max_cycles=a.max_cycles,authorized=True,stop=stop):
+                                     max_cycles=a.max_cycles,authorized=True,stop=stop,expected_head=a.expected_head):
                 print(encode(receipt).decode("ascii"),flush=True)
         finally:
             password=None
