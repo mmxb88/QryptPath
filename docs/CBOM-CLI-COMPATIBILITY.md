@@ -42,3 +42,12 @@ Use the exact input.json from the archived synthetic artifact and official diges
 The original input validates; the direct conversion invents optional values, and the XML validation rejects nil fields. Retain the strict failed conversion qualification rather than weakening it, hiding it or reporting a false green. Never fabricate strength or key state in the exporter merely to accommodate this consumer. No patched upstream build has been qualified; no external issue has been submitted.
 
 Supported laboratory route: original QryptPath JSON; independent Python-library round trips qualified on two fixtures. These are not production-import assurances or authorization to distribute the Windows binary.
+
+
+## Candidate result — 2026-12-08 (Québec)
+
+The isolated source correction [run 48207216442](https://github.com/mmxb88/QryptPath/actions/runs/48207216442) completed successfully at commit `0f08c87bf42ae348e5364156d2e9249483b1ae4e`. All ten job steps succeeded. The two fixtures (original seven-component export, and a derived fixture with explicit strength values 128/1 and active key state) passed input JSON validation, JSON-to-JSON validation/parity, and JSON-to-XML-to-JSON validation/parity. No semantic differences or xsi:nil fields were reported by the candidate comparator.
+
+Artifact 16239775701 was downloaded and independently checked: 21,150 bytes, 14 members, valid CRCs, SHA-256 `31890d5a275fd7231f74fe2cae085beaff987dc522b444e07bdedcf654a1759f`. All 12 hashes referenced by the two receipts matched. A separate comparison of full component objects found no differences; the only document-level difference was omission of the optional JSON $schema hint. The recorded SDK was 11.0.100 targeting net10.0, despite the setup step requesting the 10.0 channel; SDK selection must be pinned before a repeatability claim.
+
+The patch is derived from CLI commit b3cfa4b0edc356dad07e0b6e7ab6da0a94af0246 and .NET library commit 66d9850b39b32d9b0b42d5af2392af016d08572e. It uses nullable model fields and guarded XML proxies; the existing Protobuf field numbers are retained but wire/API compatibility has not been qualified. Explicit zero and the conflicting-certificate fixture still require candidate coverage. The official release remains blocked; this result is not an upstream release or a production qualification. No binary was retained or published.
