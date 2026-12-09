@@ -896,6 +896,48 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(snapshot.read_bytes(),original_snapshot)
         self.assertEqual(checkpoint.read_bytes(),original_checkpoint)
 
+    def test_inventory_supervisor_independent_head_anchor(self):
+        from qryptpath.offline_inventory_supervisor import supervise,head_anchor,LOCK
+        from qryptpath.offline_observation_register import encode
+        source=self.base/"anchor-packages"
+        def write(version):
+            source.write_text(f"Package: openssl\nStatus: install ok installed\nVersion: {version}\nArchitecture: amd64\n\n",encoding="utf-8")
+        raw=encode(dict(schema="qryptpath-local-collection-1",tenant="lab",machine="machine-a",tasks=[dict(kind="dpkg",path=str(source.resolve()))]))
+        root=self.base/"anchor-history";root.mkdir(mode=0o700)
+        password="synthetic anchor passphrase"
+        kw=dict(interval_seconds=60,max_cycles=1,authorized=True)
+        write("3.0.1")
+        first=list(supervise(raw,root,password,expected_head=head_anchor(0),**kw))[0]
+        self.assertTrue(first["initial_head_anchor_matched"])
+        write("3.0.2")
+        second=list(supervise(raw,root,password,expected_head=first["head_anchor"],**kw))[0]
+        self.assertTrue(second["initial_head_anchor_matched"])
+        self.assertNotEqual(first["head_anchor"],second["head_anchor"])
+        self.assertFalse(second["rollback_protection"])
+        latest=root/"cycle-000002"
+        held=self.base/"held-anchor-cycle"
+        latest.rename(held)
+        try:
+            with self.assertRaises(ValueError):list(supervise(raw,root,password,expected_head=second["head_anchor"],**kw))
+            self.assertFalse(latest.exists())
+            self.assertFalse((root/LOCK).exists())
+        finally:
+            held.rename(latest)
+        names=("snapshot-0001.qpr","checkpoint-0001.qpc")
+        originals={name:(latest/name).read_bytes() for name in names}
+        try:
+            for name in names:(latest/name).write_bytes((root/"cycle-000001"/name).read_bytes())
+            with self.assertRaises(ValueError):list(supervise(raw,root,password,expected_head=second["head_anchor"],**kw))
+            self.assertFalse((root/"cycle-000003").exists())
+        finally:
+            for name in names:(latest/name).write_bytes(originals[name])
+        for bad in ("invalid",True,"000002:"+"A"*64):
+            with self.assertRaises(ValueError):list(supervise(raw,root,password,expected_head=bad,**kw))
+        third=list(supervise(raw,root,password,expected_head=second["head_anchor"],**kw))[0]
+        self.assertEqual(third["sequence"],3)
+        self.assertTrue(third["initial_head_anchor_matched"])
+        self.assertFalse(third["rollback_protection"])
+
     def test_periodic_supervisor_pipe(self):
         import subprocess,sys
         from qryptpath.offline_observation_register import encode
