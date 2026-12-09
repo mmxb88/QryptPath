@@ -798,6 +798,39 @@ class PlannerTests(unittest.TestCase):
             print("OFFLINE_COMPONENTS_GUI_OK explicit_consent=true separate_from_assets=true lock_revoked=true")
         finally:root.destroy()
 
+    def test_capacity_limited_resource_plan(self):
+        from qryptpath.msp_pilot import assess
+        from qryptpath.offline_resource_plan import resource_plan
+        def asset(k,d,deps=(),c=30):
+            return dict(id=k,role="key-establishment",algorithm="RSA",duration_months=d,
+                        confidentiality_months=c,criticality=3,depends_on=list(deps),evidence="lab")
+        doc=dict(tenant="lab",assets=[asset("a",4),asset("b",3),asset("gate",0,("a",)),
+                                     asset("c",2,("gate",)),asset("d",1,("b",))])
+        raw=json.dumps(doc).encode()
+        r=assess(raw,"json",[6,12])
+        original=json.dumps(r,sort_keys=True)
+        assign=dict(a="ops",b="ops",gate="ops",c="security",d="security")
+        one=resource_plan(r,dict(ops=1,security=1),assign)
+        two=resource_plan(r,dict(ops=2,security=1),assign)
+        self.assertEqual((one["dependency_only_months"],one["scheduled_months"],one["additional_months"]),(6,8,2))
+        self.assertEqual((two["scheduled_months"],two["additional_months"]),(6,0))
+        self.assertEqual({x["team"]:x["peak_slots"] for x in one["teams"]},dict(ops=1,security=1))
+        rows={x["id"]:x for x in one["rows"]}
+        self.assertEqual((rows["gate"]["start_month"],rows["gate"]["finish_month"]),(4,4))
+        self.assertEqual(rows["b"]["capacity_delay_months"],4)
+        self.assertEqual(rows["b"]["scenario_margin_months"],[25,31])
+        self.assertFalse(one["optimality_proven"]);self.assertFalse(one["migration_authorized"])
+        self.assertEqual(json.dumps(r,sort_keys=True),original)
+        self.assertEqual(one,resource_plan(r,dict(security=1,ops=1),dict(reversed(list(assign.items())))))
+        for caps,assignments in ((dict(ops=0,security=1),assign),(dict(ops=True,security=1),assign),
+                                  (dict(ops=1),assign),(dict(ops=1,security=1),dict(a="ops"))):
+            with self.assertRaises(ValueError):resource_plan(r,caps,assignments)
+        # Simultaneous completion and zero-length chains never consume capacity.
+        z=assess(json.dumps(dict(tenant="lab",assets=[asset("z",0),asset("z2",0,("z",))])).encode(),"json",[6,12])
+        result=resource_plan(z,dict(ops=1),dict(z="ops",z2="ops"))
+        self.assertEqual(result["scheduled_months"],0)
+        self.assertEqual(result["teams"][0]["peak_slots"],0)
+
     def test_scenario_exposure_review_policy(self):
         import copy
         from qryptpath.msp_pilot import assess,REVIEW_POLICY
