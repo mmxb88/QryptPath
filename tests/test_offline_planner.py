@@ -1234,6 +1234,56 @@ $acl.AddAccessRule($rule)
         self.assertEqual(snapshot.read_bytes(),original)
         print("OFFLINE_NATIVE_PROCESS_LOCK_OK killed_process=true concurrent_writer_refused=true incomplete_cycle_refused=true")
 
+    def test_windows_logon_task_export(self):
+        import os,subprocess
+        from xml.etree import ElementTree as ET
+        from qryptpath.offline_windows_task import task_xml,current_sid,NS
+        sid="S-1-5-21-111-222-333-1001"
+        args=dict(sid=sid,python=r"C:\Program Files\Python\python.exe",
+                  working_directory=r"C:\QryptPath source",manifest=r"C:\Private\manifest & scope.json",
+                  history=r"C:\Inventory history",witness=r"D:\Witness",secret=r"C:\Private\secret.qps",
+                  interval_seconds=60,authorized=True)
+        raw=task_xml(**args);root=ET.fromstring(raw)
+        ns={"t":NS}
+        def value(path):return root.findtext(path,namespaces=ns)
+        self.assertEqual(value("t:Triggers/t:LogonTrigger/t:UserId"),sid)
+        self.assertEqual(value("t:Principals/t:Principal/t:UserId"),sid)
+        self.assertEqual(value("t:Principals/t:Principal/t:LogonType"),"InteractiveToken")
+        self.assertEqual(value("t:Principals/t:Principal/t:RunLevel"),"LeastPrivilege")
+        self.assertEqual(value("t:Settings/t:MultipleInstancesPolicy"),"IgnoreNew")
+        self.assertEqual(value("t:Settings/t:ExecutionTimeLimit"),"PT0S")
+        self.assertEqual(value("t:Actions/t:Exec/t:Command"),args["python"])
+        command=value("t:Actions/t:Exec/t:Arguments")
+        for flag in ("--authorized","--system-lock","--require-private-windows-acl","--windows-secret-file"):
+            self.assertIn(flag,command)
+        self.assertIn('"C:\\Private\\manifest & scope.json"',command)
+        self.assertNotIn("--supervisor-secret-pipe",command)
+        self.assertNotIn("--provision-windows-secret",command)
+        with self.assertRaises(PermissionError):task_xml(**dict(args,authorized=False))
+        for change in (dict(sid="S-1-5-18"),dict(history=r"C:\Private",witness=r"C:\Private\witness"),
+                       dict(manifest=r"\\server\share\scope.json"),dict(secret=r"C:\%TEMP%\secret.qps"),
+                       dict(interval_seconds=1),dict(python=r"C:\Windows\cmd.exe")):
+            with self.assertRaises(ValueError):task_xml(**dict(args,**change))
+        if os.name=="nt":
+            # Parse through the real Task Scheduler COM service, without registering a task.
+            actual=task_xml(**dict(args,sid=current_sid()))
+            xml=self.base/"logon-task.xml";xml.write_bytes(actual)
+            script=r"""
+$ErrorActionPreference='Stop'
+$type=[type]::GetTypeFromProgID('Schedule.Service')
+$service=[Activator]::CreateInstance($type)
+$service.Connect()
+$task=$service.NewTask(0)
+$task.XmlText=[System.IO.File]::ReadAllText($env:QRYPTPATH_TASK_XML)
+if ($task.Principal.LogonType -ne 3 -or $task.Principal.RunLevel -ne 0 -or
+    $task.Triggers.Count -ne 1 -or $task.Triggers.Item(1).Type -ne 9 -or
+    $task.Actions.Count -ne 1) {exit 2}
+"""
+            result=subprocess.run(["powershell.exe","-NoProfile","-NonInteractive","-Command",script],
+                                  env=dict(os.environ,QRYPTPATH_TASK_XML=str(xml)),capture_output=True,timeout=25)
+            self.assertEqual(result.returncode,0,(result.stdout,result.stderr))
+        print("OFFLINE_WINDOWS_LOGON_TASK_OK least_privilege=true registration=false")
+
     def test_periodic_supervisor_pipe(self):
         import subprocess,sys
         from qryptpath.offline_observation_register import encode
