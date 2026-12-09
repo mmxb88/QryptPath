@@ -14,6 +14,8 @@ import threading
 from pathlib import Path
 from .core import integer
 from .offline_collection import parse_manifest,MAX_MANIFEST
+from .offline_collection_checkpoint import load_checkpoint
+from .offline_register_crypto import open_register,MAX_ENVELOPE
 from .offline_observation_register import encode
 from .offline_periodic_collection import run,read_supervisor_secret,MIN_INTERVAL,MAX_INTERVAL
 from .offline_planner import read_selected_file
@@ -47,6 +49,23 @@ def history(root):
         raise ValueError("history gap; operator review required")
     return entries
 
+def verify_cycle(directory,raw,password):
+    """Authenticate both artifacts and compare canonical register contents.
+
+    This checks pair consistency, not freshness of a consistently restored pair.
+    """
+    tenant=parse_manifest(raw)["tenant"]
+    checkpoint=snapshot=None
+    try:
+        checkpoint,_=load_checkpoint(directory/"checkpoint-0001.qpc",raw,password,authorized=True)
+        snapshot=open_register(read_selected_file(directory/"snapshot-0001.qpr",limit=MAX_ENVELOPE),
+                               tenant,password,authorized=True)
+        if checkpoint.serialize()!=snapshot.serialize():
+            raise ValueError("checkpoint and snapshot mismatch; operator review required")
+    finally:
+        if checkpoint is not None:checkpoint.clear()
+        if snapshot is not None:snapshot.clear()
+
 def supervise(raw,root,password,*,interval_seconds,max_cycles=None,authorized=False,stop=None):
     if authorized is not True:raise PermissionError("explicit supervisor authorization required")
     parse_manifest(raw)
@@ -69,6 +88,7 @@ def supervise(raw,root,password,*,interval_seconds,max_cycles=None,authorized=Fa
         completed=0
         while not stop.is_set() and (max_cycles is None or completed<max_cycles):
             if n>=MAX_HISTORY:raise ValueError("history capacity reached; no automatic deletion")
+            if previous is not None:verify_cycle(previous.parent,raw,password)
             target=root/f"cycle-{n+1:06d}"
             with _closing_run(run(raw,target,password,cycles=1,interval_seconds=interval_seconds,
                                   authorized=True,checkpoint=True,resume_from=previous)) as one:
