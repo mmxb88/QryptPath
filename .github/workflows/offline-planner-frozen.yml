@@ -2,7 +2,7 @@ name: QryptPath standalone frozen Windows qualification
 on:
   push:
     branches: [product/offline-planner-r1]
-    paths: ['.github/workflows/offline-planner-frozen.yml','packaging/windows/offline_planner_launcher.py','packaging/windows/offline-planner-build-locked.txt','packaging/windows/qryptpath-offline-planner-lab.iss','qryptpath/offline_gallery_capture.py','packaging/windows/review_local_suite_distribution.py','packaging/windows/derive_offline_planner_runtime.py','packaging/windows/review_offline_planner_notice_continuity.py','packaging/windows/qualify_offline_planner_notice_zip.py','collectors/adcs_templates_readonly.ps1','collectors/adcs_template_metadata.ps1','collectors/msp_windows_certificates_v2.ps1','qryptpath/offline_adcs.py','tests/test_offline_planner.py']
+    paths: ['.github/workflows/offline-planner-frozen.yml','packaging/windows/offline_planner_launcher.py','packaging/windows/offline-planner-build-locked.txt','packaging/windows/qryptpath-offline-planner-lab.iss','qryptpath/offline_gallery_capture.py','qryptpath/offline_inventory_supervisor.py','qryptpath/offline_windows_task.py','packaging/windows/standalone-xml-notices/**','packaging/windows/review_local_suite_distribution.py','packaging/windows/derive_offline_planner_runtime.py','packaging/windows/review_offline_planner_notice_continuity.py','packaging/windows/qualify_offline_planner_notice_zip.py','collectors/adcs_templates_readonly.ps1','collectors/adcs_template_metadata.ps1','collectors/msp_windows_certificates_v2.ps1','qryptpath/offline_adcs.py','tests/test_offline_planner.py']
 permissions:
   contents: read
 jobs:
@@ -101,7 +101,7 @@ jobs:
           $r=Get-Content evidence/portable-runtime.json -Raw | ConvertFrom-Json
           Write-Output ('Exact retained runtime members: ' + (($r.retained.PSObject.Properties.Name | Sort-Object) -join ', '))
           if ($r.diagnostic.frozen_supervisor_qualified -ne $true) { throw 'Frozen supervisor qualification missing' }
-          if ($r.source -ne $env:GITHUB_SHA -or @($r.retained.PSObject.Properties).Count -ne 38 -or @($r.omitted.PSObject.Properties).Count -ne 45 -or $r.system_path_only -ne $true -or $r.redistribution_authorized -ne $false) { throw 'Portable evidence mismatch' }
+          if ($r.source -ne $env:GITHUB_SHA -or @($r.retained.PSObject.Properties).Count -ne 40 -or @($r.omitted.PSObject.Properties).Count -ne 45 -or $r.system_path_only -ne $true -or $r.redistribution_authorized -ne $false) { throw 'Portable evidence mismatch' }
       - name: Preserve nonbinary receipts when distribution is blocked
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -133,11 +133,11 @@ jobs:
             $v=$file.VersionInfo
             @{path=$entry.path;sha256=$digest;file_version=$v.FileVersion;product_version=$v.ProductVersion;product_name=$v.ProductName;company_name=$v.CompanyName;python_runtime_matches=@($entry.python_runtime_matches);wheel_matches=@($entry.wheel_matches)}
           })
-          if ($rows.Count -ne 24) { throw 'Native provenance coverage mismatch' }
-          $probe=& build-env/Scripts/python.exe -I -c 'import sys,ssl,zlib,tkinter,decimal,cryptography; from cryptography.hazmat.backends.openssl.backend import backend; t=tkinter.Tk(); t.withdraw(); import json; print(json.dumps(dict(python=sys.version.split()[0],cpython_openssl=ssl.OPENSSL_VERSION,cryptography=cryptography.__version__,cryptography_openssl=backend.openssl_version_text(),zlib_runtime=zlib.ZLIB_RUNTIME_VERSION,mpdecimal=decimal.__libmpdec_version__,tcl=t.tk.call("info","patchlevel"),tk=t.tk.call("package","provide","Tk")))); t.destroy()'
+          if ($rows.Count -ne 26) { throw 'Native provenance coverage mismatch' }
+          $probe=& build-env/Scripts/python.exe -I -c 'import sys,ssl,zlib,tkinter,decimal,cryptography,pyexpat; from cryptography.hazmat.backends.openssl.backend import backend; t=tkinter.Tk(); t.withdraw(); import json; print(json.dumps(dict(python=sys.version.split()[0],cpython_openssl=ssl.OPENSSL_VERSION,cryptography=cryptography.__version__,cryptography_openssl=backend.openssl_version_text(),zlib_runtime=zlib.ZLIB_RUNTIME_VERSION,expat=pyexpat.EXPAT_VERSION,mpdecimal=decimal.__libmpdec_version__,tcl=t.tk.call("info","patchlevel"),tk=t.tk.call("package","provide","Tk")))); t.destroy()'
           if ($LASTEXITCODE -ne 0) { throw 'Build runtime version probe failed' }
           $versions=$probe | ConvertFrom-Json
-          if ($versions.python -ne '3.14.10' -or $versions.cryptography -ne '51.0.1' -or -not $versions.cpython_openssl -or -not $versions.cryptography_openssl -or -not $versions.tcl -or -not $versions.tk) { throw 'Runtime version probe mismatch' }
+          if ($versions.python -ne '3.14.10' -or $versions.cryptography -ne '51.0.1' -or -not $versions.cpython_openssl -or -not $versions.cryptography_openssl -or -not $versions.tcl -or -not $versions.tk -or $versions.expat -ne 'expat_2.9.0') { throw 'Runtime version probe mismatch' }
           @{schema='qryptpath-portable-native-provenance-1';source=$env:GITHUB_SHA;native=$rows;build_environment_versions=$versions;version_resources_are_self_reported=$true;static_linkage_proven=$false;license_review_complete=$false;redistribution_authorized=$false} | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 evidence/native-provenance.json
           Write-Output "OFFLINE_NATIVE_PROVENANCE_OK files=$($rows.Count) cpython_openssl=$($versions.cpython_openssl) cryptography_openssl=$($versions.cryptography_openssl) redistribution_authorized=false"
       - name: Retrieve immutable historical nonbinary notice evidence
@@ -162,7 +162,7 @@ jobs:
           & build-env/Scripts/python.exe -B packaging/windows/qualify_offline_planner_notice_zip.py portable-runtime evidence/portable-runtime.json evidence/distribution-review/redistribution-review.json standalone-evidence.zip security-evidence.zip rust-evidence.zip packaging/windows/local-suite-notice-review notice-zip-lab
           if ($LASTEXITCODE -ne 0) { throw 'Notice ZIP qualification failed' }
           $r=Get-Content notice-zip-lab/zip-receipt.json -Raw | ConvertFrom-Json
-          if ($r.source -ne $env:GITHUB_SHA -or $r.runtime_files -ne 38 -or $r.notice_count -ne 114 -or @($r.files.PSObject.Properties).Count -ne 155 -or $r.redistribution_authorized -ne $false -or $r.binaries_uploaded -ne $false) { throw 'Notice ZIP receipt mismatch' }
+          if ($r.source -ne $env:GITHUB_SHA -or $r.runtime_files -ne 40 -or $r.notice_count -ne 115 -or @($r.files.PSObject.Properties).Count -ne 158 -or $r.redistribution_authorized -ne $false -or $r.binaries_uploaded -ne $false) { throw 'Notice ZIP receipt mismatch' }
           Copy-Item notice-zip-lab/zip-receipt.json evidence/notice-zip-receipt.json
           Copy-Item notice-zip-lab/extracted-diagnostic.json evidence/notice-zip-diagnostic.json
           Copy-Item notice-zip-lab/historical-review evidence/notice-review -Recurse
