@@ -407,7 +407,7 @@ def clear_windows_supervisor_stop(manifest,root,witness,secret,*,authorized=Fals
             if not stop_requested(root):raise ValueError("stop marker changed")
             marker.unlink()
             return dict(sequence=n,head_anchor=head,stop_request_cleared=True,
-                        collection_started=False,task_enabled=False)
+                        collection_started=False,scheduler_modified=False)
     finally:password=None
 
 def wait_for_stop(stop,root,interval_seconds):
