@@ -50,13 +50,16 @@ jobs:
               optional('int','ClassicalSecurityLevel','classicalSecurityLevel',10),
               optional('int','NistQuantumSecurityLevel','nistQuantumSecurityLevel',11)])
           patch(base/'Crypto/RelatedCryptoMaterialProperties.cs',[optional('KeyState','State','state',3)])
+          patch(base/'Crypto/CertificateProperties.cs',[
+              optional('DateTime','NotValidBefore','notValidBefore',3),
+              optional('DateTime','NotValidAfter','notValidAfter',4)])
           project=Path('cli/src/cyclonedx/cyclonedx.csproj')
           changes=[]
           for name in ('CycloneDX.Utils','CycloneDX.Spdx.Interop'):
               path=(Path('dotnet-lib/src')/name/(name+'.csproj')).resolve()
               changes.append((f'<PackageReference Include="{name}" Version="12.1.2" />',f'<ProjectReference Include="{path}" />'))
           patch(project,changes)
-          Path('evidence/cli.json').write_text(json.dumps(dict(official_release=False,base_cli='b3cfa4b0edc356dad07e0b6e7ab6da0a94af0246',base_library='66d9850b39b32d9b0b42d5af2392af016d08572e',patch='nullable optional values and guarded XML proxies',protobuf_compatibility_qualified=False),indent=2)+'\n')
+          Path('evidence/cli.json').write_text(json.dumps(dict(official_release=False,base_cli='b3cfa4b0edc356dad07e0b6e7ab6da0a94af0246',base_library='66d9850b39b32d9b0b42d5af2392af016d08572e',patch='nullable optional strengths, key state, certificate validity and guarded XML proxies',protobuf_compatibility_qualified=False),indent=2)+'\n')
           PY
           git -C dotnet-lib diff -- src/CycloneDX.Core/Models > evidence/candidate.patch.txt
           dotnet --version > evidence/sdk.txt
