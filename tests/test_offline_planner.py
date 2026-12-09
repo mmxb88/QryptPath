@@ -1364,6 +1364,44 @@ if ($task.Principal.LogonType -ne 3 -or $task.Principal.RunLevel -ne 0 -or
             print("OFFLINE_NATIVE_AUTOMATION_EXPORT_UI_OK consent_required=true revoked_session_refused=true registration=false")
         finally:root.destroy()
 
+    def test_native_automatic_inventory_activation_consent(self):
+        if os.name!="nt":self.skipTest("Windows task activation")
+        import tkinter as tk
+        from qryptpath.offline_periodic_collection import MIN_INTERVAL
+        root=tk.Tk()
+        try:
+            app=build_desktop(root)
+            paths=[str(self.base/n) for n in ("scope.json","vault.qps","history","witness")]
+            def exercise(consent):
+                with patch("tkinter.messagebox.askyesno",side_effect=consent), \
+                     patch("tkinter.filedialog.askopenfilename",side_effect=paths[:2]), \
+                     patch("tkinter.filedialog.askdirectory",side_effect=paths[2:]), \
+                     patch("tkinter.simpledialog.askinteger",return_value=MIN_INTERVAL), \
+                     patch("tkinter.filedialog.asksaveasfilename") as save:
+                    app.activate_automatic_inventory()
+                    save.assert_not_called()
+            with patch("qryptpath.offline_windows_task.register_logon_task",return_value="QryptPath-Inventory-test") as register, \
+                 patch("qryptpath.offline_windows_task.export_logon_task") as export:
+                exercise([True,False])
+                register.assert_not_called()
+                exercise([True,True])
+                register.assert_called_once_with(paths[0],paths[2],paths[3],paths[1],MIN_INTERVAL,authorized=True)
+                self.assertIn("Aucune collecte lancée maintenant",app.status.get())
+                register.reset_mock()
+                register.side_effect=OSError("ambiguous registration")
+                exercise([True,True])
+                self.assertIn("résultat incertain",app.status.get())
+                register.reset_mock()
+                with patch("tkinter.messagebox.askyesno",side_effect=[True,False]), \
+                     patch("tkinter.filedialog.askopenfilename",side_effect=paths[:2]), \
+                     patch("tkinter.filedialog.askdirectory",side_effect=paths[2:]), \
+                     patch("tkinter.simpledialog.askinteger",side_effect=lambda *a,**k:(app.lock(),MIN_INTERVAL)[1]):
+                    app.activate_automatic_inventory()
+                register.assert_not_called()
+                export.assert_not_called()
+            print("OFFLINE_NATIVE_AUTOMATION_ACTIVATION_UI_OK consent_required=true revoked_session_refused=true ambiguous_result_reported=true")
+        finally:root.destroy()
+
     def test_periodic_supervisor_pipe(self):
         import subprocess,sys
         from qryptpath.offline_observation_register import encode
