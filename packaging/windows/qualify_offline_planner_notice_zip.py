@@ -112,7 +112,14 @@ def main(package,receipt,distribution,current,security,rust,folder,output):
         else:
             require(rec==prior["retained"][n],"runtime changed: "+n)
     require(set(script_changes)=={approved_script},"reviewed AD CS source missing")
-    require(p["diagnostic"]==prior["diagnostic"],"diagnostic changed")
+    # Only the reviewed additive resource-view checks may extend the historical
+    # diagnostic. No historical assertion may disappear or change type/value.
+    additions={"resource_view_qualified":True,"resource_view_revoked":True,"resource_schedule_months":18}
+    require(not set(additions)&set(prior["diagnostic"]),"historical diagnostic schema changed")
+    required_diagnostic=dict(prior["diagnostic"],**additions)
+    require(type(p["diagnostic"]) is dict and set(p["diagnostic"])==set(required_diagnostic)
+            and all(type(p["diagnostic"][k]) is type(v) and p["diagnostic"][k]==v
+                    for k,v in required_diagnostic.items()),"diagnostic changed outside reviewed resource extension")
     require({n:(w["sha256"],w["version"],w["notices"]) for n,w in d["wheels"].items()}=={n:(w["sha256"],w["version"],w["notices"]) for n,w in old["wheels"].items()},"wheel notices changed")
     require(d["repository_notice_candidates"]==old["repository_notice_candidates"],"repository notices changed")
     stage=out/"candidate";shutil.copytree(package,stage)
@@ -130,6 +137,7 @@ def main(package,receipt,distribution,current,security,rust,folder,output):
     attribution=standalone_attribution(notices,p,d,provenance)
     historical["standalone_attribution"]=attribution
     historical["reviewed_first_party_source_changes"]=script_changes
+    historical["reviewed_diagnostic_additions"]=additions
     for name,raw in notices.items():
         dest=stage/"THIRD-PARTY-NOTICES"/safe_name(name);dest.parent.mkdir(parents=True,exist_ok=True)
         with dest.open("xb") as f:f.write(raw)
@@ -157,7 +165,7 @@ def main(package,receipt,distribution,current,security,rust,folder,output):
     require(json.loads(diagnostic.read_bytes())==p["diagnostic"],"extracted diagnostic mismatch")
     require(inventory(dest)==files and inventory(stage)==files and inventory(package)==expected,"runtime mutation")
     with archive.open("rb") as f:digest=hashlib.file_digest(f,"sha256").hexdigest()
-    result=dict(schema="qryptpath-standalone-notice-zip-lab-1",source=p["source"],archive=dict(name=archive.name,bytes=archive.stat().st_size,sha256=digest),files=files,reviewed_first_party_source_changes=script_changes,notice_count=114,runtime_files=38,attribution_review_sha256=files["THIRD-PARTY-NOTICES/REVIEW.json"]["sha256"],diagnostic=p["diagnostic"],license_review_complete=False,redistribution_authorized=False,binaries_uploaded=False)
+    result=dict(schema="qryptpath-standalone-notice-zip-lab-1",source=p["source"],archive=dict(name=archive.name,bytes=archive.stat().st_size,sha256=digest),files=files,reviewed_first_party_source_changes=script_changes,reviewed_diagnostic_additions=additions,notice_count=114,runtime_files=38,attribution_review_sha256=files["THIRD-PARTY-NOTICES/REVIEW.json"]["sha256"],diagnostic=p["diagnostic"],license_review_complete=False,redistribution_authorized=False,binaries_uploaded=False)
     with (out/"zip-receipt.json").open("x",encoding="utf-8") as f:json.dump(result,f,sort_keys=True,indent=2)
     print("OFFLINE_NOTICE_ZIP_OK files="+str(len(files))+" notices=114 bytes="+str(archive.stat().st_size)+" sha256="+digest+" redistribution_authorized=false")
 if __name__=="__main__":
