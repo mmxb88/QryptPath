@@ -856,6 +856,46 @@ class PlannerTests(unittest.TestCase):
         self.assertFalse((root/"cycle-000004").exists())
         print("OFFLINE_INVENTORY_SUPERVISOR_OK auto_resume=true exclusive_lock=true incomplete_refused=true stop_respected=true")
 
+    def test_inventory_supervisor_authenticates_latest_pair(self):
+        from qryptpath.offline_inventory_supervisor import supervise,LOCK
+        from qryptpath.offline_observation_register import encode
+        source=self.base/"pair-packages"
+        def write(version):
+            source.write_text(f"Package: openssl\nStatus: install ok installed\nVersion: {version}\nArchitecture: amd64\n\n",encoding="utf-8")
+        raw=encode(dict(schema="qryptpath-local-collection-1",tenant="lab",machine="machine-a",tasks=[dict(kind="dpkg",path=str(source.resolve()))]))
+        root=self.base/"pair-history";root.mkdir(mode=0o700)
+        password="synthetic pair passphrase"
+        kw=dict(interval_seconds=60,max_cycles=1,authorized=True)
+        write("3.0.1")
+        list(supervise(raw,root,password,**kw))
+        write("3.0.2")
+        list(supervise(raw,root,password,**kw))
+        first=root/"cycle-000001"
+        latest=root/"cycle-000002"
+        snapshot=latest/"snapshot-0001.qpr"
+        checkpoint=latest/"checkpoint-0001.qpc"
+        original_snapshot=snapshot.read_bytes()
+        original_checkpoint=checkpoint.read_bytes()
+        def reject(path,replacement,error):
+            original=path.read_bytes()
+            try:
+                path.write_bytes(replacement)
+                with self.assertRaises(error):list(supervise(raw,root,password,**kw))
+                self.assertFalse((root/"cycle-000003").exists())
+                self.assertFalse((root/LOCK).exists())
+                self.assertEqual(path.read_bytes(),replacement)
+            finally:
+                path.write_bytes(original)
+        reject(snapshot,(first/snapshot.name).read_bytes(),ValueError)
+        reject(checkpoint,(first/checkpoint.name).read_bytes(),ValueError)
+        reject(snapshot,original_snapshot[:-1]+bytes([original_snapshot[-1]^1]),PermissionError)
+        reject(checkpoint,original_checkpoint[:-1]+bytes([original_checkpoint[-1]^1]),PermissionError)
+        receipt=list(supervise(raw,root,password,**kw))[0]
+        self.assertEqual(receipt["sequence"],3)
+        self.assertFalse(receipt["rollback_protection"])
+        self.assertEqual(snapshot.read_bytes(),original_snapshot)
+        self.assertEqual(checkpoint.read_bytes(),original_checkpoint)
+
     def test_periodic_supervisor_pipe(self):
         import subprocess,sys
         from qryptpath.offline_observation_register import encode
