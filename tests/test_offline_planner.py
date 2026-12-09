@@ -982,6 +982,39 @@ class PlannerTests(unittest.TestCase):
         with self.assertRaises(ValueError):list(supervise(raw,root,password,**kw))
         self.assertFalse((root/"cycle-000004").exists())
 
+    def test_inventory_supervisor_windows_dpapi_secret(self):
+        import os
+        from qryptpath.offline_inventory_supervisor import provision_windows_secret,load_windows_secret
+        from qryptpath.offline_observation_register import encode
+        source=self.base/"dpapi-packages"
+        source.write_bytes(b"Package: openssl\nStatus: install ok installed\nVersion: 3.0.1\nArchitecture: amd64\n\n")
+        manifest=dict(schema="qryptpath-local-collection-1",tenant="lab",machine="machine-a",tasks=[dict(kind="dpkg",path=str(source.resolve()))])
+        raw=encode(manifest)
+        directory=self.base/"dpapi-secret";directory.mkdir(mode=0o700)
+        target=directory/"inventory.qps"
+        password="synthetic DPAPI passphrase"
+        with self.assertRaises(PermissionError):provision_windows_secret(target,raw,password)
+        with self.assertRaises(PermissionError):load_windows_secret(target,raw)
+        self.assertFalse(target.exists())
+        if os.name!="nt":
+            with self.assertRaises(OSError):provision_windows_secret(target,raw,password,authorized=True)
+            self.assertFalse(target.exists())
+            return
+        provision_windows_secret(target,raw,password,authorized=True)
+        original=target.read_bytes()
+        self.assertNotIn(password.encode("utf-8"),original)
+        self.assertNotIn(password.encode("utf-16-le"),original)
+        self.assertEqual(load_windows_secret(target,raw,authorized=True),password)
+        with self.assertRaises(FileExistsError):provision_windows_secret(target,raw,password,authorized=True)
+        self.assertEqual(target.read_bytes(),original)
+        with self.assertRaises((PermissionError,ValueError)):
+            load_windows_secret(target,encode(dict(manifest,machine="machine-b")),authorized=True)
+        target.write_bytes(original[:len(original)//2])
+        with self.assertRaises((PermissionError,ValueError)):
+            load_windows_secret(target,raw,authorized=True)
+        target.write_bytes(original)
+        self.assertEqual(load_windows_secret(target,raw,authorized=True),password)
+
     def test_periodic_supervisor_pipe(self):
         import subprocess,sys
         from qryptpath.offline_observation_register import encode
