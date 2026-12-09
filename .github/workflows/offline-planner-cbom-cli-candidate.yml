@@ -15,12 +15,14 @@ jobs:
           python-version: '3.14.10'
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
         with:
-          dotnet-version: '10.0'
+          dotnet-version: '10.0.405'
       - name: Build exact upstream source with isolated candidate patch
         shell: bash
         run: |
           set -euo pipefail
           mkdir evidence
+          printf '%s\n' '{"sdk":{"version":"10.0.405","rollForward":"disable","allowPrerelease":false}}' > global.json
+          test "$(dotnet --version)" = 10.0.405
           for item in "source https://github.com/mmxb88/QryptPath.git $GITHUB_SHA" 'dotnet-lib https://github.com/CycloneDX/cyclonedx-dotnet-library.git 66d9850b39b32d9b0b42d5af2392af016d08572e' 'cli https://github.com/CycloneDX/cyclonedx-cli.git b3cfa4b0edc356dad07e0b6e7ab6da0a94af0246'; do
             read -r dir remote sha <<< "$item"
             git init "$dir"
@@ -93,13 +95,27 @@ jobs:
           out=p/"known";out.mkdir()
           (out/"input.json").write_text(json.dumps(known),encoding="utf-8")
           (out/"cli.json").write_bytes((p/"cli.json").read_bytes())
+          import copy
+          zero=copy.deepcopy(known)
+          alg=next(c for c in zero["components"] if "algorithmProperties" in c.get("cryptoProperties",{}))
+          alg["cryptoProperties"]["algorithmProperties"].update(classicalSecurityLevel=0,nistQuantumSecurityLevel=0)
+          out=p/"zero";out.mkdir()
+          (out/"input.json").write_text(json.dumps(zero),encoding="utf-8")
+          (out/"cli.json").write_bytes((p/"cli.json").read_bytes())
+          one=copy.deepcopy(inputs[0]);one["rows"][0]["sha256"]="d"*64
+          two=copy.deepcopy(one);two["rows"][0].update(key_bits=4096,not_after="2031-01-01T00:00:00Z")
+          r.add("machine-a",encode(one),authorized=True)
+          r.add("machine-b",encode(two),authorized=True)
+          out=p/"conflict";out.mkdir()
+          export_cbom(r,(out/"input.json").resolve(),plaintext_confirmed=True)
+          (out/"cli.json").write_bytes((p/"cli.json").read_bytes())
           PY
       - name: Independently validate absent and explicit observations through candidate conversions
         shell: bash
         run: |
           set -euo pipefail
           status=0
-          for fixture in evidence evidence/known; do
+          for fixture in evidence evidence/known evidence/zero evidence/conflict; do
           FIXTURE_DIR="$fixture" python - <<'PY' || status=1
           import json,hashlib,pathlib,os,collections,subprocess,xml.etree.ElementTree as ET
           p=pathlib.Path(os.environ['FIXTURE_DIR'])
@@ -122,7 +138,14 @@ jobs:
           a=json.loads((p/'input.json').read_bytes())
           aa=index(a)
           kinds=collections.Counter(c.get('cryptoProperties',{}).get('assetType','library') for c in aa.values())
-          assert kinds=={'certificate':1,'algorithm':2,'related-crypto-material':1,'library':2,'protocol':1}
+          assert kinds=={'certificate':2 if p.name=='conflict' else 1,'algorithm':2,'related-crypto-material':1,'library':2,'protocol':1}
+          if p.name=='conflict':
+              conflict=[c for c in aa.values() if dict(properties(c)).get('qryptpath:fingerprint-sha256')=='d'*64]
+              assert len(conflict)==1
+              assert conflict[0]['cryptoProperties']=={'assetType':'certificate','certificateProperties':{'certificateFormat':'X.509'}}
+              pp=dict(properties(conflict[0]))
+              assert set(json.loads(pp['qryptpath:conflicting-fields']))=={'key_bits','not_after'}
+              assert len(json.loads(pp['qryptpath:observations']))==2
           def compare(name):
               b=json.loads((p/name).read_bytes())
               bb=index(b)
@@ -133,11 +156,14 @@ jobs:
               for ref,c in aa.items():
                   if ref not in bb:continue
                   d=bb[ref]
-                  for k in ('type','name','version','cryptoProperties','hashes'):
-                      if c.get(k)!=d.get(k):errors.append({'ref':ref,'field':k,'expected':c.get(k),'actual':d.get(k)})
-                  if properties(c)!=properties(d):errors.append(ref+':properties')
+                  cc=dict(c);dd=dict(d)
+                  if 'properties' in cc:cc['properties']=properties(cc)
+                  if 'properties' in dd:dd['properties']=properties(dd)
+                  if cc!=dd:errors.append({'ref':ref,'expected':cc,'actual':dd})
               if properties(a['metadata'])!=properties(b['metadata']):errors.append('metadata properties')
               if a['metadata']['tools']!=b['metadata'].get('tools'):errors.append('tool attribution')
+              if set(b)-set(a) or set(a)-set(b)-{'$schema'}:errors.append('unexpected document structure')
+              if set(a['metadata'])!=set(b['metadata']):errors.append('metadata structure')
               return errors
           input_valid=validate('input_json_validation','input.json','json')
           direct=convert('json_to_json','input.json','direct.json','json','json')
@@ -153,12 +179,18 @@ jobs:
           if xml:
               root=ET.parse(p/'converted.xml').getroot()
               nil_fields=[e.tag for e in root.iter() if e.get('{http://www.w3.org/2001/XMLSchema-instance}nil')=='true']
+          pb=convert('json_to_protobuf','input.json','converted.cdx','json','protobuf')
+          pbback=convert('protobuf_to_json','converted.cdx','protobuf-roundtrip.json','protobuf','json') if pb else False
+          pbvalid=validate('protobuf_roundtrip_json_validation','protobuf-roundtrip.json','json') if pbback else False
+          pberrors=compare('protobuf-roundtrip.json') if pbback else ['conversion failed']
+          pb_ok=input_valid and pb and pbback and pbvalid and not pberrors
           direct_ok=input_valid and direct and direct_valid and not direct_errors
           xml_ok=input_valid and xml and xml_valid and back and back_valid and not back_errors
-          result=dict(source=os.environ['GITHUB_SHA'],synthetic_only=True,tool=json.loads((p/'cli.json').read_bytes()),components=len(aa),asset_types=dict(kinds),commands=commands,input_json_valid=input_valid,json_roundtrip_qualified=direct_ok,json_semantic_differences=direct_errors,xml_roundtrip_qualified=xml_ok,xml_semantic_differences=back_errors,xml_nil_fields=nil_fields,files={f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(p.iterdir()) if f.is_file()},official_cli_qualified=False,production_import_qualified=False,redistribution_authorized=False)
+          result=dict(source=os.environ['GITHUB_SHA'],synthetic_only=True,tool=json.loads((p/'cli.json').read_bytes()),components=len(aa),asset_types=dict(kinds),commands=commands,input_json_valid=input_valid,json_roundtrip_qualified=direct_ok,json_semantic_differences=direct_errors,xml_roundtrip_qualified=xml_ok,xml_semantic_differences=back_errors,xml_nil_fields=nil_fields,protobuf_roundtrip_qualified=pb_ok,protobuf_semantic_differences=pberrors,files={f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(p.iterdir()) if f.is_file()},official_cli_qualified=False,production_import_qualified=False,redistribution_authorized=False)
           (p/'interop.json').write_text(json.dumps(result,indent=2,sort_keys=True)+'\n')
           print('CBOM_INTEROP_DIAGNOSTIC input_json_valid='+str(input_valid)+' json_roundtrip_qualified='+str(direct_ok)+' xml_roundtrip_qualified='+str(xml_ok))
-          if not (direct_ok and xml_ok):raise SystemExit('Full round-trip qualification blocked; see recorded diagnostics')
+          print('CBOM_CANDIDATE_MATRIX fixture='+p.name+' protobuf_roundtrip_qualified='+str(pb_ok))
+          if not (direct_ok and xml_ok and pb_ok):raise SystemExit('Full round-trip qualification blocked; see recorded diagnostics')
           PY
           done
           exit "$status"
