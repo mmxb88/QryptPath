@@ -637,7 +637,9 @@ def build_desktop(root):
             from .offline_windows_task import local_path
             for kind,label,filters in (
                     ("ssh-public-keys","Fichiers de clés publiques SSH", [("Clés publiques OpenSSH","*.pub")]),
-                    ("public-certificates","Fichiers de certificats publics", [("Certificats publics","*.pem *.cer *.crt *.der")])):
+                    ("public-certificates","Fichiers de certificats publics", [("Certificats publics","*.pem *.cer *.crt *.der")]),
+                    ("dpkg","Inventaires de paquets Debian ou Ubuntu", [("Base dpkg exportée","status *.txt")]),
+                    ("rpm-tsv","Inventaires de paquets RPM", [("Inventaire RPM TSV","*.tsv")])):
                 choice=messagebox.askyesnocancel("Sources locales","Inclure des "+label.lower()+" explicitement sélectionnés ? "
                     "Aucune recherche réseau ou exploration automatique de dossiers.",parent=parent)
                 if choice is None or not active():return
@@ -650,13 +652,15 @@ def build_desktop(root):
                     for filename in selected:
                         candidate=Path(str(local_path(filename)))
                         ordinary(candidate,stat.S_ISREG)
-                        allowed=(".pub",) if kind=="ssh-public-keys" else (".pem",".cer",".crt",".der")
-                        if candidate.suffix.lower() not in allowed:raise ValueError("public file extension required")
+                        allowed={"ssh-public-keys":(".pub",),"public-certificates":(".pem",".cer",".crt",".der"),
+                                 "dpkg":(".txt",),"rpm-tsv":(".tsv",)}[kind]
+                        if candidate.suffix.lower() not in allowed and not (kind=="dpkg" and candidate.name=="status"):
+                            raise ValueError("selected source format required")
                         task=dict(kind=kind,path=str(candidate.resolve(strict=True)))
                         if task not in tasks:tasks.append(task)
                         if len(tasks)>MAX_TASKS:raise ValueError("source limit")
                 except (OSError,ValueError,TypeError):
-                    self.status.set("Source locale refusée : fichier public ordinaire requis et 32 sources au maximum.");return
+                    self.status.set("Source locale refusée : fichier ordinaire au format attendu et 32 sources au maximum.");return
             if not tasks:
                 self.status.set("Aucune source sélectionnée ; espace non créé.");return
             directory=filedialog.askdirectory(parent=parent,title="Dossier parent local de confiance",mustexist=True)
@@ -726,12 +730,15 @@ def build_desktop(root):
                 import stat
                 for task in scope["tasks"]:
                     if task["kind"]=="windows-certificates":continue
-                    if task["kind"] not in ("ssh-public-keys","public-certificates"):
+                    if task["kind"] not in ("ssh-public-keys","public-certificates","dpkg","rpm-tsv"):
                         raise ValueError("unsupported simplified workspace scope")
                     candidate=Path(str(local_path(task["path"])))
                     ordinary(candidate,stat.S_ISREG)
-                    allowed=(".pub",) if task["kind"]=="ssh-public-keys" else (".pem",".cer",".crt",".der")
-                    if candidate.suffix.lower() not in allowed:raise ValueError("public file extension required")
+                    kind=task["kind"]
+                    allowed={"ssh-public-keys":(".pub",),"public-certificates":(".pem",".cer",".crt",".der"),
+                             "dpkg":(".txt",),"rpm-tsv":(".tsv",)}[kind]
+                    if candidate.suffix.lower() not in allowed and not (kind=="dpkg" and candidate.name=="status"):
+                        raise ValueError("selected source format required")
                 if stop_requested(history):
                     self.status.set("Arrêt persistant demandé. Vérifiez l’intégrité et levez l’arrêt avant l’activation.")
                     return
@@ -743,10 +750,12 @@ def build_desktop(root):
                     "Intervalle déjà enregistré dans la tâche (secondes)" if start_now else "Intervalle de collecte en secondes",
                     parent=parent,minvalue=MIN_INTERVAL,maxvalue=MAX_INTERVAL,initialvalue=3600)
                 if interval is None or not active():return
-                sources="\n".join(t["location"]+" / "+t["store"] if t["kind"]=="windows-certificates" else ("SSH public : " if t["kind"]=="ssh-public-keys" else "Certificat public : ")+t["path"] for t in scope["tasks"])
+                labels={"ssh-public-keys":"SSH public","public-certificates":"Certificat public",
+                        "dpkg":"Métadonnées Debian/Ubuntu (fichier)","rpm-tsv":"Métadonnées RPM (fichier)"}
+                sources="\n".join(t["location"]+" / "+t["store"] if t["kind"]=="windows-certificates" else labels[t["kind"]]+" : "+t["path"] for t in scope["tasks"])
                 if not messagebox.askyesno("Autoriser le démarrage immédiat" if start_now else "Autoriser l’inventaire périodique",
                     "Espace : "+str(workspace)+"\nOrganisation : "+scope["tenant"]+"\nMachine : "+scope["machine"]+
-                    "\n\nSources publiques :\n"+sources+"\n\nIntervalle : "+str(interval)+" secondes. "+
+                    "\n\nSources sélectionnées :\n"+sources+"\n\nIntervalle : "+str(interval)+" secondes. "+
                     ("Démarrer maintenant la tâche existante et poursuivre les collectes périodiques ? "
                      "La tâche et sa fréquence doivent correspondre exactement à cette configuration. "
                      "Aucune modification de la tâche ni exportation de clé privée."
