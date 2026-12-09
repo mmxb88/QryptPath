@@ -1099,6 +1099,36 @@ if ($env:QRYPTPATH_ACL_TEST_MODE -eq 'inherited') {
         verify_windows_private_acl(target)
         with self.assertRaises(OSError):verify_windows_private_acl(directory/"missing")
 
+    def test_windows_inventory_workspace_creation(self):
+        if os.name!="nt":self.skipTest("native Windows workspace provisioning")
+        from qryptpath.offline_inventory_supervisor import create_windows_inventory_workspace,verify_windows_private_acl,load_windows_secret
+        from qryptpath.offline_observation_register import encode
+        from qryptpath.offline_windows_task import manage_logon_task
+        workspace=self.base/"new-private-inventory"
+        raw=encode(dict(schema="qryptpath-local-collection-1",tenant="lab",machine="test-machine",
+                        tasks=[dict(kind="windows-certificates",location="CurrentUser",store="My")]))
+        password="synthetic workspace passphrase"
+        with self.assertRaises(PermissionError):
+            create_windows_inventory_workspace(workspace,raw,password)
+        with self.assertRaises(ValueError):
+            create_windows_inventory_workspace(workspace,raw,"short",authorized=True)
+        self.assertFalse(workspace.exists())
+        result=create_windows_inventory_workspace(workspace,raw,password,authorized=True)
+        for item in (workspace,*(Path(result[k]) for k in ("manifest","history","witness","secret"))):
+            verify_windows_private_acl(item)
+        self.assertEqual(Path(result["manifest"]).read_bytes(),raw)
+        self.assertEqual(load_windows_secret(Path(result["secret"]),raw,authorized=True),password)
+        self.assertFalse(result["collection_started"])
+        self.assertFalse(result["scheduler_modified"])
+        self.assertFalse(manage_logon_task(result["manifest"],authorized=True)["exists"])
+        self.assertFalse(list(Path(result["history"]).iterdir()))
+        self.assertFalse(list(Path(result["witness"]).iterdir()))
+        original=Path(result["secret"]).read_bytes()
+        with self.assertRaises(FileExistsError):
+            create_windows_inventory_workspace(workspace,raw,password,authorized=True)
+        self.assertEqual(Path(result["secret"]).read_bytes(),original)
+        print("OFFLINE_WORKSPACE_PROVISIONING_OK private_acl=true dpapi_verified=true no_overwrite=true no_collection=true no_task=true")
+
     def test_inventory_supervisor_strict_dpapi_provisioning(self):
         import os,subprocess,sys
         from qryptpath.offline_inventory_supervisor import protect_windows_secret_acl,verify_windows_private_acl,load_windows_secret
