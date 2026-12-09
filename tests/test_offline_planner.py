@@ -798,6 +798,38 @@ class PlannerTests(unittest.TestCase):
             print("OFFLINE_COMPONENTS_GUI_OK explicit_consent=true separate_from_assets=true lock_revoked=true")
         finally:root.destroy()
 
+    def test_periodic_local_collection_and_changes(self):
+        from qryptpath.offline_periodic_collection import run,compare
+        from qryptpath.offline_observation_register import encode,ObservationRegister
+        from qryptpath.offline_register_crypto import open_register
+        source=self.base/"package-status"
+        def package(name,version):
+            return f"Package: {name}\nStatus: install ok installed\nVersion: {version}\nArchitecture: amd64\n\n"
+        source.write_text(package("openssl","3.0.1")+package("libssl3","3.0.1"),encoding="utf-8")
+        raw=encode(dict(schema="qryptpath-local-collection-1",tenant="demo-only",machine="machine-a",tasks=[dict(kind="dpkg",path=str(source.resolve()))]))
+        password="synthetic periodic test passphrase"
+        out=self.base/"periodic"
+        with self.assertRaises(PermissionError):list(run(raw,out,password,cycles=2,interval_seconds=60))
+        self.assertFalse(out.exists())
+        def change(seconds):
+            self.assertEqual(seconds,60)
+            source.write_text(package("openssl","3.0.2")+package("libnss3","3.99"),encoding="utf-8")
+        with patch("qryptpath.offline_periodic_collection.time.sleep",side_effect=change):
+            receipts=list(run(raw,out,password,cycles=2,interval_seconds=60,authorized=True))
+        self.assertIsNone(receipts[0]["changes"])
+        self.assertEqual(receipts[1]["changes"],dict(newly_observed=1,not_reobserved=1,changed=1,unchanged=0,deletion_verified=False,migration_authorized=False))
+        files=sorted(out.iterdir());self.assertEqual([p.name for p in files],["snapshot-0001.qpr","snapshot-0002.qpr"])
+        first,second=[open_register(p.read_bytes(),"demo-only",password,authorized=True) for p in files]
+        self.assertEqual(compare(first,second),receipts[1]["changes"])
+        with self.assertRaises(ValueError):compare(first,ObservationRegister("other"))
+        with self.assertRaises(ValueError):list(run(raw,out,password,cycles=1,interval_seconds=60,authorized=True))
+        failed=self.base/"periodic-failed"
+        def break_source(seconds):source.write_text("invalid record",encoding="utf-8")
+        with patch("qryptpath.offline_periodic_collection.time.sleep",side_effect=break_source):
+            with self.assertRaises(ValueError):list(run(raw,failed,password,cycles=2,interval_seconds=60,authorized=True))
+        self.assertEqual([p.name for p in failed.iterdir()],["snapshot-0001.qpr"])
+        print("OFFLINE_PERIODIC_COLLECTION_OK actual_collectors=true encrypted_snapshots=2 changes_detected=true incomplete_cycle_refused=true timing_simulated=true")
+
     def test_resource_view_native(self):
         import tkinter as tk
         root=tk.Tk()

@@ -1,0 +1,100 @@
+"""Bounded foreground periodic collection of an explicitly authorized local scope.
+
+No daemon, network discovery, credential persistence or automatic migration.
+Snapshots are encrypted separately. Absence means not observed in the next
+complete collection, never proof of deletion. Collection failure stops the run.
+"""
+import argparse
+import getpass
+import os
+import sys
+import time
+import warnings
+from pathlib import Path
+from .core import integer
+from .offline_collection import collect_manifest,parse_manifest,MAX_MANIFEST
+from .offline_observation_register import ObservationRegister,encode
+from .offline_register_crypto import save_register
+from .offline_planner import read_selected_file
+
+MAX_CYCLES=96
+MIN_INTERVAL=60
+MAX_INTERVAL=86400
+
+def compare(previous,current):
+    if not isinstance(previous,ObservationRegister) or not isinstance(current,ObservationRegister) or previous.tenant!=current.tenant:
+        raise ValueError("register scope mismatch")
+    def index(reg):
+        out={}
+        for r in reg.snapshot()["rows"]:
+            k=(r["machine"],r["kind"],r["identity"])
+            detail=dict(r["detail"])
+            if r["kind"]=="tls":detail.pop("observed_at",None)
+            out.setdefault(k,set()).add(encode(detail))
+        return out
+    a=index(previous);b=index(current)
+    return dict(newly_observed=len(b.keys()-a.keys()),not_reobserved=len(a.keys()-b.keys()),
+                changed=sum(a[k]!=b[k] for k in a.keys()&b.keys()),
+                unchanged=sum(a[k]==b[k] for k in a.keys()&b.keys()),
+                deletion_verified=False,migration_authorized=False)
+
+def run(raw,destination,password,*,cycles,interval_seconds,authorized=False):
+    """Yield aggregate counts only after each completed encrypted snapshot."""
+    if authorized is not True:raise PermissionError("explicit recurring collection authorization required")
+    cycles=integer(cycles,1,MAX_CYCLES)
+    interval_seconds=integer(interval_seconds,MIN_INTERVAL,MAX_INTERVAL)
+    parse_manifest(raw)
+    if type(password) is not str or not 16<=len(password)<=1024 or len(password.encode("utf-8"))>4096:
+        raise ValueError("invalid passphrase")
+    path=Path(destination).absolute()
+    if os.path.lexists(path) or not path.parent.is_dir():
+        raise ValueError("new run directory in trusted private parent required")
+    # No existing output directory is reused, even after an interrupted run.
+    path.mkdir(mode=0o700,exist_ok=False)
+    previous=None
+    current=None
+    try:
+        for i in range(1,cycles+1):
+            if i>1:time.sleep(interval_seconds)
+            current=collect_manifest(raw,authorized=True)
+            diff=None if previous is None else compare(previous,current)
+            snap=current.snapshot()
+            target=path/f"snapshot-{i:04d}.qpr"
+            save_register(target,current,password)
+            receipt=dict(cycle=i,sources=snap["sources"],observations=len(snap["rows"]),changes=diff)
+            if previous is not None:previous.clear()
+            previous=current;current=None
+            yield receipt
+    finally:
+        if previous is not None:previous.clear()
+        if current is not None:current.clear()
+
+def main(argv=None):
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("manifest",type=Path)
+    p.add_argument("--new-run-directory",required=True,type=Path)
+    p.add_argument("--cycles",required=True,type=int)
+    p.add_argument("--interval-seconds",required=True,type=int)
+    p.add_argument("--authorized",action="store_true")
+    a=p.parse_args(argv)
+    try:
+        if not a.authorized:raise PermissionError("explicit authorization required")
+        raw=read_selected_file(a.manifest,limit=MAX_MANIFEST)
+        parse_manifest(raw)
+        integer(a.cycles,1,MAX_CYCLES);integer(a.interval_seconds,MIN_INTERVAL,MAX_INTERVAL)
+        if not sys.stdin.isatty():raise ValueError("interactive terminal required")
+        with warnings.catch_warnings():
+            warnings.simplefilter("error",getpass.GetPassWarning)
+            password=getpass.getpass("Register passphrase (minimum 16 characters): ")
+            confirm=getpass.getpass("Confirm passphrase: ")
+        if password!=confirm:raise ValueError("passphrase mismatch")
+        try:
+            for receipt in run(raw,a.new_run_directory,password,cycles=a.cycles,interval_seconds=a.interval_seconds,authorized=True):
+                print(encode(receipt).decode("ascii"),flush=True)
+        finally:password=confirm=None
+        return 0
+    except (OSError,ValueError,TypeError,ImportError,RecursionError,EOFError,KeyboardInterrupt,getpass.GetPassWarning):
+        print("Collection stopped or refused. Earlier complete encrypted snapshots are retained.",file=sys.stderr)
+        return 2
+
+if __name__=="__main__":raise SystemExit(main())
