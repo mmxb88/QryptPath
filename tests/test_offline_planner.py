@@ -798,6 +798,28 @@ class PlannerTests(unittest.TestCase):
             print("OFFLINE_COMPONENTS_GUI_OK explicit_consent=true separate_from_assets=true lock_revoked=true")
         finally:root.destroy()
 
+    def test_periodic_alert_transitions(self):
+        from datetime import datetime,timezone
+        from qryptpath.offline_inventory_alerts import alert_summary
+        from qryptpath.offline_observation_register import ObservationRegister,encode
+        r=ObservationRegister("demo-only")
+        r.add("machine-a",encode(dict(schema="qryptpath-windows-pki-1",location="LocalMachine",store="Root",total=1,rows=[dict(sha256="a"*64,public_key_oid="1.2.840.113549.1.1.1",signature_oid="1.2.840.113549.1.1.11",key_bits=2048,not_before="2020-01-01T00:00:00Z",not_after="2030-01-01T00:00:00Z",ca_declared=True,key_usage_mask=6)])),authorized=True)
+        dt=lambda y,m,d:datetime(y,m,d,tzinfo=timezone.utc)
+        a=alert_summary(r,dt(2029,1,1))
+        self.assertEqual(a["new"],{"classical-review":1})
+        b=alert_summary(r,dt(2029,11,1),previous=r,previous_as_of=dt(2029,1,1))
+        self.assertEqual(b["new"],{"renewal-review":1})
+        c=alert_summary(r,dt(2029,11,2),previous=r,previous_as_of=dt(2029,11,1))
+        self.assertEqual(c["new"],{})
+        d=alert_summary(r,dt(2030,1,2),previous=r,previous_as_of=dt(2029,11,2))
+        self.assertEqual(d["new"],{"expired":1})
+        self.assertEqual(d["no_longer_observed"],{"renewal-review":1})
+        self.assertFalse(d["resolution_verified"])
+        self.assertNotIn("machine-a",str(d))
+        with self.assertRaises(ValueError):alert_summary(r,dt(2029,1,1),previous=r,previous_as_of=dt(2030,1,2))
+        with self.assertRaises(ValueError):alert_summary(r,dt(2030,1,2),previous=ObservationRegister("other"),previous_as_of=dt(2029,1,1))
+        print("OFFLINE_PERIODIC_ALERTS_OK renewal_transition=true expiry_transition=true duplicate_suppressed=true aggregate_only=true")
+
     def test_periodic_local_collection_and_changes(self):
         from qryptpath.offline_periodic_collection import run,compare
         from qryptpath.offline_observation_register import encode,ObservationRegister
@@ -817,6 +839,8 @@ class PlannerTests(unittest.TestCase):
         with patch("qryptpath.offline_periodic_collection.time.sleep",side_effect=change):
             receipts=list(run(raw,out,password,cycles=2,interval_seconds=60,authorized=True))
         self.assertIsNone(receipts[0]["changes"])
+        self.assertTrue(receipts[0]["alerts"]["baseline"])
+        self.assertFalse(receipts[1]["alerts"]["baseline"])
         self.assertEqual(receipts[1]["changes"],dict(newly_observed=1,not_reobserved=1,changed=1,unchanged=0,deletion_verified=False,migration_authorized=False))
         files=sorted(out.iterdir());self.assertEqual([p.name for p in files],["snapshot-0001.qpr","snapshot-0002.qpr"])
         first,second=[open_register(p.read_bytes(),"demo-only",password,authorized=True) for p in files]

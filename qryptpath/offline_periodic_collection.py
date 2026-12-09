@@ -10,6 +10,8 @@ import os
 import sys
 import time
 import warnings
+from datetime import datetime,timezone
+from .offline_inventory_alerts import alert_summary
 from pathlib import Path
 from .core import integer
 from .offline_collection import collect_manifest,parse_manifest,MAX_MANIFEST
@@ -52,18 +54,21 @@ def run(raw,destination,password,*,cycles,interval_seconds,authorized=False):
     # No existing output directory is reused, even after an interrupted run.
     path.mkdir(mode=0o700,exist_ok=False)
     previous=None
+    previous_as_of=None
     current=None
     try:
         for i in range(1,cycles+1):
             if i>1:time.sleep(interval_seconds)
             current=collect_manifest(raw,authorized=True)
             diff=None if previous is None else compare(previous,current)
+            as_of=datetime.now(timezone.utc)
+            alerts=alert_summary(current,as_of,previous=previous,previous_as_of=previous_as_of)
             snap=current.snapshot()
             target=path/f"snapshot-{i:04d}.qpr"
             save_register(target,current,password)
-            receipt=dict(cycle=i,sources=snap["sources"],observations=len(snap["rows"]),changes=diff)
+            receipt=dict(cycle=i,sources=snap["sources"],observations=len(snap["rows"]),changes=diff,alerts=alerts)
             if previous is not None:previous.clear()
-            previous=current;current=None
+            previous=current;current=None;previous_as_of=as_of
             yield receipt
     finally:
         if previous is not None:previous.clear()

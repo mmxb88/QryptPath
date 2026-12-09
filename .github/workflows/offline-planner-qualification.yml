@@ -22,6 +22,7 @@ on:
       - 'qryptpath/offline_ssh_keys.py'
       - 'qryptpath/offline_collection.py'
       - 'qryptpath/offline_periodic_collection.py'
+      - 'qryptpath/offline_inventory_alerts.py'
       - 'qryptpath/offline_pki.py'
       - 'qryptpath/offline_observation_review.py'
       - 'qryptpath/offline_correlation.py'
