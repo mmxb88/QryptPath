@@ -9,6 +9,69 @@ from pathlib import Path
 from qryptpath.offline_planner import build_desktop, run_desktop, write_template
 from qryptpath.msp_report_publish import publish_report
 
+def frozen_supervisor_diagnostic(base):
+    """Exercise the installed executable with synthetic metadata only."""
+    if not getattr(sys,"frozen",False):return False
+    import subprocess
+    from xml.etree import ElementTree as ET
+    from qryptpath.offline_inventory_supervisor import (
+        _windows_acl_script,protect_windows_secret_acl,verify_windows_private_acl,provision_windows_secret)
+    from qryptpath.offline_windows_task import NS
+    from qryptpath.offline_observation_register import encode
+    from qryptpath.offline_register_crypto import open_register
+    source=base/"synthetic-packages"
+    source.write_bytes(b"Package: openssl\nStatus: install ok installed\nVersion: 3.0.1\nArchitecture: amd64\n\n")
+    manifest=base/"synthetic-scope.json"
+    raw=encode(dict(schema="qryptpath-local-collection-1",tenant="frozen-lab",machine="synthetic-machine",
+                    tasks=[dict(kind="dpkg",path=str(source.resolve()))]))
+    manifest.write_bytes(raw)
+    protect_windows_secret_acl(manifest)
+    vault=base/"vault";history=base/"history";witness=base/"witness"
+    for directory in (vault,history,witness):
+        directory.mkdir()
+        _windows_acl_script(directory,r"""
+$ErrorActionPreference='Stop'
+$p=$env:QRYPTPATH_ACL_TARGET
+$sid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User
+$acl=[System.Security.AccessControl.DirectorySecurity]::new()
+$acl.SetOwner($sid)
+$acl.SetAccessRuleProtection($true,$false)
+$rule=[System.Security.AccessControl.FileSystemAccessRule]::new($sid,'FullControl','ContainerInherit,ObjectInherit','None','Allow')
+$acl.AddAccessRule($rule)
+[System.IO.Directory]::SetAccessControl($p,$acl)
+""")
+        verify_windows_private_acl(directory)
+    secret=vault/"synthetic.qps";password="synthetic frozen DPAPI passphrase"
+    provision_windows_secret(secret,raw,password,authorized=True)
+    protect_windows_secret_acl(secret)
+    exe=Path(sys.executable).resolve(strict=True)
+    env=dict(os.environ,PYINSTALLER_RESET_ENVIRONMENT="1")
+    common=[str(manifest),"--history-directory",str(history),"--anchor-directory",str(witness),
+            "--windows-secret-file",str(secret),"--interval-seconds","60","--authorized"]
+    def launch(args):
+        return subprocess.run([str(exe)]+args,cwd=exe.parent,env=env,stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=60).returncode
+    output=vault/"task.xml"
+    if launch(["--export-logon-task"]+common+["--output",str(output)])!=0:
+        raise ValueError("frozen task export failed")
+    task=ET.fromstring(output.read_bytes());ns={"t":NS}
+    if task.findtext("t:Actions/t:Exec/t:Command",namespaces=ns)!=str(exe):
+        raise ValueError("task does not target frozen executable")
+    arguments=task.findtext("t:Actions/t:Exec/t:Arguments",namespaces=ns)
+    if not arguments.startswith("--inventory-supervisor ") or "--system-lock" not in arguments:
+        raise ValueError("frozen task invocation invalid")
+    run=["--inventory-supervisor"]+common+["--system-lock","--require-private-windows-acl","--max-cycles","1"]
+    for sequence in (1,2):
+        if launch(run)!=0:raise ValueError("frozen supervisor cycle failed")
+        snapshot=history/f"cycle-{sequence:06d}"/"snapshot-0001.qpr"
+        register=open_register(snapshot.read_bytes(),"frozen-lab",password,authorized=True)
+        try:
+            if len(register.snapshot()["rows"])!=1:raise ValueError("frozen inventory invalid")
+        finally:register.clear()
+        if not (witness/f"head-{sequence:06d}.sha256").is_file():
+            raise ValueError("frozen witness missing")
+    return True
+
 def diagnostic(gallery=None):
     import tkinter as tk
     captures={}
@@ -154,7 +217,8 @@ def diagnostic(gallery=None):
                 for name,info in captures.items():
                     info["sha256"]=hashlib.sha256((gallery/(name+".png")).read_bytes()).hexdigest()
                 publish_report(gallery/"capture.json",(json.dumps({"synthetic_only":True,"captures":captures},sort_keys=True)+"\n").encode("utf-8"))
-            return {"synthetic_only":True,"native_tk":True,"assets":5,"critical_path_months":18,
+            frozen_supervisor=frozen_supervisor_diagnostic(base)
+            return {"frozen_supervisor_qualified":frozen_supervisor,"synthetic_only":True,"native_tk":True,"assets":5,"critical_path_months":18,
                     "alternative_months":12,"critical_rows":3,"encrypted_reopen":True,
                     "wrong_password_refused":True,"lock_cleared":True,"original_preserved":True,
                     "production_qualified":False,"acquisition_views":7,"register_observations":6,
