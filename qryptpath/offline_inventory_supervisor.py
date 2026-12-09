@@ -410,6 +410,66 @@ def clear_windows_supervisor_stop(manifest,root,witness,secret,*,authorized=Fals
                         collection_started=False,scheduler_modified=False)
     finally:password=None
 
+def inspect_windows_inventory(manifest,root,witness,secret,*,authorized=False):
+    """Read aggregate monitoring data from authenticated committed cycles.
+
+    Read-only with respect to inventories, receipts and stop marker. Requires
+    both writer locks to be free; refuses a concurrently active supervisor.
+    No collection, task modification, or assertion of external freshness.
+    """
+    if authorized is not True:raise PermissionError("explicit review authorization required")
+    if os.name!="nt":raise OSError("Windows DPAPI required")
+    from .offline_periodic_collection import compare
+    from .offline_inventory_alerts import alert_summary
+    manifest,root,witness,secret=map(Path,(manifest,root,witness,secret))
+    for item in (manifest,root,witness,secret.parent,secret):
+        verify_windows_private_acl(item)
+    root=private_directory(root).resolve(strict=True)
+    witness=private_directory(witness).resolve(strict=True)
+    if root==witness or root in witness.parents or witness in root.parents:
+        raise ValueError("history and witness directories must be disjoint")
+    for item in (manifest,secret):
+        item=item.resolve(strict=True)
+        if any(d==item or d in item.parents for d in (root,witness)):
+            raise ValueError("keep scope and credentials outside inventory storage")
+    raw=read_selected_file(manifest,limit=MAX_MANIFEST)
+    parse_manifest(raw)
+    password=load_windows_secret(secret,raw,authorized=True)
+    current=previous=None
+    try:
+        with ExitStack() as locks:
+            locks.enter_context(supervisor_lock(root,system_lock=True))
+            locks.enter_context(supervisor_lock(witness,system_lock=True))
+            entries=history(root)
+            n=len(entries)
+            head=head_anchor(n,entries[n] if n else None)
+            if witness_head(witness)!=head:
+                raise ValueError("history differs from witness; operator review required")
+            result=dict(sequence=n,head_anchor=head,stop_requested=stop_requested(root),
+                        latest_cycle_authenticated=False,comparison_authenticated=False,
+                        collected_at=None,sources=0,observations=0,changes=None,alerts=None,
+                        collection_started=False,rollback_protection=False,migration_authorized=False)
+            if not n:return result
+            for index in range(max(1,n-1),n+1):
+                actual=head_anchor(index,entries[index])
+                expected=read_selected_file(witness/f"head-{index:06d}.sha256",limit=72).decode("ascii")
+                if actual!=expected:raise ValueError("cycle differs from witness")
+                verify_cycle(entries[index],raw,password)
+            current,as_of=load_checkpoint(entries[n]/"checkpoint-0001.qpc",raw,password,authorized=True)
+            previous_as_of=None
+            if n>1:
+                previous,previous_as_of=load_checkpoint(entries[n-1]/"checkpoint-0001.qpc",raw,password,authorized=True)
+            snap=current.snapshot()
+            result.update(latest_cycle_authenticated=True,comparison_authenticated=n>1,
+                          collected_at=as_of.isoformat(),sources=snap["sources"],observations=len(snap["rows"]),
+                          changes=compare(previous,current) if previous is not None else None,
+                          alerts=alert_summary(current,as_of,previous=previous,previous_as_of=previous_as_of))
+            return result
+    finally:
+        if current is not None:current.clear()
+        if previous is not None:previous.clear()
+        password=None
+
 def wait_for_stop(stop,root,interval_seconds):
     deadline=time.monotonic()+interval_seconds
     while not stop.is_set():
