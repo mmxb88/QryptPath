@@ -1099,6 +1099,50 @@ if ($env:QRYPTPATH_ACL_TEST_MODE -eq 'inherited') {
         verify_windows_private_acl(target)
         with self.assertRaises(OSError):verify_windows_private_acl(directory/"missing")
 
+    def test_native_workspace_wizard_consent(self):
+        if os.name!="nt":self.skipTest("Windows workspace wizard")
+        import tkinter as tk
+        from qryptpath.offline_collection import parse_manifest
+        root=tk.Tk()
+        try:
+            app=build_desktop(root)
+            destination=self.base/"new-workspace"
+            password="synthetic wizard passphrase"
+            fields=["lab","machine-a","new-workspace",password,password]
+            def wizard(answers,sources=(True,False),strings=None):
+                with patch("tkinter.messagebox.askyesno",side_effect=answers), \
+                     patch("tkinter.messagebox.askyesnocancel",side_effect=sources), \
+                     patch("tkinter.simpledialog.askstring",side_effect=fields if strings is None else strings), \
+                     patch("tkinter.filedialog.askdirectory",return_value=str(self.base)):
+                    app.create_inventory_workspace()
+            with patch("qryptpath.offline_inventory_supervisor.create_windows_inventory_workspace",
+                       return_value=dict(manifest=str(destination/"manifest.json"))) as create:
+                wizard([False]);create.assert_not_called()
+                wizard([True],sources=(False,False));create.assert_not_called()
+                wizard([True,False]);create.assert_not_called()
+                wizard([True],strings=fields[:-1]+["different"]);create.assert_not_called()
+                wizard([True,True]);create.assert_called_once()
+                args,kwargs=create.call_args
+                self.assertEqual(args[0],destination)
+                self.assertEqual(args[2],password)
+                self.assertEqual(kwargs,{"authorized":True})
+                scope=parse_manifest(args[1])
+                self.assertEqual(scope["tenant"],"lab")
+                self.assertEqual(scope["machine"],"machine-a")
+                self.assertEqual(scope["tasks"],[dict(kind="windows-certificates",location="CurrentUser",store=store) for store in ("My","CA","Root")])
+                self.assertNotIn(password,app.status.get())
+                self.assertFalse(destination.exists())
+                create.reset_mock()
+                def revoke(*args,**kwargs):
+                    app.lock()
+                    return True
+                wizard([True],sources=(None,));create.assert_not_called()
+                with patch("tkinter.messagebox.askyesno",side_effect=lambda *a,**k:revoke()):
+                    app.create_inventory_workspace()
+                create.assert_not_called()
+            print("OFFLINE_WORKSPACE_WIZARD_OK explicit_scope=true password_confirmation=true cancellation_refused=true revoked_session_refused=true")
+        finally:root.destroy()
+
     def test_windows_inventory_workspace_creation(self):
         if os.name!="nt":self.skipTest("native Windows workspace provisioning")
         from qryptpath.offline_inventory_supervisor import create_windows_inventory_workspace,verify_windows_private_acl,load_windows_secret
