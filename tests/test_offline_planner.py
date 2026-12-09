@@ -1207,8 +1207,22 @@ if (-not $t.Enabled -or $d.Principal.LogonType -ne 3 -or $d.Principal.RunLevel -
 """,env).strip(),b"VERIFIED")
             with self.assertRaises(OSError):
                 register_logon_task(manifest,root,witness,target,60,authorized=True)
+            from qryptpath.offline_windows_task import manage_logon_task
+            with self.assertRaises(PermissionError):
+                manage_logon_task(manifest,operation="disable",authorized=False)
+            state=manage_logon_task(manifest,authorized=True)
+            self.assertTrue(state["exists"])
+            self.assertTrue(state["enabled"])
+            self.assertEqual(state["name"],name)
+            self.assertEqual(state["running_instances"],0)
+            disabled=manage_logon_task(manifest,operation="disable",authorized=True)
+            self.assertTrue(disabled["exists"])
+            self.assertFalse(disabled["enabled"])
+            self.assertFalse(manage_logon_task(manifest,authorized=True)["enabled"])
+            self.assertFalse(manage_logon_task(source,authorized=True)["exists"])
             self.assertFalse((root/"cycle-000003").exists())
             self.assertEqual(target.read_bytes(),original)
+            print("OFFLINE_NATIVE_TASK_MANAGEMENT_OK scoped_status=true disable_verified=true data_preserved=true")
         finally:
             self.assertEqual(_task_service_script(prefix+r"""
 if ($matches.Count -gt 1) {exit 6}
