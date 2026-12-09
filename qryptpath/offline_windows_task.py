@@ -141,10 +141,9 @@ def register_logon_task(manifest,history,witness_directory,secret,interval_secon
     response, inspect Task Scheduler; registration may already have occurred.
     """
     if authorized is not True:raise PermissionError("explicit registration authorization required")
-    import hashlib,base64
+    import base64
     sid,data,root,witness=prepare_logon_task(manifest,history,witness_directory,secret,interval_seconds,authorized=True)
-    scope=str(Path(manifest).resolve(strict=True)).casefold()
-    name="QryptPath-Inventory-"+hashlib.sha256((sid+"\0"+scope).encode("utf-8")).hexdigest()[:32]
+    name=scoped_task_name(sid,manifest)
     script=r"""
 $ErrorActionPreference='Stop'
 try {
@@ -172,6 +171,75 @@ try {
     if result.strip()!=b"QRYPTPATH_TASK_CREATED":
         raise OSError("ambiguous registration result; inspect Task Scheduler")
     return name
+
+def scoped_task_name(sid,manifest):
+    import hashlib
+    if not isinstance(sid,str) or not ACCOUNT.fullmatch(sid):
+        raise ValueError("local/domain user SID required")
+    scope=str(Path(manifest).resolve(strict=True)).casefold()
+    return "QryptPath-Inventory-"+hashlib.sha256((sid+"\0"+scope).encode("utf-8")).hexdigest()[:32]
+
+def manage_logon_task(manifest,*,operation="status",authorized=False):
+    """Inspect or disable the exact current-account task, never delete data.
+
+    Disabling prevents future scheduled starts; it deliberately does not kill
+    a running inventory writer. Use Task Scheduler to stop a running task,
+    accepting that an interrupted cycle may require manual integrity review.
+    """
+    if operation not in ("status","disable"):raise ValueError("unsupported task operation")
+    if authorized is not True:raise PermissionError("explicit task management authorization required")
+    if os.name!="nt":raise OSError("Windows required")
+    manifest=Path(manifest)
+    ordinary(manifest,stat.S_ISREG)
+    sid=current_sid()
+    name=scoped_task_name(sid,manifest)
+    executable=Path(sys.executable).resolve(strict=True)
+    frozen=bool(getattr(sys,"frozen",False))
+    working=executable.parent if frozen else Path(__file__).resolve(strict=True).parent.parent
+    # Verify the exact command prefix and scope, without opening DPAPI or
+    # requiring an intact collection manifest to revoke scheduled starts.
+    prefix=["--inventory-supervisor"] if frozen else ["-E","-s","-B","-m","qryptpath.offline_inventory_supervisor"]
+    arguments=subprocess.list2cmdline(prefix+[str(manifest.resolve(strict=True))])
+    script=r"""
+$ErrorActionPreference='Stop'
+try {
+    $sid=$env:QRYPTPATH_TASK_SID
+    if ([System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value -cne $sid) {exit 2}
+    $service=New-Object -ComObject 'Schedule.Service'
+    $service.Connect()
+    $folder=$service.GetFolder('\')
+    $matches=@($folder.GetTasks(1) | Where-Object {$_.Name -ceq $env:QRYPTPATH_TASK_NAME})
+    if ($matches.Count -eq 0) {
+        [Console]::WriteLine('ABSENT')
+        exit 0
+    }
+    if ($matches.Count -ne 1) {exit 3}
+    $t=$matches[0]
+    $d=$t.Definition
+    if ($d.RegistrationInfo.Description -cne 'QryptPath authorized cryptographic inventory; review before registration.' -or
+        $d.Principal.UserId -ine $sid -or $d.Principal.LogonType -ne 3 -or $d.Principal.RunLevel -ne 0 -or
+        $d.Actions.Count -ne 1 -or $d.Actions.Item(1).Type -ne 0 -or
+        $d.Triggers.Count -ne 1 -or $d.Triggers.Item(1).Type -ne 9 -or $d.Triggers.Item(1).UserId -ine $sid) {exit 4}
+    $a=$d.Actions.Item(1)
+    if ($a.Path -ine $env:QRYPTPATH_TASK_EXE -or $a.WorkingDirectory -ine $env:QRYPTPATH_TASK_WORKDIR -or
+        -not $a.Arguments.StartsWith($env:QRYPTPATH_TASK_PREFIX+' ',[StringComparison]::OrdinalIgnoreCase)) {exit 5}
+    if ($env:QRYPTPATH_TASK_OPERATION -ceq 'disable') {
+        $t.Enabled=$false
+        $t=$folder.GetTask($env:QRYPTPATH_TASK_NAME)
+        if ($t.Enabled) {exit 6}
+    }
+    $running=$t.GetInstances(0).Count
+    [Console]::WriteLine(('{0},{1},{2}' -f [int]$t.Enabled,[int]$t.State,[int]$running))
+    exit 0
+} catch {exit 7}
+"""
+    result=_task_service_script(script,dict(QRYPTPATH_TASK_SID=sid,QRYPTPATH_TASK_NAME=name,
+        QRYPTPATH_TASK_EXE=str(executable),QRYPTPATH_TASK_WORKDIR=str(working),
+        QRYPTPATH_TASK_PREFIX=arguments,QRYPTPATH_TASK_OPERATION=operation)).strip()
+    if result==b"ABSENT":return dict(name=name,exists=False,enabled=False,state=None,running_instances=0)
+    match=re.fullmatch(rb"([01]),([0-4]),([0-9]{1,6})",result)
+    if not match:raise OSError("ambiguous scheduler response")
+    return dict(name=name,exists=True,enabled=match[1]==b"1",state=int(match[2]),running_instances=int(match[3]))
 
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
