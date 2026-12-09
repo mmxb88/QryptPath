@@ -2,7 +2,7 @@ name: QryptPath standalone frozen Windows qualification
 on:
   push:
     branches: [product/offline-planner-r1]
-    paths: ['.github/workflows/offline-planner-frozen.yml','packaging/windows/offline_planner_launcher.py','packaging/windows/offline-planner-build-locked.txt','packaging/windows/qryptpath-offline-planner-lab.iss','qryptpath/offline_gallery_capture.py','qryptpath/offline_inventory_supervisor.py','qryptpath/offline_windows_task.py','packaging/windows/standalone-xml-notices/**','packaging/windows/review_local_suite_distribution.py','packaging/windows/derive_offline_planner_runtime.py','packaging/windows/review_offline_planner_notice_continuity.py','packaging/windows/qualify_offline_planner_notice_zip.py','collectors/adcs_templates_readonly.ps1','collectors/adcs_template_metadata.ps1','collectors/msp_windows_certificates_v2.ps1','qryptpath/offline_adcs.py','tests/test_offline_planner.py']
+    paths: ['.github/workflows/offline-planner-frozen.yml','packaging/windows/offline_planner_launcher.py','packaging/windows/offline-planner-build-locked.txt','packaging/windows/qryptpath-offline-planner-lab.iss','qryptpath/**','packaging/windows/standalone-xml-notices/**','packaging/windows/review_local_suite_distribution.py','packaging/windows/derive_offline_planner_runtime.py','packaging/windows/review_offline_planner_notice_continuity.py','packaging/windows/qualify_offline_planner_notice_zip.py','collectors/adcs_templates_readonly.ps1','collectors/adcs_template_metadata.ps1','collectors/msp_windows_certificates_v2.ps1','tests/test_offline_planner.py']
 permissions:
   contents: read
 jobs:
