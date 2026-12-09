@@ -365,6 +365,9 @@ def build_desktop(root):
                 var.trace_add("write",self.invalidate)
             self.menu=tk.Menu(root)
             automation=tk.Menu(self.menu,tearoff=False)
+            automation.add_command(label="Créer un espace d’inventaire sécurisé…",command=self.create_inventory_workspace,
+                                   state="normal" if os.name=="nt" else "disabled")
+            automation.add_separator()
             automation.add_command(label="Préparer le démarrage automatique…",command=self.export_automatic_inventory,
                                    state="normal" if os.name=="nt" else "disabled")
             automation.add_command(label="Activer à la prochaine ouverture de session…",command=self.activate_automatic_inventory,
@@ -598,6 +601,67 @@ def build_desktop(root):
             except Exception:
                 w.destroy();self.status.set("Éditeur indisponible.");return
             w.grab_set()
+
+        def create_inventory_workspace(self):
+            if os.name!="nt":return
+            if any(w is not None for w in (self.editor_window,self.comparison_window,self.timeline_window,self.resource_window,self.monitor_window)):return
+            generation=self.generation
+            def active():return generation==self.generation
+            parent=self.root
+            if not messagebox.askyesno("Nouvel espace d’inventaire",
+                "Créer une configuration locale avec un manifeste, un coffre DPAPI et deux dossiers privés. "
+                "Aucune collecte, connexion réseau ni tâche Windows ne sera lancée. Continuer ?",parent=parent):return
+            if not active():return
+            tenant=simpledialog.askstring("Organisation","Identifiant de l’organisation (lettres ASCII, chiffres, points, tirets ou soulignés)",parent=parent)
+            if tenant is None or not active():return
+            machine=simpledialog.askstring("Machine","Identifiant de cette machine (lettres ASCII, chiffres, points, tirets ou soulignés)",parent=parent)
+            if machine is None or not active():return
+            try:
+                from .core import identifier
+                identifier(tenant);identifier(machine)
+            except ValueError:
+                self.status.set("Identifiant d’organisation ou de machine invalide.");return
+            tasks=[]
+            for location,label in (("CurrentUser","compte Windows actuel"),("LocalMachine","machine Windows locale")):
+                choice=messagebox.askyesnocancel("Sources locales",
+                    "Inclure les certificats publics des magasins My, CA et Root du "+label+" ? "
+                    "Les clés privées ne seront pas exportées.",parent=parent)
+                if choice is None or not active():return
+                if choice:tasks.extend(dict(kind="windows-certificates",location=location,store=store) for store in ("My","CA","Root"))
+            if not tasks:
+                self.status.set("Aucune source sélectionnée ; espace non créé.");return
+            directory=filedialog.askdirectory(parent=parent,title="Dossier parent local de confiance",mustexist=True)
+            if not directory or not active():return
+            name=simpledialog.askstring("Nouvel espace","Nom du nouveau dossier, sans chemin",initialvalue="QryptPath-Inventory",parent=parent)
+            if name is None or not active():return
+            import re
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}",name) or re.fullmatch(r"CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9]",name,re.I):
+                self.status.set("Nom du dossier invalide.");return
+            from pathlib import Path
+            workspace=Path(directory)/name
+            password=simpledialog.askstring("Coffre DPAPI","Phrase secrète de 16 caractères ou plus. Conservez-la en lieu sûr.",show="*",parent=parent)
+            if password is None or not active():return
+            confirm=None
+            try:
+                confirm=simpledialog.askstring("Confirmation du coffre","Répétez la phrase secrète",show="*",parent=parent)
+                if confirm is None or not active():return
+                if password!=confirm or not 16<=len(password)<=1024 or len(password.encode("utf-8"))>4096:
+                    self.status.set("Phrase secrète invalide ou différente de la confirmation.");return
+                from .offline_observation_register import encode
+                from .offline_collection import parse_manifest,SCHEMA
+                raw=encode(dict(schema=SCHEMA,tenant=tenant,machine=machine,tasks=tasks))
+                parse_manifest(raw)
+                if not messagebox.askyesno("Créer l’espace privé",
+                    "Destination : "+str(workspace)+"\nOrganisation : "+tenant+"\nMachine : "+machine+
+                    "\nMagasins sélectionnés : "+str(len(tasks))+
+                    "\n\nCréer les fichiers et les permissions privées ? Aucune tâche ne sera activée.",parent=parent):return
+                if not active():return
+                from .offline_inventory_supervisor import create_windows_inventory_workspace
+                result=create_windows_inventory_workspace(workspace,raw,password,authorized=True)
+                self.status.set("Espace privé créé : "+result["manifest"]+". Activez la collecte séparément.")
+            except (OSError,ValueError,TypeError,ImportError,KeyError):
+                self.status.set("Création non confirmée : vérifiez le dossier et ses permissions. Un dossier partiel peut subsister ; aucun fichier existant ne sera réutilisé.")
+            finally:password=confirm=None
 
         def export_automatic_inventory(self):
             return self.configure_automatic_inventory(activate=False)
