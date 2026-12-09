@@ -1589,6 +1589,57 @@ if ($task.Principal.LogonType -ne 3 -or $task.Principal.RunLevel -ne 0 -or
             print("OFFLINE_NATIVE_STOP_RESUME_UI_OK consent_required=true revoked_session_refused=true integrity_failure_reported=true")
         finally:root.destroy()
 
+    def test_native_authenticated_inventory_monitor(self):
+        if os.name!="nt":self.skipTest("Windows monitoring UI")
+        import tkinter as tk
+        from tkinter import ttk
+        root=tk.Tk()
+        try:
+            app=build_desktop(root)
+            manifest,history,witness,secret=[str(self.base/n) for n in ("scope.json","history","witness","vault.qps")]
+            result=dict(sequence=4,latest_cycle_authenticated=True,comparison_authenticated=True,
+                        collected_at="2026-12-01T10:00:00+00:00",stop_requested=True,
+                        observations=7,changes=dict(newly_observed=2,changed=1,not_reobserved=3),
+                        alerts=dict(active={"expired":2},new={"expired":1},no_longer_observed={}))
+            def open_view(consent):
+                with patch("tkinter.filedialog.askopenfilename",side_effect=[manifest,secret]), \
+                     patch("tkinter.filedialog.askdirectory",side_effect=[history,witness]), \
+                     patch("tkinter.messagebox.askyesno",side_effect=consent):
+                    app.open_inventory_monitor()
+            def descendants(widget):
+                for child in widget.winfo_children():
+                    yield child
+                    yield from descendants(child)
+            with patch("qryptpath.offline_inventory_supervisor.inspect_windows_inventory",return_value=result) as inspect:
+                open_view([False])
+                inspect.assert_not_called()
+                self.assertIsNone(app.monitor_window)
+                open_view([True])
+                inspect.assert_called_once_with(manifest,history,witness,secret,authorized=True)
+                w=app.monitor_window
+                self.assertIsNotNone(w)
+                root.update()
+                widgets=list(descendants(w))
+                tree=next(x for x in widgets if isinstance(x,ttk.Treeview))
+                self.assertEqual(len(tree.get_children()),1)
+                self.assertEqual(tuple(map(str,tree.item(tree.get_children()[0],"values"))),
+                                 ("Certificats expirés","2","1","0"))
+                app.lock()
+                self.assertIsNone(app.monitor_window)
+                inspect.reset_mock()
+                inspect.return_value=dict(result,comparison_authenticated=False)
+                open_view([True])
+                self.assertIsNone(app.monitor_window)
+                self.assertIn("Surveillance indisponible",app.status.get())
+                inspect.reset_mock()
+                def revoke(*args,**kwargs):
+                    app.lock()
+                    return True
+                open_view(revoke)
+                inspect.assert_not_called()
+            print("OFFLINE_NATIVE_MONITOR_UI_OK authenticated_only=true aggregate_alerts=true locked_view_closed=true")
+        finally:root.destroy()
+
     def test_periodic_supervisor_pipe(self):
         import subprocess,sys
         from qryptpath.offline_observation_register import encode
