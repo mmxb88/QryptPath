@@ -36,8 +36,10 @@ def ordinary(path,mode):
         raise ValueError("ordinary local path required")
     return s
 
-def history(root):
+def history(root,*,committed_through=None):
+    if committed_through is not None:integer(committed_through,0,MAX_HISTORY)
     entries={}
+    pending=False
     for p in root.iterdir():
         if p.name==LOCK:continue
         if p.name==STOP_REQUEST:
@@ -48,13 +50,18 @@ def history(root):
         n=int(m[1])
         if not 1<=n<=MAX_HISTORY:raise ValueError("history bound")
         ordinary(p,stat.S_ISDIR)
+        if committed_through is not None and n>committed_through:
+            if n!=committed_through+1 or pending:raise ValueError("unexpected uncommitted cycle")
+            pending=True
+            continue
         if {x.name for x in p.iterdir()}!={"snapshot-0001.qpr","checkpoint-0001.qpc"}:
             raise ValueError("incomplete cycle; operator review required")
         for name in ("snapshot-0001.qpr","checkpoint-0001.qpc"):
             s=ordinary(p/name,stat.S_ISREG)
             if not 1<=s.st_size<=6_000_000:raise ValueError("history file size")
         entries[n]=p
-    if set(entries)!=set(range(1,len(entries)+1)):
+    expected=len(entries) if committed_through is None else committed_through
+    if set(entries)!=set(range(1,expected+1)):
         raise ValueError("history gap; operator review required")
     return entries
 
@@ -410,14 +417,17 @@ def clear_windows_supervisor_stop(manifest,root,witness,secret,*,authorized=Fals
                         collection_started=False,scheduler_modified=False)
     finally:password=None
 
-def inspect_windows_inventory(manifest,root,witness,secret,*,authorized=False):
+def inspect_windows_inventory(manifest,root,witness,secret,*,authorized=False,allow_active=False):
     """Read aggregate monitoring data from authenticated committed cycles.
 
-    Read-only with respect to inventories, receipts and stop marker. Requires
-    both writer locks to be free; refuses a concurrently active supervisor.
-    No collection, task modification, or assertion of external freshness.
+    Default mode requires both writer locks to be free. Opt-in active mode
+    reads only cycles committed by the separate witness, ignoring at most one
+    unfinished next cycle. It refuses a moving witness or changed artifacts.
+    Requires a trusted workspace and cooperating append-only writer; no claim
+    of protection against malicious same-user changes or privileged rollback.
     """
     if authorized is not True:raise PermissionError("explicit review authorization required")
+    if type(allow_active) is not bool:raise ValueError("invalid active monitoring mode")
     if os.name!="nt":raise OSError("Windows DPAPI required")
     from .offline_periodic_collection import compare
     from .offline_inventory_alerts import alert_summary
@@ -438,23 +448,34 @@ def inspect_windows_inventory(manifest,root,witness,secret,*,authorized=False):
     current=previous=None
     try:
         with ExitStack() as locks:
-            locks.enter_context(supervisor_lock(root,system_lock=True))
-            locks.enter_context(supervisor_lock(witness,system_lock=True))
-            entries=history(root)
-            n=len(entries)
-            head=head_anchor(n,entries[n] if n else None)
+            if allow_active:
+                head=witness_head(witness)
+                n=int(head[:6])
+                entries=history(root,committed_through=n)
+                if head_anchor(n,entries[n] if n else None)!=head:
+                    raise ValueError("committed history differs from witness")
+            else:
+                locks.enter_context(supervisor_lock(root,system_lock=True))
+                locks.enter_context(supervisor_lock(witness,system_lock=True))
+                entries=history(root)
+                n=len(entries)
+                head=head_anchor(n,entries[n] if n else None)
             if witness_head(witness)!=head:
                 raise ValueError("history differs from witness; operator review required")
             result=dict(sequence=n,head_anchor=head,stop_requested=stop_requested(root),
                         latest_cycle_authenticated=False,comparison_authenticated=False,
                         collected_at=None,sources=0,observations=0,changes=None,alerts=None,
                         collection_started=False,rollback_protection=False,migration_authorized=False)
-            if not n:return result
+            if not n:
+                if witness_head(witness)!=head:raise ValueError("witness advanced; retry monitoring")
+                return result
+            verified={}
             for index in range(max(1,n-1),n+1):
                 actual=head_anchor(index,entries[index])
                 expected=read_selected_file(witness/f"head-{index:06d}.sha256",limit=72).decode("ascii")
                 if actual!=expected:raise ValueError("cycle differs from witness")
                 verify_cycle(entries[index],raw,password)
+                verified[index]=actual
             current,as_of=load_checkpoint(entries[n]/"checkpoint-0001.qpc",raw,password,authorized=True)
             previous_as_of=None
             if n>1:
@@ -464,6 +485,10 @@ def inspect_windows_inventory(manifest,root,witness,secret,*,authorized=False):
                           collected_at=as_of.isoformat(),sources=snap["sources"],observations=len(snap["rows"]),
                           changes=compare(previous,current) if previous is not None else None,
                           alerts=alert_summary(current,as_of,previous=previous,previous_as_of=previous_as_of))
+            for index,anchor in verified.items():
+                if head_anchor(index,entries[index])!=anchor or read_selected_file(witness/f"head-{index:06d}.sha256",limit=72).decode("ascii")!=anchor:
+                    raise ValueError("cycle changed during monitoring")
+            if witness_head(witness)!=head:raise ValueError("witness advanced; retry monitoring")
             return result
     finally:
         if current is not None:current.clear()
