@@ -5,7 +5,7 @@ quantum-computer forecast. Counts reflect the supplied inventory only.
 """
 import re
 from .core import identifier,integer,plan,MAX_DEPENDENCY_REFERENCES
-from .msp_pilot import CLASS_ORDER,LABELS,ACTIONS,VERSION
+from .msp_pilot import CLASS_ORDER,LABELS,ACTIONS,VERSION,REVIEW_POLICY,review_sort_key
 
 def dashboard(report,tenant):
     identifier(tenant)
@@ -55,7 +55,12 @@ def dashboard(report,tenant):
         raise ValueError('inconsistent classification totals')
     critical=max((r['earliest_finish_months'] for r in rows),default=0)
     if integer(report['critical_path_months'],0,12000000)!=critical:raise ValueError('inconsistent schedule')
-    order=sorted(by_id,key=lambda k:(CLASS_ORDER[by_id[k]['classification']],-by_id[k]['criticality'],k))
+    if 'review_policy' not in report:
+        # Existing reports retain their original, explicitly limited ordering.
+        order=sorted(by_id,key=lambda k:(CLASS_ORDER[by_id[k]['classification']],-by_id[k]['criticality'],k))
+    elif report['review_policy']==REVIEW_POLICY:
+        order=sorted(by_id,key=lambda k:review_sort_key(by_id[k]))
+    else:raise ValueError('unknown review policy')
     if report['review_order']!=order:raise ValueError('inconsistent review order')
     return dict(tenant=tenant,size=len(rows),counts=counts,horizon=horizon,critical_path=critical,
                 rows=[dict(id=k,algorithm=by_id[k]['algorithm'],classification=by_id[k]['classification'],
