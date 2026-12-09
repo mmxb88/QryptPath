@@ -366,6 +366,50 @@ def request_supervisor_stop(root,*,authorized=False):
         finally:os.close(fd)
     return marker
 
+def clear_windows_supervisor_stop(manifest,root,witness,secret,*,authorized=False):
+    """Clear a valid stop marker only after authenticating scope and history.
+
+    Does not start a process or enable any Windows scheduled task. Both
+    writer locks must be free. A trusted private local workspace is required.
+    """
+    if authorized is not True:raise PermissionError("explicit resume authorization required")
+    if os.name!="nt":raise OSError("Windows DPAPI required")
+    manifest,root,witness,secret=map(Path,(manifest,root,witness,secret))
+    for item in (manifest,root,witness,secret.parent,secret):
+        verify_windows_private_acl(item)
+    root=private_directory(root).resolve(strict=True)
+    witness=private_directory(witness).resolve(strict=True)
+    if root==witness or root in witness.parents or witness in root.parents:
+        raise ValueError("history and witness directories must be disjoint")
+    for item in (manifest,secret):
+        item=item.resolve(strict=True)
+        if any(d==item or d in item.parents for d in (root,witness)):
+            raise ValueError("keep scope and credentials outside inventory storage")
+    raw=read_selected_file(manifest,limit=MAX_MANIFEST)
+    parse_manifest(raw)
+    password=load_windows_secret(secret,raw,authorized=True)
+    try:
+        with ExitStack() as locks:
+            locks.enter_context(supervisor_lock(root,system_lock=True))
+            locks.enter_context(supervisor_lock(witness,system_lock=True))
+            if not stop_requested(root):
+                raise ValueError("no persistent stop request")
+            marker=root/STOP_REQUEST
+            if ordinary(marker,stat.S_ISREG).st_nlink!=1:
+                raise ValueError("invalid stop marker link count")
+            entries=history(root)
+            n=len(entries)
+            if n>=MAX_HISTORY:raise ValueError("history capacity reached")
+            head=head_anchor(n,entries[n] if n else None)
+            if witness_head(witness)!=head:
+                raise ValueError("history differs from witness; operator review required")
+            if n:verify_cycle(entries[n],raw,password)
+            if not stop_requested(root):raise ValueError("stop marker changed")
+            marker.unlink()
+            return dict(sequence=n,head_anchor=head,stop_request_cleared=True,
+                        collection_started=False,task_enabled=False)
+    finally:password=None
+
 def wait_for_stop(stop,root,interval_seconds):
     deadline=time.monotonic()+interval_seconds
     while not stop.is_set():
