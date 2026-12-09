@@ -1293,6 +1293,35 @@ if (@($f.GetTasks(1) | Where-Object {$_.Name -ceq $env:QRYPTPATH_TASK_NAME}).Cou
         self.assertEqual(target.read_bytes(),original)
         print("OFFLINE_CONTROLLED_RESUME_OK lock_required=true witness_required=true malformed_refused=true sequence_continued=true")
 
+        from qryptpath.offline_inventory_supervisor import inspect_windows_inventory
+        def inspect():
+            return inspect_windows_inventory(manifest,root,witness,target,authorized=True)
+        with self.assertRaises(PermissionError):
+            inspect_windows_inventory(manifest,root,witness,target,authorized=False)
+        with supervisor_lock(root,system_lock=True):
+            with self.assertRaises(OSError):inspect()
+        before={p:p.read_bytes() for d in (root,witness) for p in d.rglob("*") if p.is_file()}
+        result=inspect()
+        self.assertEqual(result["sequence"],4)
+        self.assertTrue(result["latest_cycle_authenticated"])
+        self.assertTrue(result["comparison_authenticated"])
+        self.assertEqual(result["observations"],1)
+        self.assertEqual(result["head_anchor"],resumed["head_anchor"])
+        self.assertEqual(result["changes"]["changed"],0)
+        self.assertEqual(result["alerts"],resumed["alerts"])
+        self.assertFalse(result["collection_started"])
+        self.assertFalse(result["rollback_protection"])
+        self.assertFalse(result["migration_authorized"])
+        self.assertEqual(before,{p:p.read_bytes() for d in (root,witness) for p in d.rglob("*") if p.is_file()})
+        receipt_path.write_bytes(b"000003:"+b"0"*64)
+        try:
+            with self.assertRaises(ValueError):inspect()
+        finally:receipt_path.write_bytes(saved)
+        self.assertEqual(target.read_bytes(),original)
+        self.assertFalse((root/"cycle-000005").exists())
+        print("OFFLINE_AUTHENTICATED_MONITORING_OK latest_and_previous_verified=true aggregate_only=true no_collection=true unchanged_history=true")
+
+
 
 
 
