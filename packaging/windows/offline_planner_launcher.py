@@ -52,6 +52,21 @@ def diagnostic(gallery=None):
             assert c.result["after_critical_path"]==12
             screenshot("comparison",app.comparison_window)
             c.close()
+            app.resource_button.invoke();root.update()
+            rv=app.resource_view
+            assert rv is not None
+            rv.calculate();assert rv.result is None
+            rv.team.set("ops");rv.capacity.set("1");rv.set_team();rv.assign_all()
+            rv.team.set("security");rv.capacity.set("2");rv.set_team()
+            rv.tree.selection_set("gateway");rv.assign_selected()
+            rv.calculate()
+            assert rv.result is not None and rv.result["scheduled_months"]==18
+            assert rv.result["dependency_only_months"]==18 and rv.assignments["gateway"]=="security"
+            assert len(rv.tree.get_children())==5
+            root.update()
+            screenshot("resources",app.resource_window)
+            rv.close()
+            assert rv.revoked and rv.result is None and not rv.assignments and not rv.capacities
             app.open_editor();root.update()
             editor=app.editor;editor.example();root.update()
             assert len(editor.tree.get_children())==5
@@ -140,7 +155,7 @@ def diagnostic(gallery=None):
                     "alternative_months":12,"critical_rows":3,"encrypted_reopen":True,
                     "wrong_password_refused":True,"lock_cleared":True,"original_preserved":True,
                     "production_qualified":False,"acquisition_views":7,"register_observations":6,
-                    "register_footer_visible":True,"register_encrypted_reopen":True,"register_merge_deduplicated":True,"cbom_components":6,"correlated_groups":1}
+                    "register_footer_visible":True,"register_encrypted_reopen":True,"register_merge_deduplicated":True,"cbom_components":6,"correlated_groups":1,"resource_view_qualified":True,"resource_view_revoked":True,"resource_schedule_months":18}
         finally:root.destroy()
 
 def main():
