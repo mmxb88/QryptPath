@@ -367,6 +367,8 @@ def build_desktop(root):
             automation=tk.Menu(self.menu,tearoff=False)
             automation.add_command(label="Créer un espace d’inventaire sécurisé…",command=self.create_inventory_workspace,
                                    state="normal" if os.name=="nt" else "disabled")
+            automation.add_command(label="Activer un espace d’inventaire…",command=self.activate_inventory_workspace,
+                                   state="normal" if os.name=="nt" else "disabled")
             automation.add_separator()
             automation.add_command(label="Préparer le démarrage automatique…",command=self.export_automatic_inventory,
                                    state="normal" if os.name=="nt" else "disabled")
@@ -658,10 +660,55 @@ def build_desktop(root):
                 if not active():return
                 from .offline_inventory_supervisor import create_windows_inventory_workspace
                 result=create_windows_inventory_workspace(workspace,raw,password,authorized=True)
-                self.status.set("Espace privé créé : "+result["manifest"]+". Activez la collecte séparément.")
+                self.status.set("Espace privé créé : "+result["manifest"]+". Choisissez Inventaire automatique > Activer un espace d’inventaire.")
             except (OSError,ValueError,TypeError,ImportError,KeyError):
                 self.status.set("Création non confirmée : vérifiez le dossier et ses permissions. Un dossier partiel peut subsister ; aucun fichier existant ne sera réutilisé.")
             finally:password=confirm=None
+
+        def activate_inventory_workspace(self):
+            if os.name!="nt":return
+            if any(w is not None for w in (self.editor_window,self.comparison_window,self.timeline_window,self.resource_window,self.monitor_window)):return
+            generation=self.generation
+            def active():return generation==self.generation
+            parent=self.root
+            directory=filedialog.askdirectory(parent=parent,title="Espace privé QryptPath existant",mustexist=True)
+            if not directory or not active():return
+            from pathlib import Path
+            from subprocess import SubprocessError
+            try:
+                from .offline_inventory_supervisor import verify_windows_private_acl,private_directory,stop_requested
+                from .offline_collection import parse_manifest,MAX_MANIFEST
+                from .offline_periodic_collection import MIN_INTERVAL,MAX_INTERVAL
+                from .offline_windows_task import register_logon_task
+                workspace=private_directory(Path(directory))
+                verify_windows_private_acl(workspace)
+                manifest,history,witness,secret=(workspace/n for n in ("manifest.json","history","witness","inventory.qps"))
+                for item in (manifest,history,witness,secret):verify_windows_private_acl(item)
+                raw=read_selected_file(manifest,limit=MAX_MANIFEST)
+                scope=parse_manifest(raw)
+                # The simplified path only supports the local certificate
+                # sources created by the wizard, never hidden TLS endpoints.
+                if any(t["kind"]!="windows-certificates" for t in scope["tasks"]):
+                    raise ValueError("unsupported simplified workspace scope")
+                if stop_requested(history):
+                    self.status.set("Arrêt persistant demandé. Vérifiez l’intégrité et levez l’arrêt avant l’activation.")
+                    return
+                interval=simpledialog.askinteger("Fréquence","Intervalle de collecte en secondes",parent=parent,
+                    minvalue=MIN_INTERVAL,maxvalue=MAX_INTERVAL,initialvalue=3600)
+                if interval is None or not active():return
+                sources="\n".join(t["location"]+" / "+t["store"] for t in scope["tasks"])
+                if not messagebox.askyesno("Autoriser l’inventaire périodique",
+                    "Espace : "+str(workspace)+"\nOrganisation : "+scope["tenant"]+"\nMachine : "+scope["machine"]+
+                    "\n\nMagasins publics :\n"+sources+"\n\nIntervalle : "+str(interval)+" secondes. "
+                    "Autoriser une tâche du compte Windows actuel qui collectera à la prochaine ouverture de session, même si QryptPath est fermé ? "
+                    "Aucun lancement immédiat, aucune exportation de clé privée.",parent=parent):return
+                if not active():return
+                if read_selected_file(manifest,limit=MAX_MANIFEST)!=raw or stop_requested(history):
+                    raise ValueError("scope or stop request changed after review")
+                name=register_logon_task(manifest,history,witness,secret,interval,authorized=True)
+            except (OSError,ValueError,TypeError,ImportError,KeyError,SubprocessError):
+                self.status.set("Activation non confirmée : vérifiez l’espace, les permissions et le Planificateur de tâches avant de réessayer.")
+            else:self.status.set("Tâche enregistrée : "+name+". Démarrage prévu à la prochaine ouverture de session. Aucune collecte lancée maintenant.")
 
         def export_automatic_inventory(self):
             return self.configure_automatic_inventory(activate=False)
