@@ -824,6 +824,37 @@ class PlannerTests(unittest.TestCase):
             with self.assertRaises(ValueError):parse_manifest(encode(dict(base,tasks=bad)))
         print("OFFLINE_MANIFEST_EXTENDED_OK rpm_import=true tls_explicit_scope=true refusal_retained=true network_simulated=true")
 
+    def test_periodic_checkpoint_resume(self):
+        from qryptpath.offline_periodic_collection import run
+        from qryptpath.offline_collection_checkpoint import load_checkpoint
+        from qryptpath.offline_observation_register import encode
+        p=self.base/"checkpoint-status"
+        def write(version):
+            p.write_text(f"Package: openssl\nStatus: install ok installed\nVersion: {version}\nArchitecture: amd64\n\n",encoding="utf-8")
+        write("3.0.1")
+        d=dict(schema="qryptpath-local-collection-1",tenant="lab",machine="machine-a",tasks=[dict(kind="dpkg",path=str(p.resolve()))])
+        raw=encode(d);password="synthetic checkpoint passphrase"
+        first=self.base/"checkpoint-first"
+        receipt=list(run(raw,first,password,cycles=1,interval_seconds=60,authorized=True,checkpoint=True))[0]
+        self.assertTrue(receipt["checkpoint_saved"])
+        cp=first/"checkpoint-0001.qpc";original=cp.read_bytes()
+        self.assertNotIn(b"openssl",original)
+        write("3.0.2")
+        second=self.base/"checkpoint-second"
+        r=list(run(raw,second,password,cycles=1,interval_seconds=60,authorized=True,checkpoint=True,resume_from=cp))[0]
+        self.assertEqual(r["changes"]["changed"],1)
+        self.assertFalse(r["alerts"]["baseline"])
+        self.assertEqual(cp.read_bytes(),original)
+        denied=self.base/"checkpoint-denied"
+        for invalid in (encode(dict(d,machine="machine-b")),encode(dict(d,tenant="other"))):
+            with self.assertRaises(PermissionError):list(run(invalid,denied,password,cycles=1,interval_seconds=60,authorized=True,checkpoint=True,resume_from=cp))
+        self.assertFalse(denied.exists())
+        bad=self.base/"tampered.qpc";bad.write_bytes(original[:-1]+bytes([original[-1]^1]))
+        with self.assertRaises(PermissionError):load_checkpoint(bad,raw,password,authorized=True)
+        with self.assertRaises(PermissionError):load_checkpoint(cp,raw,"different valid passphrase",authorized=True)
+        with self.assertRaises(PermissionError):load_checkpoint(cp,raw,password)
+        print("OFFLINE_CHECKPOINT_RESUME_OK scope_bound=true authenticated=true changed_detected=true prior_unchanged=true")
+
     def test_periodic_alert_transitions(self):
         from datetime import datetime,timezone
         from qryptpath.offline_inventory_alerts import alert_summary

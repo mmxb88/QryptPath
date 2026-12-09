@@ -12,6 +12,7 @@ import time
 import warnings
 from datetime import datetime,timezone
 from .offline_inventory_alerts import alert_summary
+from .offline_collection_checkpoint import save_checkpoint,load_checkpoint
 from pathlib import Path
 from .core import integer
 from .offline_collection import collect_manifest,parse_manifest,MAX_MANIFEST
@@ -40,7 +41,7 @@ def compare(previous,current):
                 unchanged=sum(a[k]==b[k] for k in a.keys()&b.keys()),
                 deletion_verified=False,migration_authorized=False)
 
-def run(raw,destination,password,*,cycles,interval_seconds,authorized=False):
+def run(raw,destination,password,*,cycles,interval_seconds,authorized=False,checkpoint=False,resume_from=None):
     """Yield aggregate counts only after each completed encrypted snapshot."""
     if authorized is not True:raise PermissionError("explicit recurring collection authorization required")
     cycles=integer(cycles,1,MAX_CYCLES)
@@ -51,12 +52,16 @@ def run(raw,destination,password,*,cycles,interval_seconds,authorized=False):
     path=Path(destination).absolute()
     if os.path.lexists(path) or not path.parent.is_dir():
         raise ValueError("new run directory in trusted private parent required")
-    # No existing output directory is reused, even after an interrupted run.
-    path.mkdir(mode=0o700,exist_ok=False)
+    if type(checkpoint) is not bool or resume_from is not None and not checkpoint:
+        raise ValueError("resume requires checkpoint mode")
     previous=None
     previous_as_of=None
     current=None
     try:
+        if resume_from is not None:
+            previous,previous_as_of=load_checkpoint(resume_from,raw,password,authorized=True)
+        # Never reuse an earlier output directory.
+        path.mkdir(mode=0o700,exist_ok=False)
         for i in range(1,cycles+1):
             if i>1:time.sleep(interval_seconds)
             current=collect_manifest(raw,authorized=True)
@@ -66,7 +71,8 @@ def run(raw,destination,password,*,cycles,interval_seconds,authorized=False):
             snap=current.snapshot()
             target=path/f"snapshot-{i:04d}.qpr"
             save_register(target,current,password)
-            receipt=dict(cycle=i,sources=snap["sources"],observations=len(snap["rows"]),changes=diff,alerts=alerts)
+            if checkpoint:save_checkpoint(path/f"checkpoint-{i:04d}.qpc",raw,current,as_of,password)
+            receipt=dict(cycle=i,sources=snap["sources"],observations=len(snap["rows"]),changes=diff,alerts=alerts,checkpoint_saved=checkpoint)
             if previous is not None:previous.clear()
             previous=current;current=None;previous_as_of=as_of
             yield receipt
@@ -81,6 +87,8 @@ def main(argv=None):
     p.add_argument("--cycles",required=True,type=int)
     p.add_argument("--interval-seconds",required=True,type=int)
     p.add_argument("--authorized",action="store_true")
+    p.add_argument("--checkpoint",action="store_true")
+    p.add_argument("--resume-from",type=Path)
     a=p.parse_args(argv)
     try:
         if not a.authorized:raise PermissionError("explicit authorization required")
@@ -94,7 +102,7 @@ def main(argv=None):
             confirm=getpass.getpass("Confirm passphrase: ")
         if password!=confirm:raise ValueError("passphrase mismatch")
         try:
-            for receipt in run(raw,a.new_run_directory,password,cycles=a.cycles,interval_seconds=a.interval_seconds,authorized=True):
+            for receipt in run(raw,a.new_run_directory,password,cycles=a.cycles,interval_seconds=a.interval_seconds,authorized=True,checkpoint=a.checkpoint,resume_from=a.resume_from):
                 print(encode(receipt).decode("ascii"),flush=True)
         finally:password=confirm=None
         return 0
