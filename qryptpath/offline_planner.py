@@ -712,7 +712,7 @@ def build_desktop(root):
                 sources="\n".join(t["location"]+" / "+t["store"] for t in scope["tasks"])
                 if not messagebox.askyesno("Autoriser le démarrage immédiat" if start_now else "Autoriser l’inventaire périodique",
                     "Espace : "+str(workspace)+"\nOrganisation : "+scope["tenant"]+"\nMachine : "+scope["machine"]+
-                    "\n\nMagasins publics :\n"+sources+"\n\nIntervalle : "+str(interval)+" secondes. "
+                    "\n\nMagasins publics :\n"+sources+"\n\nIntervalle : "+str(interval)+" secondes. "+
                     ("Démarrer maintenant la tâche existante et poursuivre les collectes périodiques ? "
                      "La tâche et sa fréquence doivent correspondre exactement à cette configuration. "
                      "Aucune modification de la tâche ni exportation de clé privée."
