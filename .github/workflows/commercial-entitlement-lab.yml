@@ -21,9 +21,9 @@ jobs:
           cd source
           git checkout --quiet --detach "$SOURCE_SHA"
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
-      - name: Run synthetic policy tests only
+      - name: Run offline policy and sanitized sandbox replay tests
         working-directory: source
         run: |
           set -eu
-          python3 -B -m unittest commercial_lab.test_entitlements commercial_lab.test_webhook_inbox commercial_lab.test_reconciliation commercial_lab.test_provider_worker commercial_lab.test_stripe_projection commercial_lab.test_stripe_reader -v
-          echo COMMERCIAL_ENTITLEMENT_LAB_OK synthetic_only=true no_provider_calls=true no_live_payments=true
+          python3 -B -m unittest commercial_lab.test_entitlements commercial_lab.test_webhook_inbox commercial_lab.test_reconciliation commercial_lab.test_provider_worker commercial_lab.test_stripe_projection commercial_lab.test_stripe_reader commercial_lab.test_observed_sandbox -v
+          echo COMMERCIAL_ENTITLEMENT_LAB_OK offline_replay=true no_provider_calls=true no_live_payments=true
