@@ -20,6 +20,12 @@ def fleet(access,*,authenticated_tenant,expected_machines,source,clock,authorize
                         service="fleet-supervision")["allowed"] is not True:
             raise PermissionError("fleet supervision unavailable")
     check()
+    result=_aggregate(authenticated_tenant,expected_machines,source,clock)
+    check()
+    return result
+
+def _aggregate(tenant,expected_machines,source,clock):
+    """Internal data-only aggregation; caller must enforce authorization."""
     if (type(expected_machines) not in (tuple,list)
             or not 1<=len(expected_machines)<=MAX_MACHINES
             or not all(token(m) for m in expected_machines)
@@ -29,13 +35,13 @@ def fleet(access,*,authenticated_tenant,expected_machines,source,clock,authorize
     started=clock()
     if type(started) is not int or started<0:
         raise ValueError("invalid fleet time")
-    rows=source(authenticated_tenant)
+    rows=source(tenant)
     if type(rows) not in (list,tuple) or len(rows)>len(roster):
         raise ValueError("invalid fleet observations")
     seen=set()
     snapshots=[]
     for row in rows:
-        if (type(row) is not MachineSummary or row.tenant!=authenticated_tenant
+        if (type(row) is not MachineSummary or row.tenant!=tenant
                 or not token(row.machine) or row.machine not in roster
                 or row.machine in seen or type(row.observed_at) is not int
                 or not 0<=row.observed_at<=started):
@@ -64,5 +70,4 @@ def fleet(access,*,authenticated_tenant,expected_machines,source,clock,authorize
         "migration_authorized":False,
         "laboratory_only":True,
     }
-    check()
     return result
