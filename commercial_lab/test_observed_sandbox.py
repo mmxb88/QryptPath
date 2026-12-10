@@ -60,4 +60,60 @@ class ObservedSandboxTests(unittest.TestCase):
                     self.assertEqual(case["objects"]["subscription"]["status"],"canceled")
                     self.assertEqual(decision["reason"],"subscription-not-active")
 
+class FailedPaymentReplayTests(unittest.TestCase):
+    def setUp(self):
+        document=json.loads((FIXTURE.parent/"observed_failed_payment.json").read_text(encoding="utf-8"))
+        self.assertEqual(document["schema"],"qryptpath-sanitized-stripe-failed-payment-1")
+        self.case=document["case"]
+        self.binding=Binding(**self.case["binding"])
+        self.now=self.case["observed_at"]
+        self.prices={"professional":self.binding.price,"msp":"price_observed_msp"}
+        self.temp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.db=Path(self.temp.name)/"reconciliation.sqlite"
+
+    def reconcile(self,case):
+        adapter=SandboxAdapter(reader=RecordedReader(case),account=self.binding.account,
+            prices=self.prices,clock=lambda:self.now,monotonic=lambda:0)
+        return reconcile(self.db,self.binding,adapter=adapter,
+            expected_account=self.binding.account,clock=lambda:self.now)
+
+    def decision(self):
+        return authorize(self.db,self.binding,account=self.binding.account,prices=self.prices,
+                         tenant=self.binding.tenant,service="managed-reports",now=self.now)
+
+    def test_actual_failed_payment_replay_refuses_access(self):
+        o=self.case["objects"]
+        self.assertEqual(o["subscription"]["status"],"incomplete")
+        self.assertEqual(o["invoice"]["status"],"open")
+        self.assertEqual(o["invoice"]["amount_paid"],0)
+        self.assertEqual(o["payments"]["data"][0]["status"],"open")
+        self.assertEqual(o["intent"]["status"],"requires_payment_method")
+        self.assertEqual(o["intent"]["amount_received"],0)
+        self.assertFalse(self.reconcile(self.case)["committed"])
+        self.assertFalse(self.decision()["allowed"])
+
+    def test_synthetic_recovery_requires_new_complete_payment_evidence(self):
+        # Hypothetical paid response for the same binding; NOT a captured
+        # Stripe recovery or an actual renewal.
+        paid=deepcopy(self.case)
+        o=paid["objects"]
+        o["subscription"]["status"]="active"
+        o["invoice"].update(status="paid",amount_paid=2900,amount_remaining=0)
+        o["payments"]["data"][0].update(status="paid",amount_paid=2900)
+        o["intent"].update(status="succeeded",amount_received=2900,
+                           latest_charge="ch_synthetic_recovery")
+        o["charge"].update(id="ch_synthetic_recovery",status="succeeded",paid=True,
+                           captured=True,refunded=False,amount_refunded=0,disputed=False)
+        self.assertTrue(self.reconcile(paid)["committed"])
+        self.assertTrue(self.decision()["allowed"])
+        self.assertFalse(self.reconcile(self.case)["committed"])
+        self.assertFalse(self.decision()["allowed"])
+        incomplete=deepcopy(paid)
+        incomplete["objects"]["charge"]["captured"]=False
+        self.assertFalse(self.reconcile(incomplete)["committed"])
+        self.assertFalse(self.decision()["allowed"])
+        self.assertTrue(self.reconcile(paid)["committed"])
+        self.assertTrue(self.decision()["allowed"])
+
 if __name__=="__main__":unittest.main()
