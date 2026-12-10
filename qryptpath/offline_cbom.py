@@ -77,7 +77,7 @@ def build_cbom(register):
                     "properties":properties+[prop("reported-certificate-ref",ref("x509-certificate",d["certificate_sha256"]))]}
         # Failed observations and AD CS policy declarations are metadata, not
         # cryptographic assets; retain in metadata, not fabricated components.
-    declarations=[r for r in snapshot["rows"] if r["kind"] in ("adcs-template","tls-refused")]
+    declarations=[r for r in snapshot["rows"] if r["kind"] in ("adcs-template","tls-refused","application-unavailable")]
     return {"$schema":SCHEMA,"bomFormat":"CycloneDX","specVersion":"1.6","version":1,
             "metadata":{"tools":{"components":[{"type":"application","name":"QryptPath"}]},
                         "properties":[prop("tenant",register.tenant),prop("coverage","partial-reported-observations"),
