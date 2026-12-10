@@ -669,7 +669,7 @@ def build_desktop(root):
             choice=messagebox.askyesnocancel("Cartographie applicative Windows",
                 "Observer périodiquement les bibliothèques mappées par des applications explicitement sélectionnées du compte actuel ? "
                 "Les applications doivent être en cours d’exécution et correspondre chacune à un seul processus. "
-                "Une application absente ou ambiguë empêchera la validation du cycle. Aucune application ne sera lancée.",parent=parent)
+                "Une application fermée sera signalée comme non observée ; un processus ambigu ou inaccessible empêchera la validation du cycle. Aucune application ne sera lancée.",parent=parent)
             if choice is None or not active():return
             if choice:
                 selected=filedialog.askopenfilenames(parent=parent,title="Exécutables locaux autorisés",filetypes=[("Applications Windows","*.exe")])
@@ -794,7 +794,7 @@ def build_desktop(root):
                     return labels[t["kind"]]+" : "+t["path"]
                 sources="\n".join(describe(t) for t in scope["tasks"])
                 if any(t["kind"]=="windows-application-mappings" for t in scope["tasks"]):
-                    sources+="\nApplication absente ou ambiguë : cycle non validé."
+                    sources+="\nApplication fermée : observation indisponible. Application ambiguë ou inaccessible : cycle non validé."
                 if not messagebox.askyesno("Autoriser le démarrage immédiat" if start_now else "Autoriser l’inventaire périodique",
                     "Espace : "+str(workspace)+"\nOrganisation : "+scope["tenant"]+"\nMachine : "+scope["machine"]+
                     "\n\nSources sélectionnées :\n"+sources+"\n\nIntervalle : "+str(interval)+" secondes. "+
@@ -1033,7 +1033,7 @@ def build_desktop(root):
                 ttk.Label(frame,text="Alertes au moment de la collecte",font=("TkDefaultFont",11,"bold")).pack(anchor="w")
                 labels={"expired":"Certificats expirés","renewal-review":"Renouvellement à examiner",
                         "not-yet-valid":"Certificats pas encore valides","classical-review":"Cryptographie classique à examiner",
-                        "unknown-review":"Classification inconnue","observation-refused":"Observation refusée"}
+                        "unknown-review":"Classification inconnue","observation-refused":"Observation refusée","application-not-running":"Application non observée"}
                 table=ttk.Treeview(frame,columns=("condition","active","new","absent"),show="headings",height=7)
                 for col,label,width in (("condition","Condition",320),("active","Actives",90),("new","Nouvelles",90),("absent","Non réobservées",120)):
                     table.heading(col,text=label);table.column(col,width=width,minwidth=60)
