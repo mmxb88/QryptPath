@@ -1279,6 +1279,36 @@ if ($env:QRYPTPATH_ACL_TEST_MODE -eq 'inherited') {
         self.assertEqual(Path(result["secret"]).read_bytes(),original)
         print("OFFLINE_WORKSPACE_PROVISIONING_OK private_acl=true dpapi_verified=true no_overwrite=true no_collection=true no_task=true")
 
+    def test_native_windows_system_components(self):
+        from qryptpath.offline_crypto_components import (windows_system_inventory,parse_snapshot,row,WINDOWS_SYSTEM_NAMES)
+        from qryptpath.offline_collection import collect_manifest,parse_manifest
+        from qryptpath.offline_observation_register import encode
+        with self.assertRaises(PermissionError):windows_system_inventory()
+        for name,version in (("unreviewed.dll","10.0.1.2"),("bcrypt.dll","10x0x1x2")):
+            with self.assertRaises(ValueError):row("windows-system-file",name,version,"unknown")
+        raw=encode(dict(schema="qryptpath-local-collection-1",tenant="lab",machine="native",
+                        tasks=[dict(kind="windows-system-components")]))
+        self.assertEqual(parse_manifest(raw)["tasks"],[dict(kind="windows-system-components")])
+        if os.name!="nt":
+            with self.assertRaises(OSError):windows_system_inventory(authorized=True)
+            with self.assertRaises(ValueError):collect_manifest(raw,authorized=True)
+            return
+        report=windows_system_inventory(authorized=True)
+        names={r["name"] for r in report["rows"]}
+        self.assertTrue({"bcrypt.dll","crypt32.dll","ncrypt.dll"}<=names)
+        self.assertTrue(names<=WINDOWS_SYSTEM_NAMES)
+        self.assertTrue(all(r["architecture"]=="unknown" for r in report["rows"]))
+        parsed=parse_snapshot(encode(report))
+        self.assertFalse(parsed["usage_verified"])
+        self.assertFalse(parsed["vulnerability_assessed"])
+        register=collect_manifest(raw,authorized=True)
+        try:
+            rows=register.snapshot()["rows"]
+            self.assertEqual(len(rows),report["total"])
+            self.assertTrue(all(r["kind"]=="component" and r["identity"].startswith("windows-system-file:") for r in rows))
+        finally:register.clear()
+        print("OFFLINE_WINDOWS_SYSTEM_COMPONENTS_OK native_version_api=true fixed_allowlist=true no_usage_claim=true")
+
     def test_native_scheduled_inventory_start_and_cooperative_exit(self):
         if os.name!="nt":self.skipTest("native Windows Task Scheduler required")
         import time
