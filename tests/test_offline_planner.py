@@ -1109,7 +1109,7 @@ if ($env:QRYPTPATH_ACL_TEST_MODE -eq 'inherited') {
             destination=self.base/"new-workspace"
             password="synthetic wizard passphrase"
             fields=["lab","machine-a","new-workspace",password,password]
-            def wizard(answers,sources=(True,False,False,False,False,False),strings=None,files=()):
+            def wizard(answers,sources=(True,False,False,False,False,False,False),strings=None,files=()):
                 with patch("tkinter.messagebox.askyesno",side_effect=answers), \
                      patch("tkinter.messagebox.askyesnocancel",side_effect=sources), \
                      patch("tkinter.simpledialog.askstring",side_effect=fields if strings is None else strings), \
@@ -1119,7 +1119,7 @@ if ($env:QRYPTPATH_ACL_TEST_MODE -eq 'inherited') {
             with patch("qryptpath.offline_inventory_supervisor.create_windows_inventory_workspace",
                        return_value=dict(manifest=str(destination/"manifest.json"))) as create:
                 wizard([False]);create.assert_not_called()
-                wizard([True],sources=(False,False,False,False,False,False));create.assert_not_called()
+                wizard([True],sources=(False,False,False,False,False,False,False));create.assert_not_called()
                 wizard([True,False]);create.assert_not_called()
                 wizard([True],strings=fields[:-1]+["different"]);create.assert_not_called()
                 wizard([True,True]);create.assert_called_once()
@@ -1136,24 +1136,31 @@ if ($env:QRYPTPATH_ACL_TEST_MODE -eq 'inherited') {
                 create.reset_mock()
                 ssh=self.base/"selected.pub";ssh.write_bytes(b"synthetic public source")
                 cert=self.base/"selected.cer";cert.write_bytes(b"synthetic certificate source")
-                wizard([True,True],sources=(False,False,True,True,False,False),files=[(str(ssh),),(str(cert),)])
+                wizard([True,True],sources=(False,False,True,True,False,False,False),files=[(str(ssh),),(str(cert),)])
                 create.assert_called_once()
                 self.assertEqual(parse_manifest(create.call_args.args[1])["tasks"],
                     [dict(kind="ssh-public-keys",path=str(ssh.resolve())),
                      dict(kind="public-certificates",path=str(cert.resolve()))])
                 create.reset_mock()
-                wizard([True],sources=(False,False,True,False,False,False),files=[(str(self.csv),)])
+                wizard([True],sources=(False,False,True,False,False,False,False),files=[(str(self.csv),)])
                 create.assert_not_called()
                 dpkg=self.base/"status";dpkg.write_bytes(b"Package: openssl\n")
                 rpm=self.base/"packages.tsv";rpm.write_bytes(b"openssl\t3.0\tx86_64\n")
-                wizard([True,True],sources=(False,False,False,False,True,True),
+                wizard([True,True],sources=(False,False,False,False,True,True,False),
                        files=[(str(dpkg),),(str(rpm),)])
                 create.assert_called_once()
                 self.assertEqual(parse_manifest(create.call_args.args[1])["tasks"],
                     [dict(kind="dpkg",path=str(dpkg.resolve())),
                      dict(kind="rpm-tsv",path=str(rpm.resolve()))])
                 create.reset_mock()
-                wizard([True],sources=(False,False,False,False,False,True),files=[(str(self.csv),)])
+                wizard([True],sources=(False,False,False,False,False,True,False),files=[(str(self.csv),)])
+                create.assert_not_called()
+                wizard([True,True],sources=(False,False,False,False,False,False,True))
+                create.assert_called_once()
+                self.assertEqual(parse_manifest(create.call_args.args[1])["tasks"],
+                                 [dict(kind="windows-system-components")])
+                create.reset_mock()
+                wizard([True],sources=(True,False,False,False,False,False,None))
                 create.assert_not_called()
                 def revoke(*args,**kwargs):
                     app.lock()
@@ -1175,7 +1182,8 @@ if ($env:QRYPTPATH_ACL_TEST_MODE -eq 'inherited') {
             app=build_desktop(root)
             workspace=self.base/"activation-workspace"
             raw=encode(dict(schema="qryptpath-local-collection-1",tenant="lab",machine="machine-a",
-                            tasks=[dict(kind="windows-certificates",location="CurrentUser",store="My")]))
+                            tasks=[dict(kind="windows-certificates",location="CurrentUser",store="My"),
+                                   dict(kind="windows-system-components")]))
             create_windows_inventory_workspace(workspace,raw,"synthetic activation passphrase",authorized=True)
             def activate(answer):
                 with patch("tkinter.filedialog.askdirectory",return_value=str(workspace)), \
