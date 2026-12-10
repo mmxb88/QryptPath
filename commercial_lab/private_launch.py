@@ -61,7 +61,7 @@ def config(raw):
     return d,bindings
 
 @contextmanager
-def workspace(path, *, require_webhook=True):
+def workspace(path, *, require_webhook=True, include_prices=False):
     if not sys.platform.startswith("linux"):
         raise ValueError("private launcher requires Linux")
     import fcntl
@@ -94,8 +94,10 @@ def workspace(path, *, require_webhook=True):
                 if name=="billing.sqlite":raise
             else:
                 os.close(check)
-        yield dict(database=root/"billing.sqlite",secret=secret,account=d["account"],
-                   bindings=bindings,adapter=adapter,port=d["port"])
+        result=dict(database=root/"billing.sqlite",secret=secret,account=d["account"],
+                    bindings=bindings,adapter=adapter,port=d["port"])
+        if include_prices:result["prices"]=dict(d["prices"])
+        yield result
     finally:
         if lock is not None:os.close(lock)
         os.close(fd)
