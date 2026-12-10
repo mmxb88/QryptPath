@@ -37,6 +37,10 @@ class LocalAccess:
         self._active=False
         self._closed=False
 
+    @property
+    def account(self):
+        return self._account
+
     def open(self):
         with self._lock:
             if self._closed or self._stop.is_set() or self._active:
