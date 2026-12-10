@@ -21,6 +21,7 @@ def conditions(register,as_of,renewal_days=90):
         if a["risk"] in ("classical-review","unknown-review"):
             found.add((*key,a["risk"]))
         if r["kind"]=="tls-refused":found.add((*key,"observation-refused"))
+        if r["kind"]=="application-unavailable":found.add((*key,"application-not-running"))
     return found
 
 def alert_summary(current,as_of,*,previous=None,previous_as_of=None,renewal_days=90):
