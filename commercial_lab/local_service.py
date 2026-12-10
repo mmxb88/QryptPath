@@ -11,11 +11,12 @@ import threading
 import time
 from .reconciliation_dispatch import Dispatcher
 from .reconciliation import invalidate_account
+from .local_access import LocalAccess
 from .webhook_http import create_server
 
 def run_local(database, *, secret, account, bindings, adapter, stop,
               port=0, clock=lambda:int(time.time()), interval=1,
-              on_ready=None):
+              on_ready=None, access_prices=None, on_access_ready=None):
     """Run a foreground dispatcher and a concurrent loopback receiver.
 
     Readiness reports the bound local address, not Stripe connectivity.
@@ -28,6 +29,10 @@ def run_local(database, *, secret, account, bindings, adapter, stop,
         raise ValueError("invalid service lifecycle")
     dispatcher=Dispatcher(database,bindings=bindings,adapter=adapter,
                           account=account,clock=clock)
+    if (access_prices is None)!=(on_access_ready is None) or (on_access_ready is not None and not callable(on_access_ready)):
+        raise ValueError("invalid process access configuration")
+    access=None if access_prices is None else LocalAccess(
+        database,account=account,bindings=bindings,prices=access_prices,stop=stop,clock=clock)
     if stop.is_set():
         return {"stopped":True,"passes":0,"laboratory_only":True}
     failures=[]
@@ -46,6 +51,9 @@ def run_local(database, *, secret, account, bindings, adapter, stop,
             thread=threading.Thread(target=receiver,name="qryptpath-local-webhook",daemon=True)
             thread.start()
             try:
+                if access is not None:
+                    access.open()
+                    on_access_ready(access)
                 if on_ready is not None:
                     on_ready(server.server_address)
                 while not stop.is_set():
@@ -60,5 +68,6 @@ def run_local(database, *, secret, account, bindings, adapter, stop,
             if failures:
                 raise RuntimeError("local receiver failed")
     finally:
+        if access is not None:access.close()
         invalidate_account(database,account=account)
     return {"stopped":True,"passes":passes,"laboratory_only":True}
