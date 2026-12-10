@@ -666,6 +666,34 @@ def build_desktop(root):
                 "Lecture seule des métadonnées ; aucun chargement de ces bibliothèques, aucune preuve d’utilisation applicative.",parent=parent)
             if choice is None or not active():return
             if choice:tasks.append(dict(kind="windows-system-components"))
+            choice=messagebox.askyesnocancel("Cartographie applicative Windows",
+                "Observer périodiquement les bibliothèques mappées par des applications explicitement sélectionnées du compte actuel ? "
+                "Les applications doivent être en cours d’exécution et correspondre chacune à un seul processus. "
+                "Une application absente ou ambiguë empêchera la validation du cycle. Aucune application ne sera lancée.",parent=parent)
+            if choice is None or not active():return
+            if choice:
+                selected=filedialog.askopenfilenames(parent=parent,title="Exécutables locaux autorisés",filetypes=[("Applications Windows","*.exe")])
+                if not selected or not active():return
+                aliases=set();paths=set()
+                try:
+                    from .offline_inventory_supervisor import ordinary
+                    import stat
+                    for filename in selected:
+                        candidate=Path(str(local_path(filename)))
+                        ordinary(candidate,stat.S_ISREG)
+                        if candidate.suffix.lower()!=".exe":raise ValueError("executable required")
+                        resolved=str(candidate.resolve(strict=True))
+                        if resolved.casefold() in paths:raise ValueError("duplicate application")
+                        paths.add(resolved.casefold())
+                        alias=simpledialog.askstring("Alias applicatif","Identifiant unique pour "+resolved,parent=parent)
+                        if alias is None or not active():return
+                        identifier(alias)
+                        if alias.casefold() in aliases:raise ValueError("duplicate application alias")
+                        aliases.add(alias.casefold())
+                        tasks.append(dict(kind="windows-application-mappings",path=resolved,alias=alias))
+                        if len(tasks)>MAX_TASKS:raise ValueError("source limit")
+                except (OSError,ValueError,TypeError):
+                    self.status.set("Application refusée : exécutable local ordinaire, alias unique et 32 sources au maximum.");return
             if len(tasks)>MAX_TASKS:
                 self.status.set("Limite de 32 sources dépassée ; espace non créé.");return
             if not tasks:
@@ -737,13 +765,13 @@ def build_desktop(root):
                 import stat
                 for task in scope["tasks"]:
                     if task["kind"] in ("windows-certificates","windows-system-components"):continue
-                    if task["kind"] not in ("ssh-public-keys","public-certificates","dpkg","rpm-tsv"):
+                    if task["kind"] not in ("ssh-public-keys","public-certificates","dpkg","rpm-tsv","windows-application-mappings"):
                         raise ValueError("unsupported simplified workspace scope")
                     candidate=Path(str(local_path(task["path"])))
                     ordinary(candidate,stat.S_ISREG)
                     kind=task["kind"]
                     allowed={"ssh-public-keys":(".pub",),"public-certificates":(".pem",".cer",".crt",".der"),
-                             "dpkg":(".txt",),"rpm-tsv":(".tsv",)}[kind]
+                             "dpkg":(".txt",),"rpm-tsv":(".tsv",),"windows-application-mappings":(".exe",)}[kind]
                     if candidate.suffix.lower() not in allowed and not (kind=="dpkg" and candidate.name=="status"):
                         raise ValueError("selected source format required")
                 if stop_requested(history):
@@ -762,8 +790,11 @@ def build_desktop(root):
                 def describe(t):
                     if t["kind"]=="windows-certificates":return t["location"]+" / "+t["store"]
                     if t["kind"]=="windows-system-components":return "Windows : versions des sept DLL cryptographiques système prédéfinies"
+                    if t["kind"]=="windows-application-mappings":return "Application "+t["alias"]+" : "+t["path"]+" (processus unique du même compte requis ; aucune exécution)"
                     return labels[t["kind"]]+" : "+t["path"]
                 sources="\n".join(describe(t) for t in scope["tasks"])
+                if any(t["kind"]=="windows-application-mappings" for t in scope["tasks"]):
+                    sources+="\nApplication absente ou ambiguë : cycle non validé."
                 if not messagebox.askyesno("Autoriser le démarrage immédiat" if start_now else "Autoriser l’inventaire périodique",
                     "Espace : "+str(workspace)+"\nOrganisation : "+scope["tenant"]+"\nMachine : "+scope["machine"]+
                     "\n\nSources sélectionnées :\n"+sources+"\n\nIntervalle : "+str(interval)+" secondes. "+
