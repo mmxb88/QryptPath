@@ -37,6 +37,17 @@ def compare(previous,current):
             out.setdefault(k,set()).add(encode(detail))
         return out
     a=index(previous);b=index(current)
+    unavailable={(r["machine"],r["identity"]) for reg in (previous,current)
+                 for r in reg.snapshot()["rows"] if r["kind"]=="application-unavailable"}
+    # A coverage gap is neither removal nor a newly observed dependency
+    # upon resumption. Compare only mappings observed on both sides.
+    def comparable(key):
+        machine,kind,identity=key
+        if kind=="application-unavailable":return False
+        if kind=="mapping" and (machine,identity.rsplit(":",1)[0]) in unavailable:return False
+        return True
+    a={k:v for k,v in a.items() if comparable(k)}
+    b={k:v for k,v in b.items() if comparable(k)}
     return dict(newly_observed=len(b.keys()-a.keys()),not_reobserved=len(a.keys()-b.keys()),
                 changed=sum(a[k]!=b[k] for k in a.keys()&b.keys()),
                 unchanged=sum(a[k]==b[k] for k in a.keys()&b.keys()),
