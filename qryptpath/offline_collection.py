@@ -11,7 +11,7 @@ from .core import identifier
 from .offline_planner import read_selected_file
 from .offline_observation_register import ObservationRegister,encode
 from .offline_register_crypto import save_register
-from .offline_crypto_components import python_inventory,read_dpkg,read_rpm
+from .offline_crypto_components import python_inventory,read_dpkg,read_rpm,windows_system_inventory
 from .offline_public_certificates import collect_file as collect_cert
 from .offline_ssh_keys import collect_file as collect_ssh
 from .offline_acquisition import CertificateAcquisition
@@ -23,6 +23,7 @@ MAX_TASKS=32
 MAX_MANIFEST=65536
 FIELDS={
     "python":set(),
+    "windows-system-components":set(),
     "dpkg":{"path"},
     "rpm-tsv":{"path"},
     "tls-endpoints":{"endpoints"},
@@ -67,12 +68,13 @@ def collect_manifest(raw,*,authorized=False):
     if authorized is not True:raise PermissionError("explicit collection authorization required")
     d=parse_manifest(raw)
     # Validate all platform-specific tasks before any collection.
-    if any(t["kind"] in ("windows-certificates","windows-pki") for t in d["tasks"]) and sys.platform!="win32":raise ValueError("Windows collector unavailable")
+    if any(t["kind"] in ("windows-certificates","windows-pki","windows-system-components") for t in d["tasks"]) and sys.platform!="win32":raise ValueError("Windows collector unavailable")
     register=ObservationRegister(d["tenant"])
     try:
         for t in d["tasks"]:
             kind=t["kind"]
             if kind=="python":result=python_inventory(authorized=True)
+            elif kind=="windows-system-components":result=windows_system_inventory(authorized=True)
             elif kind=="dpkg":result=read_dpkg(t["path"],authorized=True)
             elif kind=="rpm-tsv":result=read_rpm(t["path"],authorized=True)
             elif kind=="tls-endpoints":
