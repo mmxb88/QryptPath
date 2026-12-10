@@ -1,0 +1,59 @@
+"""Explicit foreground lifecycle for the local billing laboratory.
+
+No installation, startup registration, tunnel, public interface or live
+billing. A trusted operator must supply private storage and a test adapter.
+The caller owns the stop event and must run one instance per database.
+Stop is cooperative: a blocked provider call cannot be forcibly canceled.
+Persisted decisions still follow their original freshness limit; stopping
+this lab does not itself revoke them.
+"""
+import threading
+import time
+from .reconciliation_dispatch import Dispatcher
+from .webhook_http import create_server
+
+def run_local(database, *, secret, account, bindings, adapter, stop,
+              port=0, clock=lambda:int(time.time()), interval=1,
+              on_ready=None):
+    """Run a foreground dispatcher and a concurrent loopback receiver.
+
+    Readiness reports the bound local address, not Stripe connectivity.
+    Unexpected dispatcher or receiver failures stop the service and surface
+    to the caller. No success result is returned until the receiver exits.
+    """
+    if (not isinstance(stop,threading.Event)
+            or type(interval) not in (int,float) or not 0.01<=interval<=5
+            or (on_ready is not None and not callable(on_ready))):
+        raise ValueError("invalid service lifecycle")
+    dispatcher=Dispatcher(database,bindings=bindings,adapter=adapter,
+                          account=account,clock=clock)
+    if stop.is_set():
+        return {"stopped":True,"passes":0,"laboratory_only":True}
+    failures=[]
+    passes=0
+    with create_server(database,secret=secret,account=account,port=port,clock=clock) as server:
+        server.timeout=0.1
+        def receiver():
+            try:
+                while not stop.is_set():
+                    server.handle_request()
+            except Exception:
+                failures.append("receiver-failed")
+                stop.set()
+        thread=threading.Thread(target=receiver,name="qryptpath-local-webhook",daemon=True)
+        thread.start()
+        try:
+            if on_ready is not None:
+                on_ready(server.server_address)
+            while not stop.is_set():
+                dispatcher.run_pass()
+                passes+=1
+                stop.wait(interval)
+        finally:
+            stop.set()
+            thread.join(timeout=8)
+            if thread.is_alive():
+                raise RuntimeError("local receiver did not stop")
+        if failures:
+            raise RuntimeError("local receiver failed")
+    return {"stopped":True,"passes":passes,"laboratory_only":True}
