@@ -61,7 +61,7 @@ def config(raw):
     return d,bindings
 
 @contextmanager
-def workspace(path):
+def workspace(path, *, require_webhook=True):
     if not sys.platform.startswith("linux"):
         raise ValueError("private launcher requires Linux")
     import fcntl
@@ -78,9 +78,11 @@ def workspace(path):
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         d,bindings=config(read_private(fd,"config.json",65536))
         key=read_private(fd,"stripe-read.key",512).decode("ascii").strip()
-        secret=read_private(fd,"webhook.secret",512).strip()
-        if not secret.startswith(b"whsec_") or not 24<=len(secret)<=256:
-            raise ValueError("test webhook signing secret required")
+        secret=None
+        if require_webhook:
+            secret=read_private(fd,"webhook.secret",512).strip()
+            if not secret.startswith(b"whsec_") or not 24<=len(secret)<=256:
+                raise ValueError("test webhook signing secret required")
         reader=RestrictedReader(key)
         adapter=SandboxAdapter(reader=reader,account=d["account"],prices=d["prices"])
         if any(b.price not in d["prices"].values() for b in bindings):
@@ -101,7 +103,9 @@ def workspace(path):
 def main(argv=None):
     p=argparse.ArgumentParser(description="QryptPath local sandbox laboratory")
     p.add_argument("--workspace",required=True)
-    p.add_argument("--check-only",action="store_true",help="Verify sandbox bindings without opening an HTTP listener")
+    modes=p.add_mutually_exclusive_group()
+    modes.add_argument("--check-only",action="store_true",help="Verify sandbox bindings without opening an HTTP listener")
+    modes.add_argument("--probe-only",action="store_true",help="Read full sandbox payment chains without opening a listener")
     args=p.parse_args(argv)
     stop=threading.Event()
     def request_stop(signum,frame):
@@ -110,7 +114,11 @@ def main(argv=None):
     try:
         for sig in (signal.SIGINT,signal.SIGTERM):
             previous[sig]=signal.signal(sig,request_stop)
-        with workspace(args.workspace) as cfg:
+        with workspace(args.workspace,require_webhook=not (args.check_only or args.probe_only)) as cfg:
+            if args.probe_only:
+                result=cfg["adapter"].probe(cfg["bindings"])
+                print(json.dumps(result,sort_keys=True),flush=True)
+                return 3 if result["unresolved"] else 0
             cfg["adapter"].preflight(cfg["bindings"])
             print("QRYPTPATH_TEST_PREFLIGHT_OK",flush=True)
             if not args.check_only and not stop.is_set():
