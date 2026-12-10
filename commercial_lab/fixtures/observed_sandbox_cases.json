@@ -1,0 +1,296 @@
+{
+  "schema": "qryptpath-sanitized-stripe-observations-1",
+  "provenance": "Actual authenticated Taskora sandbox connector GET responses, minimum relevant fields only; all resource IDs replaced, dates translated to synthetic period; not signed webhook or atomic snapshot.",
+  "cases": [
+    {
+      "tier": "professional",
+      "expected_amount": 2900,
+      "observed_at": 1800000060,
+      "binding": {
+        "account": "acct_observed_lab",
+        "tenant": "tenant_observed_professional",
+        "customer": "cus_observed_professional",
+        "subscription": "sub_observed_professional",
+        "price": "price_observed_professional"
+      },
+      "expected_allowed": false,
+      "objects": {
+        "subscription": {
+          "id": "sub_observed_professional",
+          "object": "subscription",
+          "livemode": false,
+          "status": "active",
+          "customer": "cus_observed_professional",
+          "currency": "cad",
+          "latest_invoice": "in_observed_professional",
+          "cancel_at_period_end": true,
+          "items": {
+            "has_more": false,
+            "data": [
+              {
+                "id": "si_observed_professional",
+                "object": "subscription_item",
+                "subscription": "sub_observed_professional",
+                "quantity": 1,
+                "current_period_start": 1800000000,
+                "current_period_end": 1802678400,
+                "price": {
+                  "id": "price_observed_professional",
+                  "object": "price",
+                  "livemode": false,
+                  "currency": "cad",
+                  "unit_amount": 2900,
+                  "type": "recurring",
+                  "billing_scheme": "per_unit",
+                  "product": "prod_observed_professional",
+                  "recurring": {
+                    "interval": "month",
+                    "interval_count": 1,
+                    "usage_type": "licensed"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "invoice": {
+          "id": "in_observed_professional",
+          "object": "invoice",
+          "livemode": false,
+          "status": "paid",
+          "customer": "cus_observed_professional",
+          "currency": "cad",
+          "amount_due": 2900,
+          "amount_paid": 2900,
+          "amount_remaining": 0,
+          "parent": {
+            "type": "subscription_details",
+            "subscription_details": {
+              "subscription": "sub_observed_professional"
+            }
+          },
+          "lines": {
+            "has_more": false,
+            "data": [
+              {
+                "id": "il_observed_professional",
+                "object": "line_item",
+                "amount": 2900,
+                "currency": "cad",
+                "quantity": 1,
+                "period": {
+                  "end": 1802678400,
+                  "start": 1800000000
+                },
+                "parent": {
+                  "type": "subscription_item_details",
+                  "subscription_item_details": {
+                    "subscription": "sub_observed_professional",
+                    "subscription_item": "si_observed_professional",
+                    "proration": false
+                  }
+                },
+                "pricing": {
+                  "type": "price_details",
+                  "price_details": {
+                    "price": "price_observed_professional",
+                    "product": "prod_observed_professional"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "payments": {
+          "has_more": false,
+          "data": [
+            {
+              "id": "inpay_observed_professional",
+              "object": "invoice_payment",
+              "invoice": "in_observed_professional",
+              "livemode": false,
+              "status": "paid",
+              "currency": "cad",
+              "amount_paid": 2900,
+              "payment": {
+                "payment_intent": "pi_observed_professional",
+                "type": "payment_intent"
+              }
+            }
+          ]
+        },
+        "intent": {
+          "id": "pi_observed_professional",
+          "object": "payment_intent",
+          "livemode": false,
+          "status": "succeeded",
+          "customer": "cus_observed_professional",
+          "currency": "cad",
+          "amount": 2900,
+          "amount_received": 2900,
+          "latest_charge": "ch_observed_professional"
+        },
+        "charge": {
+          "id": "ch_observed_professional",
+          "object": "charge",
+          "livemode": false,
+          "status": "succeeded",
+          "customer": "cus_observed_professional",
+          "currency": "cad",
+          "amount": 2900,
+          "payment_intent": "pi_observed_professional",
+          "paid": true,
+          "captured": true,
+          "refunded": true,
+          "amount_refunded": 2900,
+          "disputed": false
+        }
+      }
+    },
+    {
+      "tier": "msp",
+      "expected_amount": 9900,
+      "observed_at": 1800000060,
+      "binding": {
+        "account": "acct_observed_lab",
+        "tenant": "tenant_observed_msp",
+        "customer": "cus_observed_msp",
+        "subscription": "sub_observed_msp",
+        "price": "price_observed_msp"
+      },
+      "expected_allowed": false,
+      "objects": {
+        "subscription": {
+          "id": "sub_observed_msp",
+          "object": "subscription",
+          "livemode": false,
+          "status": "canceled",
+          "customer": "cus_observed_msp",
+          "currency": "cad",
+          "latest_invoice": "in_observed_msp",
+          "cancel_at_period_end": false,
+          "items": {
+            "has_more": false,
+            "data": [
+              {
+                "id": "si_observed_msp",
+                "object": "subscription_item",
+                "subscription": "sub_observed_msp",
+                "quantity": 1,
+                "current_period_start": 1800000000,
+                "current_period_end": 1802678400,
+                "price": {
+                  "id": "price_observed_msp",
+                  "object": "price",
+                  "livemode": false,
+                  "currency": "cad",
+                  "unit_amount": 9900,
+                  "type": "recurring",
+                  "billing_scheme": "per_unit",
+                  "product": "prod_observed_msp",
+                  "recurring": {
+                    "interval": "month",
+                    "interval_count": 1,
+                    "usage_type": "licensed"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "invoice": {
+          "id": "in_observed_msp",
+          "object": "invoice",
+          "livemode": false,
+          "status": "paid",
+          "customer": "cus_observed_msp",
+          "currency": "cad",
+          "amount_due": 9900,
+          "amount_paid": 9900,
+          "amount_remaining": 0,
+          "parent": {
+            "type": "subscription_details",
+            "subscription_details": {
+              "subscription": "sub_observed_msp"
+            }
+          },
+          "lines": {
+            "has_more": false,
+            "data": [
+              {
+                "id": "il_observed_msp",
+                "object": "line_item",
+                "amount": 9900,
+                "currency": "cad",
+                "quantity": 1,
+                "period": {
+                  "end": 1802678400,
+                  "start": 1800000000
+                },
+                "parent": {
+                  "type": "subscription_item_details",
+                  "subscription_item_details": {
+                    "subscription": "sub_observed_msp",
+                    "subscription_item": "si_observed_msp",
+                    "proration": false
+                  }
+                },
+                "pricing": {
+                  "type": "price_details",
+                  "price_details": {
+                    "price": "price_observed_msp",
+                    "product": "prod_observed_msp"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "payments": {
+          "has_more": false,
+          "data": [
+            {
+              "id": "inpay_observed_msp",
+              "object": "invoice_payment",
+              "invoice": "in_observed_msp",
+              "livemode": false,
+              "status": "paid",
+              "currency": "cad",
+              "amount_paid": 9900,
+              "payment": {
+                "payment_intent": "pi_observed_msp",
+                "type": "payment_intent"
+              }
+            }
+          ]
+        },
+        "intent": {
+          "id": "pi_observed_msp",
+          "object": "payment_intent",
+          "livemode": false,
+          "status": "succeeded",
+          "customer": "cus_observed_msp",
+          "currency": "cad",
+          "amount": 9900,
+          "amount_received": 9900,
+          "latest_charge": "ch_observed_msp"
+        },
+        "charge": {
+          "id": "ch_observed_msp",
+          "object": "charge",
+          "livemode": false,
+          "status": "succeeded",
+          "customer": "cus_observed_msp",
+          "currency": "cad",
+          "amount": 9900,
+          "payment_intent": "pi_observed_msp",
+          "paid": true,
+          "captured": true,
+          "refunded": false,
+          "amount_refunded": 0,
+          "disputed": false
+        }
+      }
+    }
+  ]
+}
