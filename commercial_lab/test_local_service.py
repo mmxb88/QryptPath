@@ -102,4 +102,36 @@ class LifecycleTests(unittest.TestCase):
             run_local(self.db,**config,on_ready=self.on_ready)
         self.assertFalse(self.ready.is_set())
 
+    def test_shutdown_revokes_previously_valid_grant(self):
+        self.start()
+        self.wait_until(self.allowed)
+        self.shutdown()
+        self.assertIsNone(self.error)
+        self.assertFalse(self.allowed())
+
+    def test_startup_clears_old_grants_even_if_listener_fails(self):
+        from commercial_lab.reconciliation import begin,finish
+        g=begin(self.db,self.binding,now=NOW)
+        finish(self.db,self.binding,g,self.adapter.fetch(self.binding),now=NOW)
+        self.assertTrue(self.allowed())
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1",0))
+            listener.listen()
+            with self.assertRaises(OSError):
+                run_local(self.db,**self.config(),port=listener.getsockname()[1])
+        self.assertFalse(self.allowed())
+
+    def test_fatal_failure_clears_other_registered_grants(self):
+        from commercial_lab.reconciliation import begin,finish
+        other=Binding(ACCOUNT,"tenant_b","cus_b","sub_b","price_pro_lab")
+        g=begin(self.db,other,now=NOW)
+        finish(self.db,other,g,self.adapter.fetch(other),now=NOW)
+        def fail(binding):raise RuntimeError("fatal provider failure")
+        self.adapter.fetch=fail
+        with self.assertRaises(RuntimeError):
+            run_local(self.db,**self.config())
+        self.assertFalse(authorize(self.db,other,account=ACCOUNT,tenant=other.tenant,
+            prices={"professional":other.price,"msp":"price_msp_lab"},
+            service="managed-reports",now=NOW)["allowed"])
+
 if __name__=="__main__":unittest.main()
