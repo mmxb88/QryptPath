@@ -24,6 +24,7 @@ MAX_MANIFEST=65536
 FIELDS={
     "python":set(),
     "windows-system-components":set(),
+    "windows-application-mappings":{"path","alias"},
     "dpkg":{"path"},
     "rpm-tsv":{"path"},
     "tls-endpoints":{"endpoints"},
@@ -42,6 +43,7 @@ def parse_manifest(raw):
     if type(tasks) is not list or not 1<=len(tasks)<=MAX_TASKS:raise ValueError("task count")
     seen=set()
     tls_seen=set()
+    application_aliases=set()
     for t in tasks:
         if type(t) is not dict or type(t.get("kind")) is not str or t["kind"] not in FIELDS or set(t)!={"kind"}|FIELDS[t["kind"]]:raise ValueError("unsupported task")
         if "path" in t:
@@ -50,6 +52,15 @@ def parse_manifest(raw):
                 raise ValueError("explicit absolute local path required")
             if ".." in Path(p).parts:raise ValueError("parent traversal refused")
         if t["kind"] in ("windows-certificates","windows-pki") and (t["location"] not in ("CurrentUser","LocalMachine") or t["store"] not in ("My","CA","Root")):raise ValueError("unsupported store")
+        if t["kind"]=="windows-application-mappings":
+            from pathlib import PureWindowsPath
+            import re
+            p=PureWindowsPath(t["path"])
+            if not p.is_absolute() or not re.fullmatch("[A-Za-z]:",p.drive) or p.suffix.lower()!=".exe":
+                raise ValueError("explicit Windows executable required")
+            alias=identifier(t["alias"])
+            if alias.casefold() in application_aliases:raise ValueError("duplicate application alias")
+            application_aliases.add(alias.casefold())
         if t["kind"]=="tls-endpoints":
             endpoints=t["endpoints"]
             if type(endpoints) is not list or not 1<=len(endpoints)<=MAX_ENDPOINTS:raise ValueError("bounded explicit TLS list required")
@@ -68,13 +79,16 @@ def collect_manifest(raw,*,authorized=False):
     if authorized is not True:raise PermissionError("explicit collection authorization required")
     d=parse_manifest(raw)
     # Validate all platform-specific tasks before any collection.
-    if any(t["kind"] in ("windows-certificates","windows-pki","windows-system-components") for t in d["tasks"]) and sys.platform!="win32":raise ValueError("Windows collector unavailable")
+    if any(t["kind"] in ("windows-certificates","windows-pki","windows-system-components","windows-application-mappings") for t in d["tasks"]) and sys.platform!="win32":raise ValueError("Windows collector unavailable")
     register=ObservationRegister(d["tenant"])
     try:
         for t in d["tasks"]:
             kind=t["kind"]
             if kind=="python":result=python_inventory(authorized=True)
             elif kind=="windows-system-components":result=windows_system_inventory(authorized=True)
+            elif kind=="windows-application-mappings":
+                from .offline_windows_mappings import collect_windows_application
+                result=collect_windows_application(t["path"],t["alias"],authorized=True)
             elif kind=="dpkg":result=read_dpkg(t["path"],authorized=True)
             elif kind=="rpm-tsv":result=read_rpm(t["path"],authorized=True)
             elif kind=="tls-endpoints":
