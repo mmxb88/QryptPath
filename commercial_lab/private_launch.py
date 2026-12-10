@@ -101,6 +101,7 @@ def workspace(path):
 def main(argv=None):
     p=argparse.ArgumentParser(description="QryptPath local sandbox laboratory")
     p.add_argument("--workspace",required=True)
+    p.add_argument("--check-only",action="store_true",help="Verify sandbox bindings without opening an HTTP listener")
     args=p.parse_args(argv)
     stop=threading.Event()
     def request_stop(signum,frame):
@@ -110,7 +111,10 @@ def main(argv=None):
         for sig in (signal.SIGINT,signal.SIGTERM):
             previous[sig]=signal.signal(sig,request_stop)
         with workspace(args.workspace) as cfg:
-            run_local(**cfg,stop=stop,on_ready=lambda address:print("QRYPTPATH_TEST_LOOPBACK_READY",flush=True))
+            cfg["adapter"].preflight(cfg["bindings"])
+            print("QRYPTPATH_TEST_PREFLIGHT_OK",flush=True)
+            if not args.check_only and not stop.is_set():
+                run_local(**cfg,stop=stop,on_ready=lambda address:print("QRYPTPATH_TEST_LOOPBACK_READY",flush=True))
         return 0
     except (OSError,ValueError,RuntimeError,TypeError):
         print("QRYPTPATH_TEST_SERVICE_REFUSED",file=sys.stderr)
