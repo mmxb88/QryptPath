@@ -25,5 +25,5 @@ jobs:
         working-directory: source
         run: |
           set -eu
-          python3 -B -m unittest commercial_lab.test_entitlements commercial_lab.test_webhook_inbox commercial_lab.test_reconciliation -v
+          python3 -B -m unittest commercial_lab.test_entitlements commercial_lab.test_webhook_inbox commercial_lab.test_reconciliation commercial_lab.test_provider_worker -v
           echo COMMERCIAL_ENTITLEMENT_LAB_OK synthetic_only=true no_provider_calls=true no_live_payments=true
