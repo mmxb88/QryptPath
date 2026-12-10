@@ -74,6 +74,56 @@ class SandboxAdapter:
         self._clock=clock
         self._monotonic=monotonic
 
+    def preflight(self,bindings):
+        """Check configured test account and exact subscription bindings.
+
+        GET only. No payment evidence is produced and no rights are granted.
+        A canceled or incomplete subscription can be a valid test fixture.
+        A successful result does not establish the API key's write permissions.
+        """
+        from .reconciliation import scope
+        from .reconciliation_dispatch import MAX_BINDINGS
+        if type(bindings) not in (list,tuple) or not 1<=len(bindings)<=MAX_BINDINGS:
+            raise ValueError("invalid preflight registry")
+        for binding in bindings:
+            scope(binding,0)
+            require(binding.account==self.account and binding.price in self._amounts)
+        for field in ("tenant","customer","subscription"):
+            require(len({getattr(b,field) for b in bindings})==len(bindings))
+        deadline=self._monotonic()+MAX_FETCH_SECONDS
+        def get(path):
+            remaining=deadline-self._monotonic()
+            require(remaining>0)
+            data=self._reader.get(path,timeout=min(5,remaining))
+            require(self._monotonic()<=deadline and type(data) is dict)
+            return data
+        def check_account():
+            a=get("/v1/account")
+            require(a.get("object")=="account" and a.get("id")==self.account)
+        try:
+            check_account()
+            for binding in bindings:
+                s=get("/v1/subscriptions/"+identifier(binding.subscription,"sub_"))
+                require(s.get("object")=="subscription" and s.get("id")==binding.subscription
+                        and s.get("livemode") is False and s.get("customer")==binding.customer
+                        and s.get("currency")=="cad")
+                item=one(s["items"])
+                require(item["object"]=="subscription_item" and item["subscription"]==binding.subscription
+                        and type(item["quantity"]) is int and item["quantity"]==1)
+                p=item["price"]
+                require(p["object"]=="price" and p["id"]==binding.price
+                        and p["livemode"] is False and p["currency"]=="cad"
+                        and p["type"]=="recurring" and p["billing_scheme"]=="per_unit"
+                        and type(p["unit_amount"]) is int and p["unit_amount"]==self._amounts[binding.price]
+                        and p["recurring"]["interval"]=="month"
+                        and type(p["recurring"]["interval_count"]) is int
+                        and p["recurring"]["interval_count"]==1
+                        and p["recurring"]["usage_type"]=="licensed")
+            check_account()
+        except (KeyError,TypeError,AttributeError,IndexError) as exc:
+            raise ValueError("incomplete sandbox preflight") from None
+        return {"checked":len(bindings),"laboratory_only":True}
+
     def fetch(self,binding):
         if type(binding) is not Binding or binding.account!=self.account or binding.price not in self._amounts:
             raise ValueError("sandbox binding refused")
