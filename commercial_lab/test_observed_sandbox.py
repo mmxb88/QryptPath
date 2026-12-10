@@ -116,4 +116,33 @@ class FailedPaymentReplayTests(unittest.TestCase):
         self.assertTrue(self.reconcile(paid)["committed"])
         self.assertTrue(self.decision()["allowed"])
 
+class PositivePaymentReplayTests(unittest.TestCase):
+    def test_real_sandbox_paid_chain_eligible_until_period_end(self):
+        document=json.loads((FIXTURE.parent/"observed_positive_payment.json").read_text(encoding="utf-8"))
+        self.assertEqual(document["schema"],"qryptpath-sanitized-stripe-positive-payment-1")
+        c=document["case"]
+        b=Binding(**c["binding"])
+        now=c["observed_at"]
+        prices={"professional":b.price,"msp":"price_observed_msp"}
+        o=c["objects"]
+        self.assertEqual(o["subscription"]["status"],"active")
+        self.assertIs(o["subscription"]["cancel_at_period_end"],True)
+        self.assertEqual(o["invoice"]["amount_paid"],2900)
+        self.assertIs(o["charge"]["refunded"],False)
+        reader=RecordedReader(c)
+        adapter=SandboxAdapter(reader=reader,account=b.account,prices=prices,
+                               clock=lambda:now,monotonic=lambda:0)
+        with tempfile.TemporaryDirectory() as root:
+            db=Path(root)/"reconciliation.sqlite"
+            self.assertTrue(reconcile(db,b,adapter=adapter,expected_account=b.account,
+                                      clock=lambda:now)["committed"])
+            def decision(service="managed-reports",tenant=b.tenant,at=now):
+                return authorize(db,b,account=b.account,prices=prices,tenant=tenant,
+                                 service=service,now=at)
+            self.assertTrue(decision()["allowed"])
+            self.assertFalse(decision(service="fleet-supervision")["allowed"])
+            self.assertFalse(decision(tenant="tenant_other")["allowed"])
+            self.assertFalse(decision(at=now+121)["allowed"])
+            self.assertFalse(decision(at=o["invoice"]["lines"]["data"][0]["period"]["end"])["allowed"])
+
 if __name__=="__main__":unittest.main()
