@@ -32,26 +32,38 @@ CSS="""*{box-sizing:border-box}body{margin:0;background:#101722;color:#e7eef8;fo
 JS="""'use strict';
 const $=id=>document.getElementById(id);
 const buttons=['report','fleet','portfolio','logout'].map($);
+let generation=0;
+function clearResult(){
+  generation++;
+  $('result').textContent='';
+  $('status').textContent='Aucune requête effectuée.';
+}
+$('session').addEventListener('input',clearResult);
+$('owners').addEventListener('input',clearResult);
 async function request(path,body){
+  const current=++generation;
   const secret=$('session').value;
   $('result').textContent=''; $('status').textContent='Vérification en cours…';
   buttons.forEach(b=>b.disabled=true);
+  $('session').disabled=true; $('owners').disabled=true;
   try{
     const response=await fetch(path,{method:'POST',cache:'no-store',credentials:'omit',
       redirect:'error',headers:{'Authorization':'Bearer '+secret,'Content-Type':'application/json'},
       body:JSON.stringify(body)});
     if(!response.ok)throw new Error('refused');
     const result=await response.json();
+    if(current!==generation)return;
     $('result').textContent=typeof result.content==='string'?result.content:JSON.stringify(result,null,2);
     $('status').textContent='Réponse locale de qualification.';
-  }catch(e){$('status').textContent='Requête refusée ou service indisponible.';}
-  finally{if(path==='/api/logout')$('session').value='';buttons.forEach(b=>b.disabled=false);}
+  }catch(e){if(current===generation)$('status').textContent='Requête refusée ou service indisponible.';}
+  finally{if(path==='/api/logout'){$('session').value='';$('owners').value='';}
+    $('session').disabled=false; $('owners').disabled=false; buttons.forEach(b=>b.disabled=false);}
 }
 $('report').onclick=()=>request('/api/report',{});
 $('fleet').onclick=()=>request('/api/fleet',{});
 $('portfolio').onclick=()=>request('/api/portfolio',{owners:$('owners').value.split(',').map(s=>s.trim()).filter(Boolean)});
 $('logout').onclick=()=>request('/api/logout',{});
-window.addEventListener('pagehide',()=>{$('session').value='';$('owners').value='';$('result').textContent='';});
+window.addEventListener('pagehide',()=>{$('session').value='';$('owners').value='';clearResult();});
 """
 STATIC={"/":("text/html; charset=utf-8",HTML),"/portal.css":("text/css; charset=utf-8",CSS),
         "/portal.js":("text/javascript; charset=utf-8",JS)}
