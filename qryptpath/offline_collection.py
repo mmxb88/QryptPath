@@ -87,8 +87,10 @@ def collect_manifest(raw,*,authorized=False):
             if kind=="python":result=python_inventory(authorized=True)
             elif kind=="windows-system-components":result=windows_system_inventory(authorized=True)
             elif kind=="windows-application-mappings":
-                from .offline_windows_mappings import collect_windows_application
-                result=collect_windows_application(t["path"],t["alias"],authorized=True)
+                from .offline_windows_mappings import collect_windows_application,ApplicationUnavailable
+                try:result=collect_windows_application(t["path"],t["alias"],authorized=True)
+                except ApplicationUnavailable:
+                    result=dict(schema="qryptpath-windows-application-availability-1",application=t["alias"],status="not-running")
             elif kind=="dpkg":result=read_dpkg(t["path"],authorized=True)
             elif kind=="rpm-tsv":result=read_rpm(t["path"],authorized=True)
             elif kind=="tls-endpoints":
