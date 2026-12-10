@@ -145,4 +145,35 @@ class PositivePaymentReplayTests(unittest.TestCase):
             self.assertFalse(decision(at=now+121)["allowed"])
             self.assertFalse(decision(at=o["invoice"]["lines"]["data"][0]["period"]["end"])["allowed"])
 
+class PositiveMSPReplayTests(unittest.TestCase):
+    def test_real_paid_msp_and_professional_separation(self):
+        cases=[]
+        for name in ("observed_positive_payment.json","observed_positive_msp_payment.json"):
+            document=json.loads((FIXTURE.parent/name).read_text(encoding="utf-8"))
+            self.assertEqual(document["schema"],"qryptpath-sanitized-stripe-positive-payment-1")
+            cases.append(document["case"])
+        prices={c["tier"]:c["binding"]["price"] for c in cases}
+        pro,msp=(Binding(**c["binding"]) for c in cases)
+        now=cases[0]["observed_at"]
+        self.assertEqual(cases[1]["observed_at"],now)
+        with tempfile.TemporaryDirectory() as root:
+            db=Path(root)/"reconciliation.sqlite"
+            for c,b in zip(cases,(pro,msp)):
+                reader=RecordedReader(c)
+                adapter=SandboxAdapter(reader=reader,account=b.account,prices=prices,
+                                       clock=lambda:now,monotonic=lambda:0)
+                self.assertTrue(reconcile(db,b,adapter=adapter,expected_account=b.account,
+                                          clock=lambda:now)["committed"])
+            def decision(b,service,tenant=None):
+                return authorize(db,b,account=b.account,prices=prices,
+                                 tenant=b.tenant if tenant is None else tenant,
+                                 service=service,now=now)
+            self.assertEqual(cases[1]["objects"]["invoice"]["amount_paid"],9900)
+            self.assertTrue(decision(pro,"managed-reports")["allowed"])
+            self.assertFalse(decision(pro,"fleet-supervision")["allowed"])
+            self.assertTrue(decision(msp,"managed-reports")["allowed"])
+            self.assertTrue(decision(msp,"fleet-supervision")["allowed"])
+            self.assertFalse(decision(msp,"fleet-supervision",pro.tenant)["allowed"])
+            self.assertFalse(decision(pro,"managed-reports",msp.tenant)["allowed"])
+
 if __name__=="__main__":unittest.main()
