@@ -111,6 +111,10 @@ def collect_windows(pid,alias,*,authorized=False,expected_executable=None):
     finally:close(process)
     return dict(schema=SCHEMA,application=alias,total=len(rows),rows=rows)
 
+class ApplicationUnavailable(ValueError):
+    """Stable absence of an authorized executable from the process snapshot."""
+
+
 def collect_windows_application(executable,alias,*,authorized=False):
     """Resolve an explicitly selected local executable to one live process.
 
@@ -183,6 +187,13 @@ def collect_windows_application(executable,alias,*,authorized=False):
             if not image(h,0,buf,c.byref(length)):raise c.WinError(c.get_last_error())
             if os.path.normcase(os.path.normpath(buf.value))==os.path.normcase(target):
                 matched.append((pid,h))
+        if not matched:
+            if candidates()!=selected or any(wait(h,0)!=258 for h in handles):
+                raise ValueError("application candidates changed")
+            after=file.lstat()
+            if (before.st_dev,before.st_ino,before.st_size,before.st_mtime_ns)!=(after.st_dev,after.st_ino,after.st_size,after.st_mtime_ns):
+                raise ValueError("executable changed during observation")
+            raise ApplicationUnavailable("authorized executable not running")
         if len(matched)!=1:raise ValueError("one unambiguous running authorized application required")
         pid,h=matched[0]
         result=collect_windows(pid,alias,authorized=True,expected_executable=target)
