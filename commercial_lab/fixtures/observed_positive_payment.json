@@ -1,0 +1,147 @@
+{
+  "schema": "qryptpath-sanitized-stripe-positive-payment-1",
+  "provenance": "Authenticated Taskora sandbox connector GET responses; minimized fields, pseudonymous resource IDs and translated dates. Offline replay, not signed webhook or atomic snapshot.",
+  "case": {
+    "tier": "professional",
+    "binding": {
+      "account": "acct_observed_lab",
+      "tenant": "tenant_observed_positive",
+      "customer": "cus_observed_positive",
+      "subscription": "sub_observed_positive",
+      "price": "price_observed_professional"
+    },
+    "observed_at": 1800000060,
+    "objects": {
+      "subscription": {
+        "id": "sub_observed_positive",
+        "object": "subscription",
+        "livemode": false,
+        "status": "active",
+        "customer": "cus_observed_positive",
+        "currency": "cad",
+        "latest_invoice": "in_observed_positive",
+        "cancel_at_period_end": true,
+        "items": {
+          "has_more": false,
+          "data": [
+            {
+              "id": "si_observed_positive",
+              "object": "subscription_item",
+              "subscription": "sub_observed_positive",
+              "quantity": 1,
+              "current_period_start": 1800000000,
+              "current_period_end": 1802678400,
+              "price": {
+                "id": "price_observed_professional",
+                "object": "price",
+                "livemode": false,
+                "currency": "cad",
+                "unit_amount": 2900,
+                "type": "recurring",
+                "billing_scheme": "per_unit",
+                "product": "prod_observed_professional",
+                "recurring": {
+                  "interval": "month",
+                  "interval_count": 1,
+                  "usage_type": "licensed"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "invoice": {
+        "id": "in_observed_positive",
+        "object": "invoice",
+        "livemode": false,
+        "status": "paid",
+        "customer": "cus_observed_positive",
+        "currency": "cad",
+        "amount_due": 2900,
+        "amount_paid": 2900,
+        "amount_remaining": 0,
+        "parent": {
+          "type": "subscription_details",
+          "subscription_details": {
+            "subscription": "sub_observed_positive"
+          }
+        },
+        "lines": {
+          "has_more": false,
+          "data": [
+            {
+              "id": "il_observed_positive",
+              "object": "line_item",
+              "amount": 2900,
+              "currency": "cad",
+              "quantity": 1,
+              "period": {
+                "end": 1802678400,
+                "start": 1800000000
+              },
+              "parent": {
+                "type": "subscription_item_details",
+                "subscription_item_details": {
+                  "subscription": "sub_observed_positive",
+                  "subscription_item": "si_observed_positive",
+                  "proration": false
+                }
+              },
+              "pricing": {
+                "type": "price_details",
+                "price_details": {
+                  "price": "price_observed_professional",
+                  "product": "prod_observed_professional"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "payments": {
+        "has_more": false,
+        "data": [
+          {
+            "id": "inpay_observed_positive",
+            "object": "invoice_payment",
+            "invoice": "in_observed_positive",
+            "livemode": false,
+            "status": "paid",
+            "currency": "cad",
+            "amount_paid": 2900,
+            "payment": {
+              "payment_intent": "pi_observed_positive",
+              "type": "payment_intent"
+            }
+          }
+        ]
+      },
+      "intent": {
+        "id": "pi_observed_positive",
+        "object": "payment_intent",
+        "livemode": false,
+        "status": "succeeded",
+        "customer": "cus_observed_positive",
+        "currency": "cad",
+        "amount": 2900,
+        "amount_received": 2900,
+        "latest_charge": "ch_observed_positive"
+      },
+      "charge": {
+        "id": "ch_observed_positive",
+        "object": "charge",
+        "livemode": false,
+        "status": "succeeded",
+        "customer": "cus_observed_positive",
+        "currency": "cad",
+        "amount": 2900,
+        "payment_intent": "pi_observed_positive",
+        "paid": true,
+        "captured": true,
+        "refunded": false,
+        "amount_refunded": 0,
+        "disputed": false
+      }
+    }
+  }
+}
