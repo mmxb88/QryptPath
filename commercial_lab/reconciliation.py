@@ -1,0 +1,109 @@
+"""Durable synthetic reconciliation state, not a Stripe integration.
+
+All calls are internal to a trusted test worker. The private SQLite database
+is shared with webhook_inbox. An accepted new notification invalidates all
+cached decisions for its account until reconciled. No event grants access.
+No rollback resistance against a privileged database writer is claimed.
+"""
+import json
+import sqlite3
+from contextlib import contextmanager
+from dataclasses import asdict, fields
+from .entitlements import Binding, Evidence, decide, token
+
+@contextmanager
+def transaction(database):
+    db = sqlite3.connect(database, timeout=5)
+    try:
+        db.execute("PRAGMA synchronous=FULL")
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("""CREATE TABLE IF NOT EXISTS reconciliation (
+            account TEXT NOT NULL, tenant TEXT NOT NULL, customer TEXT NOT NULL,
+            subscription TEXT NOT NULL, price TEXT NOT NULL,
+            generation INTEGER NOT NULL, started INTEGER NOT NULL,
+            inbox_count INTEGER NOT NULL, evidence TEXT,
+            PRIMARY KEY(account,tenant),
+            UNIQUE(account,customer), UNIQUE(account,subscription)
+        )""")
+        yield db
+        db.commit()
+    finally:
+        db.close()
+
+def count_inbox(db, account):
+    exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='inbox'").fetchone()
+    if not exists:
+        return 0
+    return db.execute("SELECT COUNT(*) FROM inbox WHERE account=?", (account,)).fetchone()[0]
+
+def scope(binding, now):
+    if type(binding) is not Binding or not all(token(getattr(binding,f.name)) for f in fields(Binding)):
+        raise ValueError("invalid binding")
+    if not binding.account.startswith("acct_") or not binding.customer.startswith("cus_") or not binding.subscription.startswith("sub_") or not binding.price.startswith("price_"):
+        raise ValueError("invalid binding identifiers")
+    if type(now) is not int or not 0 <= now <= 999999999999:
+        raise ValueError("invalid time")
+    return (binding.account,binding.tenant)
+
+def load(db, key):
+    return db.execute("SELECT customer,subscription,price,generation,started,inbox_count,evidence FROM reconciliation WHERE account=? AND tenant=?",key).fetchone()
+
+def same_binding(row,binding):
+    return row[:3] == (binding.customer,binding.subscription,binding.price)
+
+def begin(database,binding,*,now):
+    """Invalidate earlier evidence before an independent provider fetch."""
+    key=scope(binding,now)
+    with transaction(database) as db:
+        row=load(db,key)
+        count=count_inbox(db,binding.account)
+        if row is None:
+            generation=1
+            db.execute("INSERT INTO reconciliation VALUES(?,?,?,?,?,?,?,?,NULL)",
+                       (*key,binding.customer,binding.subscription,binding.price,generation,now,count))
+        else:
+            if not same_binding(row,binding) or now<row[4] or count<row[5]:
+                raise ValueError("binding, clock or inbox regression")
+            generation=row[3]+1
+            db.execute("UPDATE reconciliation SET generation=?,started=?,inbox_count=?,evidence=NULL WHERE account=? AND tenant=?",
+                       (generation,now,count,*key))
+    return generation
+
+def finish(database,binding,generation,evidence,*,now):
+    """Commit one observation only to the generation that initiated it."""
+    key=scope(binding,now)
+    if type(generation) is not int or generation<1 or type(evidence) is not Evidence:
+        raise ValueError("invalid reconciliation")
+    if any(getattr(evidence,f.name)!=getattr(binding,f.name) for f in fields(Binding)):
+        raise ValueError("evidence binding mismatch")
+    if evidence.livemode is not False or type(evidence.reconciled_at) is not int or type(evidence.status) is not str:
+        raise ValueError("invalid evidence scope")
+    if type(evidence.quantity) is not int or any(type(t) is not int for t in (evidence.period_start,evidence.period_end)):
+        raise ValueError("invalid evidence numeric fields")
+    if any(type(v) is not bool for v in (evidence.paid,evidence.refunded,evidence.disputed,evidence.cancel_at_period_end)):
+        raise ValueError("unknown payment evidence")
+    with transaction(database) as db:
+        row=load(db,key)
+        if (row is None or not same_binding(row,binding) or row[3]!=generation or row[6] is not None
+                or not row[4]<=evidence.reconciled_at<=now
+                or count_inbox(db,binding.account)!=row[5]):
+            raise ValueError("stale or superseded reconciliation")
+        db.execute("UPDATE reconciliation SET evidence=? WHERE account=? AND tenant=?",
+                   (json.dumps(asdict(evidence),sort_keys=True,separators=(",",":")),*key))
+    return {"committed":True,"laboratory_only":True}
+
+def authorize(database,binding,*,account,prices,tenant,service,now):
+    """Reevaluate stored evidence and coverage on every service decision."""
+    def deny(reason):
+        return {"allowed":False,"tier":None,"reason":reason,"laboratory_only":True}
+    key=scope(binding,now)
+    if account!=binding.account or tenant!=binding.tenant:
+        return deny("binding-mismatch")
+    with transaction(database) as db:
+        row=load(db,key)
+        if row is None or not same_binding(row,binding) or row[6] is None:
+            return deny("reconciliation-required")
+        if count_inbox(db,binding.account)!=row[5] or now<row[4]:
+            return deny("reconciliation-required")
+        evidence=Evidence(**json.loads(row[6]))
+        return decide(binding,evidence,account=account,prices=prices,tenant=tenant,service=service,now=now)
