@@ -2334,6 +2334,39 @@ if ($task.Principal.LogonType -ne 3 -or $task.Principal.RunLevel -ne 0 -or
             print("OFFLINE_PROCESS_MAPPING_GUI_OK metadata_only=true lock_revoked=true")
         finally:root.destroy()
 
+    def test_application_availability_gap_is_not_dependency_change(self):
+        from datetime import datetime,timezone
+        from qryptpath.offline_observation_register import ObservationRegister,encode
+        from qryptpath.offline_periodic_collection import compare
+        from qryptpath.offline_inventory_alerts import alert_summary
+        from qryptpath.offline_cbom import build_cbom
+        old,missing,resumed=(ObservationRegister("lab") for _ in range(3))
+        mapping=dict(schema="qryptpath-windows-process-crypto-mappings-1",application="app-a",
+                     total=1,rows=[dict(library="libssl-3-x64.dll",deleted=None)])
+        absent=dict(schema="qryptpath-windows-application-availability-1",application="app-a",status="not-running")
+        for reg in (old,resumed):
+            reg.add("machine-a",encode(mapping),authorized=True)
+        missing.add("machine-a",encode(absent),authorized=True)
+        with self.assertRaises(ValueError):
+            missing.add("machine-a",encode(dict(absent,status="denied")),authorized=True)
+        restored=ObservationRegister.restore(missing.serialize(),"lab",authorized=True)
+        self.assertEqual(restored.snapshot(),missing.snapshot())
+        for a,b in ((old,missing),(missing,resumed)):
+            d=compare(a,b)
+            self.assertEqual((d["newly_observed"],d["not_reobserved"],d["changed"]),(0,0,0))
+        # A separate machine's dependency change remains visible.
+        old.add("machine-b",encode(mapping),authorized=True)
+        self.assertEqual(compare(old,missing)["not_reobserved"],1)
+        now=datetime(2026,1,1,tzinfo=timezone.utc)
+        alerts=alert_summary(missing,now,previous=old,previous_as_of=now)
+        self.assertEqual(alerts["new"],{"application-not-running":1})
+        self.assertEqual(alert_summary(resumed,now,previous=missing,previous_as_of=now)["no_longer_observed"],
+                         {"application-not-running":1})
+        cbom=build_cbom(missing)
+        self.assertFalse(cbom["components"])
+        self.assertIn("application-unavailable",str(cbom["metadata"]))
+        print("OFFLINE_APPLICATION_AVAILABILITY_OK coverage_gap_not_change=true scoped_machine=true alert=true")
+
     def test_windows_application_scope_real_process(self):
         import sys,ssl
         from qryptpath.offline_windows_mappings import collect_windows,collect_windows_application
@@ -2373,7 +2406,11 @@ if ($task.Principal.LogonType -ne 3 -or $task.Principal.RunLevel -ne 0 -or
         raw=encode(dict(schema="qryptpath-local-collection-1",tenant="lab",machine="native",
                         tasks=[dict(kind="windows-application-mappings",path=unique,alias="lab-app")]))
         self.assertEqual(parse_manifest(raw)["tasks"][0]["alias"],"lab-app")
-        with self.assertRaises(ValueError):collect_windows_application(unique,"lab-app",authorized=True)
+        from qryptpath.offline_windows_mappings import ApplicationUnavailable
+        with self.assertRaises(ApplicationUnavailable):collect_windows_application(unique,"lab-app",authorized=True)
+        closed=collect_manifest(raw,authorized=True)
+        try:self.assertEqual(closed.snapshot()["rows"][0]["kind"],"application-unavailable")
+        finally:closed.clear()
         children=[]
         try:
             def spawn():
