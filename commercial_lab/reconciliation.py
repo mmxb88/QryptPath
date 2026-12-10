@@ -92,6 +92,20 @@ def finish(database,binding,generation,evidence,*,now):
                    (json.dumps(asdict(evidence),sort_keys=True,separators=(",",":")),*key))
     return {"committed":True,"laboratory_only":True}
 
+
+def invalidate_account(database, *, account):
+    """Clear grants and fence in-flight generations for the test account.
+
+    Retain bindings, event count and clock history. The caller must own the
+    exclusive service lifecycle. No provider requests or billing changes.
+    """
+    if not token(account) or not account.startswith("acct_"):
+        raise ValueError("invalid invalidation account")
+    with transaction(database) as db:
+        result = db.execute("UPDATE reconciliation SET generation=generation+1,evidence=NULL WHERE account=?",
+                            (account,))
+        return result.rowcount
+
 def authorize(database,binding,*,account,prices,tenant,service,now):
     """Reevaluate stored evidence and coverage on every service decision."""
     def deny(reason):
