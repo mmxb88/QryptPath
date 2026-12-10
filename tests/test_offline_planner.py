@@ -2324,7 +2324,21 @@ if ($task.Principal.LogonType -ne 3 -or $task.Principal.RunLevel -ne 0 -or
         from qryptpath.offline_observation_register import encode
         if sys.platform!="win32":self.skipTest("Windows application resolution")
         import ctypes,shutil,subprocess,time
-        path=str(Path(sys.executable).resolve())
+        # On Windows a venv launcher can set sys.executable to its own
+        # path while the interpreter process actually maps the base image.
+        # GetModuleFileNameW(NULL) independently identifies the real image.
+        from ctypes import wintypes as w
+        get_module=ctypes.WinDLL("kernel32",use_last_error=True).GetModuleFileNameW
+        get_module.argtypes=[w.HMODULE,w.LPWSTR,w.DWORD];get_module.restype=w.DWORD
+        image=ctypes.create_unicode_buffer(32768)
+        count=get_module(None,image,len(image))
+        self.assertTrue(0<count<len(image))
+        path=str(Path(image.value).resolve(strict=True))
+        launcher=str(Path(sys.executable).resolve(strict=True))
+        if os.path.normcase(launcher)!=os.path.normcase(path):
+            with self.assertRaises(ValueError):
+                collect_windows(os.getpid(),"lab",authorized=True,expected_executable=launcher)
+            print("OFFLINE_VENV_IMAGE_DISTINCTION_OK launcher_refused=true")
         with self.assertRaises(PermissionError):
             collect_windows_application(path,"lab")
         # Pin and verify the actual interpreter image before reading modules.
