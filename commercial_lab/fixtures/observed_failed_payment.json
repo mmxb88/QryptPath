@@ -1,0 +1,147 @@
+{
+  "schema": "qryptpath-sanitized-stripe-failed-payment-1",
+  "provenance": "Authenticated Taskora sandbox connector GET responses; minimized fields, pseudonymous resource IDs and translated dates. Replay is offline, not a signed webhook or atomic snapshot.",
+  "case": {
+    "tier": "professional",
+    "binding": {
+      "account": "acct_observed_lab",
+      "tenant": "tenant_observed_failed",
+      "customer": "cus_observed_failed",
+      "subscription": "sub_observed_failed",
+      "price": "price_observed_professional"
+    },
+    "observed_at": 1800000060,
+    "objects": {
+      "subscription": {
+        "id": "sub_observed_failed",
+        "object": "subscription",
+        "livemode": false,
+        "status": "incomplete",
+        "customer": "cus_observed_failed",
+        "currency": "cad",
+        "latest_invoice": "in_observed_failed",
+        "cancel_at_period_end": false,
+        "items": {
+          "has_more": false,
+          "data": [
+            {
+              "id": "si_observed_failed",
+              "object": "subscription_item",
+              "subscription": "sub_observed_failed",
+              "quantity": 1,
+              "current_period_start": 1800000000,
+              "current_period_end": 1802678400,
+              "price": {
+                "id": "price_observed_professional",
+                "object": "price",
+                "livemode": false,
+                "currency": "cad",
+                "unit_amount": 2900,
+                "type": "recurring",
+                "billing_scheme": "per_unit",
+                "product": "prod_observed_professional",
+                "recurring": {
+                  "interval": "month",
+                  "interval_count": 1,
+                  "usage_type": "licensed"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "invoice": {
+        "id": "in_observed_failed",
+        "object": "invoice",
+        "livemode": false,
+        "status": "open",
+        "customer": "cus_observed_failed",
+        "currency": "cad",
+        "amount_due": 2900,
+        "amount_paid": 0,
+        "amount_remaining": 2900,
+        "parent": {
+          "type": "subscription_details",
+          "subscription_details": {
+            "subscription": "sub_observed_failed"
+          }
+        },
+        "lines": {
+          "has_more": false,
+          "data": [
+            {
+              "id": "il_observed_failed",
+              "object": "line_item",
+              "amount": 2900,
+              "currency": "cad",
+              "quantity": 1,
+              "period": {
+                "end": 1802678400,
+                "start": 1800000000
+              },
+              "parent": {
+                "type": "subscription_item_details",
+                "subscription_item_details": {
+                  "subscription": "sub_observed_failed",
+                  "subscription_item": "si_observed_failed",
+                  "proration": false
+                }
+              },
+              "pricing": {
+                "type": "price_details",
+                "price_details": {
+                  "price": "price_observed_professional",
+                  "product": "prod_observed_professional"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "payments": {
+        "has_more": false,
+        "data": [
+          {
+            "id": "inpay_observed_failed",
+            "object": "invoice_payment",
+            "invoice": "in_observed_failed",
+            "livemode": false,
+            "status": "open",
+            "currency": "cad",
+            "amount_paid": null,
+            "payment": {
+              "payment_intent": "pi_observed_failed",
+              "type": "payment_intent"
+            }
+          }
+        ]
+      },
+      "intent": {
+        "id": "pi_observed_failed",
+        "object": "payment_intent",
+        "livemode": false,
+        "status": "requires_payment_method",
+        "customer": "cus_observed_failed",
+        "currency": "cad",
+        "amount": 2900,
+        "amount_received": 0,
+        "latest_charge": "ch_observed_failed"
+      },
+      "charge": {
+        "id": "ch_observed_failed",
+        "object": "charge",
+        "livemode": false,
+        "status": "failed",
+        "customer": "cus_observed_failed",
+        "currency": "cad",
+        "amount": 2900,
+        "payment_intent": "pi_observed_failed",
+        "paid": false,
+        "captured": false,
+        "refunded": false,
+        "amount_refunded": 0,
+        "disputed": false
+      }
+    }
+  }
+}
