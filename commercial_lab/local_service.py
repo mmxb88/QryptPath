@@ -4,12 +4,13 @@ No installation, startup registration, tunnel, public interface or live
 billing. A trusted operator must supply private storage and a test adapter.
 The caller owns the stop event and must run one instance per database.
 Stop is cooperative: a blocked provider call cannot be forcibly canceled.
-Persisted decisions still follow their original freshness limit; stopping
-this lab does not itself revoke them.
+Startup and cooperative shutdown clear persisted grants for the account.
+An abrupt process death or storage failure still relies on freshness limits.
 """
 import threading
 import time
 from .reconciliation_dispatch import Dispatcher
+from .reconciliation import invalidate_account
 from .webhook_http import create_server
 
 def run_local(database, *, secret, account, bindings, adapter, stop,
@@ -31,29 +32,33 @@ def run_local(database, *, secret, account, bindings, adapter, stop,
         return {"stopped":True,"passes":0,"laboratory_only":True}
     failures=[]
     passes=0
-    with create_server(database,secret=secret,account=account,port=port,clock=clock) as server:
-        server.timeout=0.1
-        def receiver():
+    invalidate_account(database,account=account)
+    try:
+        with create_server(database,secret=secret,account=account,port=port,clock=clock) as server:
+            server.timeout=0.1
+            def receiver():
+                try:
+                    while not stop.is_set():
+                        server.handle_request()
+                except Exception:
+                    failures.append("receiver-failed")
+                    stop.set()
+            thread=threading.Thread(target=receiver,name="qryptpath-local-webhook",daemon=True)
+            thread.start()
             try:
+                if on_ready is not None:
+                    on_ready(server.server_address)
                 while not stop.is_set():
-                    server.handle_request()
-            except Exception:
-                failures.append("receiver-failed")
+                    dispatcher.run_pass()
+                    passes+=1
+                    stop.wait(interval)
+            finally:
                 stop.set()
-        thread=threading.Thread(target=receiver,name="qryptpath-local-webhook",daemon=True)
-        thread.start()
-        try:
-            if on_ready is not None:
-                on_ready(server.server_address)
-            while not stop.is_set():
-                dispatcher.run_pass()
-                passes+=1
-                stop.wait(interval)
-        finally:
-            stop.set()
-            thread.join(timeout=8)
-            if thread.is_alive():
-                raise RuntimeError("local receiver did not stop")
-        if failures:
-            raise RuntimeError("local receiver failed")
+                thread.join(timeout=8)
+                if thread.is_alive():
+                    raise RuntimeError("local receiver did not stop")
+            if failures:
+                raise RuntimeError("local receiver failed")
+    finally:
+        invalidate_account(database,account=account)
     return {"stopped":True,"passes":passes,"laboratory_only":True}
