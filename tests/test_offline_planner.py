@@ -2317,6 +2317,54 @@ if ($task.Principal.LogonType -ne 3 -or $task.Principal.RunLevel -ne 0 -or
             print("OFFLINE_PROCESS_MAPPING_GUI_OK metadata_only=true lock_revoked=true")
         finally:root.destroy()
 
+    def test_windows_application_scope_real_process(self):
+        import sys,ssl
+        from qryptpath.offline_windows_mappings import collect_windows,collect_windows_application
+        from qryptpath.offline_collection import parse_manifest,collect_manifest
+        from qryptpath.offline_observation_register import encode
+        if sys.platform!="win32":self.skipTest("Windows application resolution")
+        import ctypes,shutil,subprocess,time
+        path=str(Path(sys.executable).resolve())
+        with self.assertRaises(PermissionError):
+            collect_windows_application(path,"lab")
+        # Pin and verify the actual interpreter image before reading modules.
+        actual=collect_windows(os.getpid(),"lab",authorized=True,expected_executable=path)
+        self.assertTrue(any(r["library"].startswith("libssl") for r in actual["rows"]))
+        with self.assertRaises(ValueError):
+            collect_windows(os.getpid(),"lab",authorized=True,expected_executable=str(self.base/"wrong.exe"))
+        # Use a uniquely named disposable copy of the system command
+        # interpreter. It only waits for the test's stdin, no shell commands.
+        buf=ctypes.create_unicode_buffer(32768)
+        self.assertTrue(0<ctypes.windll.kernel32.GetSystemDirectoryW(buf,len(buf))<len(buf))
+        unique=self.base/"qryptpath-scope-lab.exe"
+        shutil.copyfile(Path(buf.value)/"cmd.exe",unique)
+        unique=str(unique.resolve())
+        raw=encode(dict(schema="qryptpath-local-collection-1",tenant="lab",machine="native",
+                        tasks=[dict(kind="windows-application-mappings",path=unique,alias="lab-app")]))
+        self.assertEqual(parse_manifest(raw)["tasks"][0]["alias"],"lab-app")
+        with self.assertRaises(ValueError):collect_windows_application(unique,"lab-app",authorized=True)
+        children=[]
+        try:
+            def spawn():
+                p=subprocess.Popen([unique,"/d","/q","/k"],stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                children.append(p);time.sleep(.6)
+                self.assertIsNone(p.poll())
+                return p
+            spawn()
+            observation=collect_windows_application(unique,"lab-app",authorized=True)
+            self.assertEqual(observation["application"],"lab-app")
+            self.assertEqual(set(observation),{"schema","application","total","rows"})
+            register=collect_manifest(raw,authorized=True)
+            try:self.assertEqual(register.snapshot()["sources"],1)
+            finally:register.clear()
+            spawn()
+            with self.assertRaises(ValueError):collect_windows_application(unique,"lab-app",authorized=True)
+        finally:
+            for p in children:
+                if p.poll() is None:p.terminate()
+                p.communicate(timeout=10)
+        print("OFFLINE_WINDOWS_APPLICATION_SCOPE_OK exact_image=true real_process=true ambiguous_refused=true no_pid_persistence=true")
+
     def test_windows_mapping_real_and_native(self):
         import sys
         import ssl
