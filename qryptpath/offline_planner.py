@@ -661,6 +661,13 @@ def build_desktop(root):
                         if len(tasks)>MAX_TASKS:raise ValueError("source limit")
                 except (OSError,ValueError,TypeError):
                     self.status.set("Source locale refusée : fichier ordinaire au format attendu et 32 sources au maximum.");return
+            choice=messagebox.askyesnocancel("Composants système Windows",
+                "Inclure automatiquement les versions de sept bibliothèques cryptographiques système Windows prédéfinies ? "
+                "Lecture seule des métadonnées ; aucun chargement de ces bibliothèques, aucune preuve d’utilisation applicative.",parent=parent)
+            if choice is None or not active():return
+            if choice:tasks.append(dict(kind="windows-system-components"))
+            if len(tasks)>MAX_TASKS:
+                self.status.set("Limite de 32 sources dépassée ; espace non créé.");return
             if not tasks:
                 self.status.set("Aucune source sélectionnée ; espace non créé.");return
             directory=filedialog.askdirectory(parent=parent,title="Dossier parent local de confiance",mustexist=True)
@@ -729,7 +736,7 @@ def build_desktop(root):
                 from .offline_inventory_supervisor import ordinary
                 import stat
                 for task in scope["tasks"]:
-                    if task["kind"]=="windows-certificates":continue
+                    if task["kind"] in ("windows-certificates","windows-system-components"):continue
                     if task["kind"] not in ("ssh-public-keys","public-certificates","dpkg","rpm-tsv"):
                         raise ValueError("unsupported simplified workspace scope")
                     candidate=Path(str(local_path(task["path"])))
@@ -752,7 +759,11 @@ def build_desktop(root):
                 if interval is None or not active():return
                 labels={"ssh-public-keys":"SSH public","public-certificates":"Certificat public",
                         "dpkg":"Métadonnées Debian/Ubuntu (fichier)","rpm-tsv":"Métadonnées RPM (fichier)"}
-                sources="\n".join(t["location"]+" / "+t["store"] if t["kind"]=="windows-certificates" else labels[t["kind"]]+" : "+t["path"] for t in scope["tasks"])
+                def describe(t):
+                    if t["kind"]=="windows-certificates":return t["location"]+" / "+t["store"]
+                    if t["kind"]=="windows-system-components":return "Windows : versions des sept DLL cryptographiques système prédéfinies"
+                    return labels[t["kind"]]+" : "+t["path"]
+                sources="\n".join(describe(t) for t in scope["tasks"])
                 if not messagebox.askyesno("Autoriser le démarrage immédiat" if start_now else "Autoriser l’inventaire périodique",
                     "Espace : "+str(workspace)+"\nOrganisation : "+scope["tenant"]+"\nMachine : "+scope["machine"]+
                     "\n\nSources sélectionnées :\n"+sources+"\n\nIntervalle : "+str(interval)+" secondes. "+
