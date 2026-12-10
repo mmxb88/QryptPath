@@ -62,3 +62,23 @@ The foreground listener and actual Stripe CLI forwarding must be qualified
 separately, with the dedicated test signing secret and no public tunnel.
 Stop after reporting results. Never activate live products or charge real
 funds as part of this procedure.
+
+## Paid-tier portal smoke qualification
+
+Use a separate private workspace with exactly two current paid synthetic
+subscriptions, one Professional and one MSP, in the authorized Taskora sandbox.
+The restricted test read key must be installed locally by the operator.
+
+```sh
+python3 -B -m commercial_lab.private_portal_probe --workspace /absolute/private/path
+```
+
+This opt-in command reads real sandbox payment chains, uses a disposable
+private reconciliation database and tests both local portal paths over HTTP.
+Expected: two paid bindings, two reports, one successful MSP fleet request,
+one refused Professional fleet request and two successful logout refusals.
+Synthetic inventory only; no browser rendering, real webhook, renewal or
+external login is qualified. No signing secret is required, no Stripe writes
+are made, and the temporary database and loopback listener are removed on
+normal exit. Do not expose the listener. A refusal returns exit 2 and must not
+be reported as a successful qualification.
