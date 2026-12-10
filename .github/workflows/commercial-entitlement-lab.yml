@@ -1,0 +1,29 @@
+name: QryptPath commercial entitlement laboratory
+on:
+  push:
+    branches: [product/offline-planner-r1]
+    paths:
+      - 'commercial_lab/**'
+      - '.github/workflows/commercial-entitlement-lab.yml'
+permissions:
+  contents: read
+jobs:
+  policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Retrieve exact candidate
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -eu
+          git clone --quiet --no-checkout https://github.com/mmxb88/QryptPath.git source
+          cd source
+          git checkout --quiet --detach "$SOURCE_SHA"
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+      - name: Run synthetic policy tests only
+        working-directory: source
+        run: |
+          set -eu
+          python3 -B -m unittest commercial_lab.test_entitlements -v
+          echo COMMERCIAL_ENTITLEMENT_LAB_OK synthetic_only=true no_provider_calls=true no_live_payments=true
