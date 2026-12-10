@@ -80,6 +80,10 @@ def normalize(raw):
     if schema=="qryptpath-crypto-components-1":
         r=components(raw)
         return [dict(kind="component",identity=x["source"]+":"+x["name"]+":"+x["architecture"],detail={"version":x["version"]}) for x in r["rows"]]
+    if schema=="qryptpath-windows-application-availability-1":
+        if set(d)!={"schema","application","status"} or d["status"]!="not-running":
+            raise ValueError("invalid application availability observation")
+        return [dict(kind="application-unavailable",identity=identifier(d["application"]),detail=dict(status="not-running"))]
     if schema in ("qryptpath-process-crypto-mappings-1","qryptpath-windows-process-crypto-mappings-1"):
         r=mappings(raw)
         return [dict(kind="mapping",identity=r["application"]+":"+x["library"],detail={"deleted":x["deleted"],"platform":"windows" if schema.startswith("qryptpath-windows") else "linux"}) for x in r["rows"]]
@@ -258,7 +262,7 @@ def build_register_view(window,on_draft=None,*,tenant):
             if self.revoked:return
             self.tree.delete(*self.tree.get_children());self.set_detail("")
             r=self.model.snapshot()
-            labels={"adcs-template":"Modèle AD CS","pki":"Certificat PKI","ssh-key":"Clé SSH","certificate":"Certificat","component":"Composant","mapping":"Bibliothèque","tls":"TLS observé","tls-refused":"TLS refusé"}
+            labels={"adcs-template":"Modèle AD CS","pki":"Certificat PKI","ssh-key":"Clé SSH","certificate":"Certificat","component":"Composant","mapping":"Bibliothèque","application-unavailable":"Application non observée","tls":"TLS observé","tls-refused":"TLS refusé"}
             from datetime import datetime,timezone
             from .offline_observation_review import review
             analysis=review(self.model,datetime.now(timezone.utc))
