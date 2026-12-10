@@ -124,6 +124,30 @@ class SandboxAdapter:
             raise ValueError("incomplete sandbox preflight") from None
         return {"checked":len(bindings),"laboratory_only":True}
 
+    def probe(self,bindings):
+        """Full read-only sandbox observations, with no persistence or grants.
+
+        Aggregate counts only. A fetch failure is unresolved, NOT a verified
+        negative payment result. The caller must compare against its planned
+        fixture outcomes. No webhook or renewal qualification is implied.
+        """
+        from .entitlements import decide
+        self.preflight(bindings)
+        prices={tier:next(p for p,amount in self._amounts.items() if amount==value)
+                for tier,value in (("professional",2900),("msp",9900))}
+        result={"checked":len(bindings),"eligible":0,"ineligible":0,"unresolved":0,
+                "laboratory_only":True}
+        for b in bindings:
+            try:
+                e=self.fetch(b)
+            except (ValueError,OSError):
+                result["unresolved"]+=1
+                continue
+            d=decide(b,e,account=self.account,prices=prices,tenant=b.tenant,
+                     service="managed-reports",now=int(self._clock()))
+            result["eligible" if d["allowed"] else "ineligible"]+=1
+        return result
+
     def fetch(self,binding):
         if type(binding) is not Binding or binding.account!=self.account or binding.price not in self._amounts:
             raise ValueError("sandbox binding refused")
