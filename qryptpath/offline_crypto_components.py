@@ -23,16 +23,20 @@ RPM_NAMES=re.compile(r"(?:openssl(?:-libs|-fips-provider)?|compat-openssl[0-9]+(
 PYTHON_NAMES=frozenset(("cryptography","pyopenssl","pycryptodome","pycryptodomex","pynacl","pyjwt","bcrypt","argon2-cffi","argon2-cffi-bindings","liboqs-python","pqcrypto","m2crypto","paramiko"))
 DEBIAN_NAMES=re.compile(r"(?:openssl|libssl[0-9][a-z0-9.+-]*|gnutls-bin|libgnutls[0-9][a-z0-9.+-]*|libcrypto[0-9][a-z0-9.+-]*|libgcrypt[0-9][a-z0-9.+-]*|libsodium[0-9][a-z0-9.+-]*|libnettle[0-9][a-z0-9.+-]*|libhogweed[0-9][a-z0-9.+-]*|libnss3|liboqs[0-9a-z.+-]*|openssh-client|openssh-server|python3-cryptography)")
 
+WINDOWS_SYSTEM_NAMES=frozenset(('bcrypt.dll','ncrypt.dll','crypt32.dll','cryptbase.dll','bcryptprimitives.dll','schannel.dll','rsaenh.dll'))
+
 def normalized_name(s):
     return re.sub(r"[-_.]+","-",s).lower()
 
 def row(source,name,version,architecture):
-    if source not in ("python-distribution","debian-dpkg","rpm-query"):raise ValueError("unsupported source")
+    if source not in ("python-distribution","debian-dpkg","rpm-query","windows-system-file"):raise ValueError("unsupported source")
     for value,pattern in ((name,NAME),(version,RPM_VERSION if source=="rpm-query" else VERSION),(architecture,NAME)):
         if type(value) is not str or len(value)>128 or not pattern.fullmatch(value):raise ValueError("invalid component metadata")
     if source=="python-distribution" and (name not in PYTHON_NAMES or architecture!="unknown"):raise ValueError("unsupported Python distribution")
     if source=="debian-dpkg" and not DEBIAN_NAMES.fullmatch(name):raise ValueError("unsupported Debian package")
     if source=="rpm-query" and not RPM_NAMES.fullmatch(name):raise ValueError("unsupported RPM package")
+    if source=="windows-system-file" and (name not in WINDOWS_SYSTEM_NAMES or architecture!="unknown" or not re.fullmatch(r"[0-9]{1,5}(?:\.[0-9]{1,5}){3}",version)):
+        raise ValueError("unsupported Windows system file metadata")
     return dict(source=source,name=name,version=version,architecture=architecture)
 
 def snapshot(rows):
@@ -53,6 +57,60 @@ def python_inventory(*,authorized=False):
         if not isinstance(name,str):continue
         name=normalized_name(name)
         if name in PYTHON_NAMES:rows.append(row("python-distribution",name,dist.version,"unknown"))
+    return snapshot(rows)
+
+def windows_system_inventory(*,authorized=False):
+    """Inspect fixed Windows cryptographic system file version resources.
+
+    No candidate DLL is loaded or executed. Only the current process's
+    Windows system-directory view is inspected; not a complete inventory.
+    File versions are not evidence of active use or vulnerability.
+    """
+    if authorized is not True:raise PermissionError("explicit consent required")
+    import os,stat,ctypes as c
+    from ctypes import wintypes as w
+    if os.name!="nt":raise OSError("Windows required")
+    kernel=c.WinDLL("kernel32",use_last_error=True)
+    get_system=kernel.GetSystemDirectoryW
+    get_system.argtypes=[w.LPWSTR,w.UINT];get_system.restype=w.UINT
+    buf=c.create_unicode_buffer(32768)
+    if not 0<get_system(buf,len(buf))<len(buf):raise OSError("system directory unavailable")
+    directory=Path(buf.value)
+    if not directory.is_absolute() or not directory.is_dir():raise OSError("system directory unavailable")
+    # Only the trusted system version API is loaded, not observed files.
+    api=c.WinDLL(str(directory/"version.dll"),use_last_error=True)
+    size=api.GetFileVersionInfoSizeW
+    size.argtypes=[w.LPCWSTR,c.POINTER(w.DWORD)];size.restype=w.DWORD
+    read=api.GetFileVersionInfoW
+    read.argtypes=[w.LPCWSTR,w.DWORD,w.DWORD,c.c_void_p];read.restype=w.BOOL
+    query=api.VerQueryValueW
+    query.argtypes=[c.c_void_p,w.LPCWSTR,c.POINTER(c.c_void_p),c.POINTER(w.UINT)];query.restype=w.BOOL
+    rows=[]
+    for name in sorted(WINDOWS_SYSTEM_NAMES):
+        path=directory/name
+        try:before=path.lstat()
+        except FileNotFoundError:continue
+        if not stat.S_ISREG(before.st_mode) or getattr(before,"st_file_attributes",0)&0x400:
+            raise ValueError("ordinary system file required")
+        handle=w.DWORD()
+        length=size(str(path),c.byref(handle))
+        if not 52<=length<=1_000_000:raise OSError("system file version unavailable")
+        data=c.create_string_buffer(length)
+        if not read(str(path),0,length,data):raise OSError("system file version unavailable")
+        pointer=c.c_void_p();count=w.UINT()
+        if not query(data,chr(92),c.byref(pointer),c.byref(count)) or count.value<52 or not pointer.value:
+            raise ValueError("fixed file version unavailable")
+        if not c.addressof(data)<=pointer.value<=c.addressof(data)+length-52:
+            raise ValueError("file version outside resource buffer")
+        fixed=(c.c_uint32*13).from_address(pointer.value)
+        if fixed[0]!=0xFEEF04BD:raise ValueError("invalid file version signature")
+        ms,ls=int(fixed[2]),int(fixed[3])
+        version=".".join(map(str,(ms>>16,ms&65535,ls>>16,ls&65535)))
+        after=path.lstat()
+        if (before.st_dev,before.st_ino,before.st_size,before.st_mtime_ns)!=(after.st_dev,after.st_ino,after.st_size,after.st_mtime_ns):
+            raise ValueError("system file changed during observation")
+        rows.append(row("windows-system-file",name,version,"unknown"))
+    if not rows:raise ValueError("no system components observed")
     return snapshot(rows)
 
 def debian_inventory(raw,*,authorized=False):
