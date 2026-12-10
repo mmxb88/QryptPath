@@ -29,7 +29,7 @@ from commercial_lab.entitlements import Evidence
 from commercial_lab.local_access import LocalAccess
 root=Path(sys.argv[1])
 mode=sys.argv[2]
-now=1800000000
+now=1800000000 if mode=="first" else 1800000011
 prices={"professional":"price_pro_lab","msp":"price_msp_lab"}
 stop=threading.Event()
 def mark(name,value):
@@ -106,9 +106,9 @@ class CrashTests(unittest.TestCase):
             if p.poll() is not None:self.fail("child exited before "+name)
             time.sleep(.02)
         self.fail("child did not produce "+name)
-    def cached_allowed(self):
+    def cached_allowed(self,now=NOW):
         return authorize(self.db,B,account=ACCOUNT,tenant=B.tenant,prices=PRICES,
-                         service="managed-reports",now=NOW)["allowed"]
+                         service="managed-reports",now=now)["allowed"]
     def test_sigkill_releases_listener_and_lock_restart_requires_fresh_grant(self):
         first=self.spawn("first")
         self.assertFalse(self.read_marker(first,"first-closed"))
@@ -127,6 +127,6 @@ class CrashTests(unittest.TestCase):
         self.assertFalse(self.read_marker(second,"restart-startup"))
         self.assertTrue(self.read_marker(second,"restart-granted"))
         self.assertEqual(second.wait(timeout=10),0)
-        self.assertFalse(self.cached_allowed())
+        self.assertFalse(self.cached_allowed(NOW+11))
 
 if __name__=="__main__":unittest.main()
