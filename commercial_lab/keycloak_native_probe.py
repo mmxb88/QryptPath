@@ -208,6 +208,79 @@ def main():
             finally:
                 fixture.doCleanups()
 
+            # Replay previously recorded, sanitized Stripe test-mode observations
+            # through the actual reconciliation adapter and a real OAuth boundary.
+            # No live Stripe call, no production payment, no new provider evidence.
+            import threading
+            from commercial_lab.entitlements import Binding
+            from commercial_lab.local_access import LocalAccess
+            from commercial_lab.managed_report import MachineSummary
+            from commercial_lab.msp_portfolio import DurableDelegations
+            from commercial_lab.stripe_reader import SandboxAdapter
+            from commercial_lab.provider_worker import reconcile
+            from commercial_lab.test_observed_sandbox import RecordedReader, FIXTURE
+
+            cases = [json.loads((FIXTURE.parent/n).read_text(encoding="utf-8"))["case"]
+                     for n in ("observed_positive_payment.json",
+                               "observed_positive_msp_payment.json")]
+            cases += json.loads(FIXTURE.read_text(encoding="utf-8"))["cases"]
+            cases.append(json.loads((FIXTURE.parent/"observed_failed_payment.json")
+                                    .read_text(encoding="utf-8"))["case"])
+            bindings = [Binding(**c["binding"]) for c in cases]
+            prices = {c["tier"]:c["binding"]["price"] for c in cases}
+            account = bindings[0].account
+            observed_at = cases[0]["observed_at"]
+            require(all(b.account==account and c["observed_at"]==observed_at
+                        for b,c in zip(bindings,cases)),"NATIVE_REPLAY_FIXTURE_SCOPE_OK")
+            observed_clock = lambda:observed_at
+            with tempfile.TemporaryDirectory(prefix="qryptpath-stripe-replay-") as billing_root:
+                db = Path(billing_root)/"billing.sqlite"
+                gate = LocalAccess(db,account=account,bindings=bindings,prices=prices,
+                                   stop=threading.Event(),clock=observed_clock)
+                gate.open()
+                try:
+                    for index,(case,binding) in enumerate(zip(cases,bindings)):
+                        adapter = SandboxAdapter(reader=RecordedReader(case),account=account,
+                            prices=prices,clock=observed_clock,monotonic=lambda:0)
+                        result = reconcile(db,binding,adapter=adapter,expected_account=account,
+                                           clock=observed_clock)
+                        require(result["committed"] is (index!=4),
+                                "NATIVE_REPLAY_RECONCILIATION_"+str(index)+"_OK")
+                    delegations = DurableDelegations(db,account=account)
+                    reads = []
+                    def observed_source(tenant):
+                        reads.append(tenant)
+                        return [MachineSummary(tenant,"machine_a",observed_at-10,10,3,1)]
+                    for index,binding in enumerate(bindings):
+                        # Each independent test registry is explicitly provisioned
+                        # with the disposable identity and a single recorded tenant.
+                        # This is not a claim-based enrollment or a shared live registry.
+                        raw = issue(CLIENT)["access_token"]
+                        ident = ExternalIdentity(reader,issuer=ISSUER,audience=RESOURCE,
+                            client_id=CLIENT,subjects={subject:binding.tenant},
+                            clock=lambda:int(time.time()))
+                        svc = ExternalServices(ident,gate,clock=observed_clock,
+                            report_source=observed_source,fleet_source=observed_source,
+                            roster_source=lambda t:["machine_a"],delegations=delegations)
+                        if index<2:
+                            require("Inventory observations: 10" in svc.managed_report(raw)["content"],
+                                    "NATIVE_REPLAY_PAID_REPORT_"+str(index)+"_OK")
+                            if index==1:
+                                require(svc.own_fleet(raw)["fresh_machines"]==1,
+                                        "NATIVE_REPLAY_PAID_MSP_FLEET_OK")
+                            else:
+                                refuse(lambda:svc.own_fleet(raw),"NATIVE_REPLAY_PRO_FLEET_DENIED")
+                        else:
+                            prior = list(reads)
+                            refuse(lambda:svc.managed_report(raw),
+                                   "NATIVE_REPLAY_INELIGIBLE_"+str(index)+"_DENIED")
+                            require(reads==prior,"NATIVE_REPLAY_NO_READ_"+str(index)+"_OK")
+                    require(reads==[bindings[0].tenant,bindings[1].tenant,bindings[1].tenant],
+                            "NATIVE_REPLAY_EXACT_SOURCE_SCOPE_OK")
+                    print("KEYCLOAK_NATIVE_RECORDED_STRIPE_REPLAY_OK",flush=True)
+                finally:
+                    gate.close()
+
         finally:
             subprocess.run(["docker","rm","-f",name],stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,check=False)
