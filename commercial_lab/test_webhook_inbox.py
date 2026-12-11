@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import json
 from pathlib import Path
+from contextlib import closing
 import sqlite3
 import tempfile
 import unittest
@@ -39,7 +40,7 @@ class InboxTests(unittest.TestCase):
         self.assertFalse(first["entitlement_granted"])
         self.assertFalse(first["reconciled"])
         self.assertFalse(self.receive()["inserted"])
-        with sqlite3.connect(self.db) as db:
+        with closing(sqlite3.connect(self.db)) as db:
             self.assertEqual(db.execute("SELECT account,event_id,object_id FROM inbox").fetchall(),
                              [(ACCOUNT,"evt_lab","sub_lab")])
     def test_changed_body_and_wrong_secret(self):
@@ -82,7 +83,7 @@ class InboxTests(unittest.TestCase):
         self.receive()
         with self.assertRaises(ValueError):
             self.receive(payload(type="customer.subscription.deleted"))
-        with sqlite3.connect(self.db) as db:
+        with closing(sqlite3.connect(self.db)) as db:
             self.assertEqual(db.execute("SELECT kind FROM inbox").fetchall(),
                              [("customer.subscription.updated",)])
     def test_concurrent_duplicate(self):

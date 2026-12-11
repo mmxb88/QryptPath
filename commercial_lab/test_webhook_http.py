@@ -1,6 +1,7 @@
 """Real loopback sockets and SQLite, synthetic signed messages only."""
 import http.client
 import socket
+from contextlib import closing
 import sqlite3
 import tempfile
 import threading
@@ -40,7 +41,7 @@ class HTTPReceiverTests(unittest.TestCase):
         self.assertEqual(self.server.server_address[0],"127.0.0.1")
         self.assertEqual(self.request(),200)
         self.assertEqual(self.request(),200)
-        with sqlite3.connect(self.db) as db:
+        with closing(sqlite3.connect(self.db)) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM inbox").fetchone()[0],1)
     def test_bad_signature_and_live_event(self):
         self.assertEqual(self.request(signature="t="+str(NOW)+",v1="+"0"*64),400)
