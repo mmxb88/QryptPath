@@ -18,6 +18,7 @@ OIDC = ISSUER + "/protocol/openid-connect"
 RESOURCE = "qryptpath-services"
 CLIENT = "qryptpath-client"
 OTHER = "qryptpath-foreign"
+MSP = "qryptpath-msp-lab"
 SCOPE = "qryptpath:services"
 IMAGE = "quay.io/keycloak/keycloak:26.8.2@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43"
 
@@ -28,7 +29,7 @@ def require(condition, label):
 
 def main():
     name = "qryptpath-keycloak-" + secrets.token_hex(6)
-    credentials = {c: secrets.token_urlsafe(32) for c in (RESOURCE, CLIENT, OTHER)}
+    credentials = {c: secrets.token_urlsafe(32) for c in (RESOURCE, CLIENT, OTHER, MSP)}
     def client(c):
         return {"clientId": c, "protocol": "openid-connect", "enabled": True,
                 "publicClient": False, "secret": credentials[c],
@@ -169,6 +170,29 @@ def main():
                 fresh = issue(CLIENT)["access_token"]
                 require(paid_identity.resolve(fresh)==(subject,"pro_a"),
                         "NATIVE_SECOND_FRESH_IDENTITY_OK")
+                msp_token = issue(MSP)["access_token"]
+                msp_claims = reader.read(msp_token)
+                msp_subject = msp_claims["sub"]
+                require(msp_subject != subject,"NATIVE_DISTINCT_MSP_SUBJECT_OK")
+                msp_identity = ExternalIdentity(reader,issuer=ISSUER,audience=RESOURCE,
+                    client_id=MSP,subjects={msp_subject:"msp_a"},clock=lambda:int(time.time()))
+                msp_services = ExternalServices(msp_identity,fixture.gate,
+                    clock=fixture.clock,report_source=fixture.source,
+                    fleet_source=fixture.source,roster_source=lambda t:["machine_a"],
+                    delegations=fixture.d)
+                before = list(fixture.calls)
+                refuse(lambda:services.managed_report(msp_token),"NATIVE_MSP_TOKEN_PRO_BOUNDARY_DENIED")
+                refuse(lambda:msp_services.own_fleet(fresh),"NATIVE_PRO_TOKEN_MSP_BOUNDARY_DENIED")
+                refuse(lambda:msp_services.own_fleet(foreign["access_token"]),
+                       "NATIVE_FOREIGN_TOKEN_MSP_BOUNDARY_DENIED")
+                refuse(lambda:msp_services.delegated_fleet(msp_token,owners=["owner_a","owner_b"]),
+                       "NATIVE_UNDELEGATED_OWNER_DENIED")
+                require(fixture.calls==before,"NATIVE_CROSS_BOUNDARY_NO_READ_OK")
+                require(msp_services.own_fleet(msp_token)["fresh_machines"]==1,
+                        "NATIVE_MSP_OWN_FLEET_OK")
+                require(msp_services.delegated_fleet(msp_token,owners=["owner_a"])["organizations"]==1,
+                        "NATIVE_MSP_DELEGATED_FLEET_OK")
+                require(fixture.calls==before+["msp_a","owner_a"],"NATIVE_MSP_SOURCE_SCOPE_OK")
                 fixture.hook = lambda:invalidate_account(fixture.db,account=ACCOUNT)
                 refuse(lambda:services.managed_report(fresh),"NATIVE_BILLING_INVALIDATION_DENIED")
                 require(paid_identity.resolve(fresh)==(subject,"pro_a"),
@@ -177,6 +201,9 @@ def main():
                 before = list(fixture.calls)
                 refuse(lambda:services.managed_report(fresh),"NATIVE_INVALIDATED_BILLING_DENIED")
                 require(fixture.calls==before,"NATIVE_INVALIDATED_SOURCE_NOT_READ_OK")
+                refuse(lambda:msp_services.own_fleet(msp_token),"NATIVE_MSP_INVALIDATED_BILLING_DENIED")
+                require(fixture.calls==before,"NATIVE_MSP_INVALIDATED_NO_READ_OK")
+                print("KEYCLOAK_NATIVE_MSP_SYNTHETIC_BILLING_OK",flush=True)
                 print("KEYCLOAK_NATIVE_SYNTHETIC_BILLING_OK",flush=True)
             finally:
                 fixture.doCleanups()
