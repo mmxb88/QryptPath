@@ -1,0 +1,129 @@
+"""Disposable native Keycloak service-account probe; never a production login."""
+import base64
+import json
+import os
+from pathlib import Path
+import secrets
+import ssl
+import subprocess
+import tempfile
+import time
+from urllib.error import URLError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+from commercial_lab.external_identity import ExternalIdentity, IntrospectionReader
+
+ISSUER = "https://localhost/realms/qryptpath-lab"
+OIDC = ISSUER + "/protocol/openid-connect"
+RESOURCE = "qryptpath-services"
+CLIENT = "qryptpath-client"
+OTHER = "qryptpath-foreign"
+SCOPE = "qryptpath:services"
+IMAGE = "quay.io/keycloak/keycloak:26.8.2"
+
+def require(condition, label):
+    if not condition:
+        raise RuntimeError(label)
+    print(label, flush=True)
+
+def main():
+    name = "qryptpath-keycloak-" + secrets.token_hex(6)
+    credentials = {c: secrets.token_urlsafe(32) for c in (RESOURCE, CLIENT, OTHER)}
+    def client(c):
+        return {"clientId": c, "protocol": "openid-connect", "enabled": True,
+                "publicClient": False, "secret": credentials[c],
+                "standardFlowEnabled": False, "directAccessGrantsEnabled": False,
+                "serviceAccountsEnabled": c != RESOURCE,
+                "defaultClientScopes": [SCOPE], "optionalClientScopes": [],
+                "attributes": {"client_credentials.use_refresh_token": "true"}}
+    realm = {"realm": "qryptpath-lab", "enabled": True, "sslRequired": "all",
+             "accessTokenLifespan": 120, "clients": [client(c) for c in credentials],
+             "clientScopes": [{"name": SCOPE, "protocol": "openid-connect",
+                 "attributes": {"include.in.token.scope": "true"},
+                 "protocolMappers": [{"name": "resource-audience",
+                    "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
+                    "config": {"included.client.audience": RESOURCE,
+                               "access.token.claim": "true",
+                               "introspection.token.claim": "true"}}]}]}
+    with tempfile.TemporaryDirectory(prefix="qryptpath-idp-") as tmp:
+        root = Path(tmp)
+        cert, key = root/"cert.pem", root/"key.pem"
+        realmfile = root/"qryptpath-lab-realm.json"
+        realmfile.write_text(json.dumps(realm), encoding="utf-8")
+        subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-nodes",
+            "-days","1","-subj","/CN=localhost","-addext","subjectAltName=DNS:localhost",
+            "-keyout",str(key),"-out",str(cert)], check=True,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        os.chmod(root,0o755)
+        for path in (cert,key,realmfile):
+            os.chmod(path,0o644)
+        os.environ["SSL_CERT_FILE"] = str(cert)
+        ctx = ssl.create_default_context()
+        def request(path, data=None, auth=None):
+            headers = {"Accept":"application/json"}
+            body = None
+            if data is not None:
+                body = urlencode(data).encode()
+                headers["Content-Type"] = "application/x-www-form-urlencoded"
+            if auth:
+                headers["Authorization"] = "Basic " + base64.b64encode(
+                    (auth+":"+credentials[auth]).encode()).decode()
+            with urlopen(Request(path,data=body,headers=headers),context=ctx,timeout=5) as response:
+                return response.read(65536)
+        try:
+            subprocess.run(["docker","run","--detach","--rm","--name",name,
+                "-p","127.0.0.1:443:8443",
+                "-v",str(cert)+":/tmp/qryptpath-cert.pem:ro",
+                "-v",str(key)+":/tmp/qryptpath-key.pem:ro",
+                "-v",str(realmfile)+":/opt/keycloak/data/import/qryptpath-lab-realm.json:ro",
+                IMAGE,"start-dev","--import-realm","--hostname=https://localhost",
+                "--http-enabled=false","--https-certificate-file=/tmp/qryptpath-cert.pem",
+                "--https-certificate-key-file=/tmp/qryptpath-key.pem"],check=True,
+                stdout=subprocess.DEVNULL)
+            deadline = time.monotonic()+150
+            while True:
+                try:
+                    discovery = json.loads(request(ISSUER+"/.well-known/openid-configuration"))
+                    break
+                except (OSError, URLError, ValueError):
+                    if time.monotonic()>=deadline:
+                        raise RuntimeError("KEYCLOAK_STARTUP_TIMEOUT") from None
+                    time.sleep(2)
+            require(discovery.get("issuer")==ISSUER,"NATIVE_ISSUER_OK")
+            require(discovery.get("introspection_endpoint")==OIDC+"/token/introspect",
+                    "NATIVE_DISCOVERY_OK")
+            def issue(c):
+                return json.loads(request(OIDC+"/token",
+                    {"grant_type":"client_credentials","scope":SCOPE},c))
+            issued = issue(CLIENT)
+            foreign = issue(OTHER)
+            reader = IntrospectionReader(endpoint=OIDC+"/token/introspect",issuer=ISSUER,
+                client_id=RESOURCE,client_secret=credentials[RESOURCE],authorized=True)
+            claims = reader.read(issued["access_token"])
+            require(claims.get("active") is True,"NATIVE_INTROSPECTION_ACTIVE_OK")
+            # A disposable service-account subject is observed from the trusted test issuer.
+            # This is not a production provisioning or enrollment mechanism.
+            subject = claims["sub"]
+            identity = ExternalIdentity(reader,issuer=ISSUER,audience=RESOURCE,
+                client_id=CLIENT,subjects={subject:"test_pro"},clock=lambda:int(time.time()))
+            require(identity.resolve(issued["access_token"])==(subject,"test_pro"),
+                    "NATIVE_IDENTITY_BINDING_OK")
+            def denied(raw,label):
+                try:
+                    identity.resolve(raw)
+                except PermissionError:
+                    print(label,flush=True)
+                else:
+                    raise RuntimeError("UNEXPECTED_AUTHORIZATION")
+            denied(foreign["access_token"],"NATIVE_FOREIGN_CLIENT_DENIED")
+            denied("invalid-token","NATIVE_INVALID_TOKEN_DENIED")
+            request(OIDC+"/revoke",{"token":issued["access_token"],
+                    "token_type_hint":"access_token"},CLIENT)
+            denied(issued["access_token"],"NATIVE_REVOKED_TOKEN_DENIED")
+            print("KEYCLOAK_NATIVE_SERVICE_ACCOUNT_OK",flush=True)
+        finally:
+            subprocess.run(["docker","rm","-f",name],stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,check=False)
+
+if __name__ == "__main__":
+    main()
