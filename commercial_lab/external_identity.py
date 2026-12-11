@@ -26,7 +26,7 @@ def access_token(raw):
     return raw
 
 def url(value):
-    if type(value) is not str or not 1<=len(value)<=1024 or not value.isascii() or any(c.isspace() for c in value):
+    if type(value) is not str or not 1<=len(value)<=1024 or any(not 33 <= ord(c) <= 126 for c in value):
         raise ValueError("invalid identity endpoint")
     u=urlsplit(value)
     if (u.scheme!="https" or not u.hostname or u.username is not None
