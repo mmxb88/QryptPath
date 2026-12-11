@@ -28,8 +28,15 @@ try {
         foreach ($oid in @($key,$sig)) {
             if ($oid.Length -gt 128 -or $oid -notmatch '^[0-2](\.(0|[1-9][0-9]*)){1,31}$') { throw 'Invalid algorithm metadata' }
         }
-        if ($seen.ContainsKey($digest)) { throw 'Duplicate certificate fingerprint' }
-        $seen[$digest]=$true
+        if ($seen.ContainsKey($digest)) {
+            # Logical Windows stores can enumerate the same DER from multiple stores.
+            # Only collapse byte-identical entries, never differing DER under one digest.
+            if ([Convert]::ToBase64String($seen[$digest].RawData) -cne [Convert]::ToBase64String($cert.RawData)) {
+                throw 'Conflicting certificate fingerprint'
+            }
+            continue
+        }
+        $seen[$digest]=$cert
         $row=[ordered]@{sha256=$digest;public_key_oid=$key;signature_oid=$sig}
         if ($ExtendedMetadata) {
             $bits=$null
