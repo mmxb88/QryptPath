@@ -305,7 +305,8 @@ def main():
             proc = None
             session = None
             def command(method,path,data=None):
-                conn = browser_http.HTTPConnection("127.0.0.1",driver_port,timeout=15)
+                conn = browser_http.HTTPConnection("127.0.0.1",driver_port,
+                    timeout=60 if method=="POST" and path=="/session" else 15)
                 try:
                     conn.request(method,path,body=None if data is None else json.dumps(data),
                                  headers={"Content-Type":"application/json"})
@@ -326,7 +327,7 @@ def main():
                     sock.bind(("127.0.0.1",0))
                     driver_port=sock.getsockname()[1]
                 proc=subprocess.Popen([driver,"--port="+str(driver_port)],
-                    stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                    stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
                 deadline=time.monotonic()+15
                 while True:
                     if proc.poll() is not None:
@@ -379,12 +380,20 @@ def main():
                     except Exception:
                         pass
                 if proc is not None:
-                    proc.terminate()
+                    import signal
+                    try:
+                        os.killpg(proc.pid,signal.SIGTERM)
+                    except ProcessLookupError:
+                        pass
                     try:
                         proc.wait(timeout=5)
                     except subprocess.TimeoutExpired:
-                        proc.kill()
-                        proc.wait(timeout=5)
+                        pass
+                    try:
+                        os.killpg(proc.pid,signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    proc.wait(timeout=5)
                 server.shutdown()
                 server.server_close()
                 thread.join(timeout=3)
