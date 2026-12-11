@@ -59,6 +59,15 @@ class IdentityTests(unittest.TestCase):
             response.status=302
             with self.assertRaises(PermissionError):reader.read("synthetic-token")
             self.assertEqual(factory.call_count,2)
+    def test_nonprintable_endpoint_and_issuer_refused(self):
+        for bad in ("\x00", "\x01", "\x1f", "\x7f", "\t", "\n", " "):
+            for endpoint,issuer in ((bad+ENDPOINT,ISSUER),
+                                    (ENDPOINT,bad+ISSUER),
+                                    (ENDPOINT+bad,ISSUER),
+                                    (ENDPOINT,ISSUER+bad)):
+                with self.subTest(endpoint=repr(endpoint),issuer=repr(issuer)),self.assertRaises(ValueError):
+                    IntrospectionReader(endpoint=endpoint,issuer=issuer,client_id="resource_client",
+                        client_secret="synthetic_secret_only",authorized=True)
     def test_duplicate_response_and_insecure_endpoint_refused(self):
         with self.assertRaises(ValueError):
             IntrospectionReader(endpoint="http://identity.example.invalid/x",issuer=ISSUER,
