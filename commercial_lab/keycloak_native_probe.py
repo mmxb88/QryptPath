@@ -264,9 +264,10 @@ def main():
             pub = subprocess.check_output(["openssl","x509","-in",str(cert),"-pubkey","-noout"])
             der = subprocess.check_output(["openssl","pkey","-pubin","-outform","DER"],input=pub)
             spki = base64.b64encode(hashlib.sha256(der).digest()).decode()
-            verifier = secrets.token_urlsafe(48)
-            challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
-            state = secrets.token_urlsafe(24)
+            from commercial_lab.oauth_login import LoginAttempt
+            attempt=LoginAttempt(issuer=ISSUER,client_id=USER_CLIENT,scope=SCOPE,
+                                 redirect_uri=CALLBACK)
+            state=parse_qs(urlsplit(attempt.authorization_url).query)["state"][0]
             received = []
             accepted = browser_threading.Event()
             class CallbackHandler(BaseHTTPRequestHandler):
@@ -283,17 +284,11 @@ def main():
                         self.wfile.write(b"Local lab callback complete")
                         return
                     try:
-                        query = parse_qs(target.query,strict_parsing=True)
-                    except ValueError:
-                        query = {}
-                    if (target.path!="/callback" or accepted.is_set() or
-                            self.headers.get_all("Host",[])!=["127.0.0.1:8765"] or
-                            query.get("state")!=[state] or
-                            query.get("iss") not in (None,[ISSUER]) or
-                            "error" in query or len(query.get("code",[]))!=1):
+                        pair=attempt.consume(self.path,host=",".join(self.headers.get_all("Host",[])))
+                    except (PermissionError,ValueError):
                         self.send_error(400)
                         return
-                    received.append(query["code"][0])
+                    received.append(pair)
                     accepted.set()
                     self.send_response(303)
                     self.send_header("Location","/done")
@@ -366,10 +361,7 @@ def main():
                             "--no-proxy-server","--user-data-dir="+profile,
                             "--ignore-certificate-errors-spki-list="+spki]}}}})
                     session=result["sessionId"]
-                    query=urlencode({"client_id":USER_CLIENT,"response_type":"code",
-                        "redirect_uri":CALLBACK,"scope":"openid "+SCOPE,"state":state,
-                        "code_challenge":challenge,"code_challenge_method":"S256"})
-                    browser("POST","/url",{"url":OIDC+"/auth?"+query})
+                    browser("POST","/url",{"url":attempt.authorization_url})
                     require(urlsplit(browser("GET","/url")).netloc=="localhost",
                             "NATIVE_BROWSER_IDP_ORIGIN_OK")
                     browser("POST",element("#username")+"/value",{"text":user_name})
@@ -383,7 +375,7 @@ def main():
                     require(len(received)==1,"NATIVE_BROWSER_EXACT_CALLBACK_OK")
                     require(browser("GET","/url")=="http://127.0.0.1:8765/done",
                             "NATIVE_BROWSER_CODE_REMOVED_FROM_CURRENT_URL_OK")
-                    browser_raw=exchange(received.pop(),verifier)["access_token"]
+                    browser_raw=exchange(*received.pop())["access_token"]
                     require(callback_probe({"code":"synthetic","state":state,"iss":ISSUER})==400,
                             "NATIVE_BROWSER_SECOND_CALLBACK_DENIED")
                     require(not received and accepted.is_set(),"NATIVE_BROWSER_CALLBACK_REMAINS_CONSUMED_OK")
