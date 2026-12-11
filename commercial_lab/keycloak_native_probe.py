@@ -278,6 +278,78 @@ def main():
                     require(reads==[bindings[0].tenant,bindings[1].tenant,bindings[1].tenant],
                             "NATIVE_REPLAY_EXACT_SOURCE_SCOPE_OK")
                     print("KEYCLOAK_NATIVE_RECORDED_STRIPE_REPLAY_OK",flush=True)
+
+                    # Real loopback HTTP, ephemeral HMAC secret and synthetic
+                    # notification. Recorded billing responses are still offline.
+                    import http.client
+                    from commercial_lab.webhook_http import create_server, PATH
+                    from commercial_lab.test_webhook_inbox import header, payload
+                    signing_secret = secrets.token_bytes(32)
+                    server = create_server(db,secret=signing_secret,account=account,
+                                           clock=observed_clock)
+                    thread = threading.Thread(target=server.serve_forever,
+                        kwargs={"poll_interval":0.01},daemon=True)
+                    thread.start()
+                    try:
+                        pro = bindings[0]
+                        raw_token = issue(CLIENT)["access_token"]
+                        ident = ExternalIdentity(reader,issuer=ISSUER,audience=RESOURCE,
+                            client_id=CLIENT,subjects={subject:pro.tenant},
+                            clock=lambda:int(time.time()))
+                        svc = ExternalServices(ident,gate,clock=observed_clock,
+                            report_source=observed_source,fleet_source=observed_source,
+                            roster_source=lambda t:["machine_a"],delegations=delegations)
+                        event = payload(id="evt_native_local_1",account=account,
+                            data={"object":{"object":"subscription","id":pro.subscription,
+                                            "livemode":False}})
+                        signature = header(event,stamp=observed_at,secret=signing_secret)
+                        def deliver(body,sign):
+                            conn = http.client.HTTPConnection("127.0.0.1",
+                                server.server_address[1],timeout=4)
+                            try:
+                                conn.request("POST",PATH,body=body,headers={
+                                    "Content-Type":"application/json","Stripe-Signature":sign})
+                                response=conn.getresponse()
+                                response.read()
+                                return response.status
+                            finally:
+                                conn.close()
+                        require(gate.check(authenticated_tenant=pro.tenant,
+                            service="managed-reports")["allowed"] is True,
+                            "NATIVE_WEBHOOK_INITIAL_GRANT_OK")
+                        require(deliver(event+b" ",signature)==400,"NATIVE_WEBHOOK_TAMPER_DENIED")
+                        require(gate.check(authenticated_tenant=pro.tenant,
+                            service="managed-reports")["allowed"] is True,
+                            "NATIVE_WEBHOOK_BAD_SIGNATURE_NO_INVALIDATION_OK")
+                        require(deliver(event,signature)==200,"NATIVE_WEBHOOK_SIGNED_ACK_OK")
+                        prior=list(reads)
+                        refuse(lambda:svc.managed_report(raw_token),"NATIVE_WEBHOOK_ACCESS_DENIED")
+                        require(reads==prior,"NATIVE_WEBHOOK_NO_READ_OK")
+                        require(ident.resolve(raw_token)==(subject,pro.tenant),
+                                "NATIVE_WEBHOOK_OAUTH_STILL_ACTIVE_OK")
+                        require(gate.check(authenticated_tenant=bindings[1].tenant,
+                            service="fleet-supervision")["allowed"] is False,
+                            "NATIVE_WEBHOOK_ACCOUNT_WIDE_FENCE_OK")
+                        adapter=SandboxAdapter(reader=RecordedReader(cases[0]),account=account,
+                            prices=prices,clock=observed_clock,monotonic=lambda:0)
+                        require(reconcile(db,pro,adapter=adapter,expected_account=account,
+                            clock=observed_clock)["committed"] is True,
+                            "NATIVE_WEBHOOK_RECONCILE_OK")
+                        require("Inventory observations: 10" in svc.managed_report(raw_token)["content"],
+                            "NATIVE_WEBHOOK_RESTORED_ACCESS_OK")
+                        require(deliver(event,signature)==200,"NATIVE_WEBHOOK_DUPLICATE_ACK_OK")
+                        require(gate.check(authenticated_tenant=pro.tenant,
+                            service="managed-reports")["allowed"] is True,
+                            "NATIVE_WEBHOOK_DUPLICATE_NO_INVALIDATION_OK")
+                        require(gate.check(authenticated_tenant=bindings[1].tenant,
+                            service="fleet-supervision")["allowed"] is False,
+                            "NATIVE_WEBHOOK_OTHER_TENANT_STILL_FENCED_OK")
+                        print("KEYCLOAK_NATIVE_SYNTHETIC_SIGNED_WEBHOOK_OK",flush=True)
+                    finally:
+                        server.shutdown()
+                        server.server_close()
+                        thread.join(timeout=3)
+
                 finally:
                     gate.close()
 
