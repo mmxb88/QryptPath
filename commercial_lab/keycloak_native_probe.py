@@ -264,7 +264,7 @@ def main():
             pub = subprocess.check_output(["openssl","x509","-in",str(cert),"-pubkey","-noout"])
             der = subprocess.check_output(["openssl","pkey","-pubin","-outform","DER"],input=pub)
             spki = base64.b64encode(hashlib.sha256(der).digest()).decode()
-            from commercial_lab.oauth_login import LoginAttempt
+            from commercial_lab.oauth_login import LoginAttempt, exchange_access_token
             attempt=LoginAttempt(issuer=ISSUER,client_id=USER_CLIENT,scope=SCOPE,
                                  redirect_uri=CALLBACK)
             state=parse_qs(urlsplit(attempt.authorization_url).query)["state"][0]
@@ -375,7 +375,17 @@ def main():
                     require(len(received)==1,"NATIVE_BROWSER_EXACT_CALLBACK_OK")
                     require(browser("GET","/url")=="http://127.0.0.1:8765/done",
                             "NATIVE_BROWSER_CODE_REMOVED_FROM_CURRENT_URL_OK")
-                    browser_raw=exchange(*received.pop())["access_token"]
+                    browser_code,browser_verifier=received.pop()
+                    browser_raw=exchange_access_token(issuer=ISSUER,client_id=USER_CLIENT,
+                        redirect_uri=CALLBACK,code=browser_code,verifier=browser_verifier)
+                    require(bool(browser_raw),"NATIVE_REUSABLE_CODE_EXCHANGE_OK")
+                    try:
+                        exchange_access_token(issuer=ISSUER,client_id=USER_CLIENT,
+                            redirect_uri=CALLBACK,code=browser_code,verifier=browser_verifier+"!")
+                    except PermissionError:
+                        print("NATIVE_REUSABLE_INVALID_VERIFIER_DENIED",flush=True)
+                    else:
+                        raise RuntimeError("INVALID_VERIFIER_ACCEPTED")
                     require(callback_probe({"code":"synthetic","state":state,"iss":ISSUER})==400,
                             "NATIVE_BROWSER_SECOND_CALLBACK_DENIED")
                     require(not received and accepted.is_set(),"NATIVE_BROWSER_CALLBACK_REMAINS_CONSUMED_OK")
