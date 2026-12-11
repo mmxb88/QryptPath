@@ -32,6 +32,30 @@ class OAuthApiTests(unittest.TestCase):
             self.assertEqual(r.getheader("Cache-Control"),"no-store")
             return r.status,r.read()
         finally:conn.close()
+    def get(self,path,headers=None):
+        conn=http.client.HTTPConnection(*self.server.server_address,timeout=4)
+        try:
+            conn.request("GET",path,headers=headers or {})
+            r=conn.getresponse()
+            return r.status,r.read(),dict(r.getheaders())
+        finally:conn.close()
+    def test_portal_static_origin_and_headers(self):
+        for path,marker in (("/",b'Espace client OAuth'),("/portal.css",b'box-sizing'),
+                            ("/oauth.js",b'AbortController')):
+            status,body,headers=self.get(path)
+            self.assertEqual(status,200)
+            self.assertIn(marker,body)
+            self.assertEqual(headers["Cache-Control"],"no-store")
+            self.assertEqual(headers["Referrer-Policy"],"no-referrer")
+            self.assertIn("connect-src 'self'",headers["Content-Security-Policy"])
+            self.assertNotIn("Set-Cookie",headers)
+        self.assertEqual(self.get("/",{"Host":"foreign.invalid"})[:2],(403,b""))
+        self.assertEqual(self.get("/",{"Authorization":"Bearer synthetic-token"})[:2],(400,b""))
+        self.assertEqual(self.get("/",{"Cookie":"test=1"})[:2],(400,b""))
+        self.assertEqual(self.get("/?token=synthetic-token")[:2],(404,b""))
+        self.assertEqual(self.fixture.calls,[])
+        self.assertEqual(self.fixture.reader.reads,0)
+
     def test_report_and_tier_isolation(self):
         status,body=self.request()
         self.assertEqual(status,200)
