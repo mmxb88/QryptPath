@@ -233,8 +233,21 @@ def main():
             require(user_identity.resolve(user_raw)==(user_id,"test_user"),
                     "NATIVE_USER_CODE_PKCE_IDENTITY_OK")
             invalid_grant(code,verifier,"NATIVE_USER_CODE_REPLAY_DENIED")
-            require(user_identity.resolve(user_raw)==(user_id,"test_user"),
-                    "NATIVE_USER_TOKEN_AFTER_CODE_REPLAY_OK")
+            require(reader.read(user_raw).get("active") is False,
+                    "NATIVE_USER_REPLAY_TOKEN_INACTIVE_OK")
+            try:
+                user_identity.resolve(user_raw)
+            except PermissionError:
+                print("NATIVE_USER_REPLAY_TOKEN_DENIED",flush=True)
+            else:
+                raise RuntimeError("UNEXPECTED_REPLAY_TOKEN_AUTHORIZATION")
+            fresh_code,fresh_verifier=authorize_user()
+            fresh_user_raw=exchange(fresh_code,fresh_verifier)["access_token"]
+            require(fresh_user_raw!=user_raw,"NATIVE_USER_FRESH_TOKEN_DISTINCT_OK")
+            require(user_identity.resolve(fresh_user_raw)==(user_id,"test_user"),
+                    "NATIVE_USER_FRESH_LOGIN_RECOVERY_OK")
+            require(reader.read(user_raw).get("active") is False,
+                    "NATIVE_USER_OLD_TOKEN_REMAINS_INACTIVE_OK")
             print("KEYCLOAK_NATIVE_USER_HTTP_PKCE_OK",flush=True)
 
             # Native OAuth plus existing SQLite billing fixtures. Billing evidence
