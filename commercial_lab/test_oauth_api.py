@@ -149,4 +149,55 @@ class LoginAttemptTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.attempt.consume(self.target(),host=self.host)
 
+
+class OAuthSessionTests(unittest.TestCase):
+    def setUp(self):
+        from .oauth_sessions import OAuthSessions
+        self.fixture=fixtures.ExternalServiceTests()
+        self.addCleanup(self.fixture.doCleanups)
+        self.fixture.setUp()
+        self.now=100
+        self.sessions=OAuthSessions(self.fixture.external._identity,self.fixture.external,
+                                    clock=lambda:self.now,ttl=10)
+        self.addCleanup(self.sessions.close)
+    def issue(self):
+        return self.sessions.issue("synthetic-token",authorized=True)
+    def test_opaque_handle_and_tier(self):
+        handle=self.issue()
+        self.assertTrue(handle.startswith("qpo_"))
+        self.assertNotIn("synthetic-token",handle)
+        self.assertIn("Inventory observations: 10",self.sessions.managed_report(handle)["content"])
+        with self.assertRaises(PermissionError):self.sessions.own_fleet(handle)
+        self.assertEqual(self.fixture.calls,["pro_a"])
+    def test_unapproved_and_unknown(self):
+        with self.assertRaises(PermissionError):self.sessions.issue("synthetic-token")
+        with self.assertRaises(PermissionError):self.sessions.managed_report("synthetic-token")
+        self.assertEqual(self.fixture.calls,[])
+    def test_revoked_provider(self):
+        handle=self.issue()
+        self.fixture.reader.claims.update(active=False)
+        with self.assertRaises(PermissionError):self.sessions.managed_report(handle)
+        self.assertEqual(self.fixture.calls,[])
+    def test_logout_during_read(self):
+        handle=self.issue()
+        self.fixture.hook=lambda:self.sessions.logout(handle)
+        with self.assertRaises(PermissionError):self.sessions.managed_report(handle)
+        self.assertEqual(self.fixture.calls,["pro_a"])
+        with self.assertRaises(PermissionError):self.sessions.managed_report(handle)
+        self.assertEqual(self.fixture.calls,["pro_a"])
+    def test_expiry_and_clock_rollback(self):
+        handle=self.issue()
+        self.now=110
+        with self.assertRaises(PermissionError):self.sessions.managed_report(handle)
+        self.now=109
+        with self.assertRaises(PermissionError):self.issue()
+        self.now=111
+        with self.assertRaises(PermissionError):self.issue()
+        self.assertEqual(self.fixture.calls,[])
+    def test_principal_change(self):
+        handle=self.issue()
+        self.fixture.reader.claims.update(sub="subject_b")
+        with self.assertRaises(PermissionError):self.sessions.managed_report(handle)
+        self.assertEqual(self.fixture.calls,[])
+
 if __name__=="__main__":unittest.main()
