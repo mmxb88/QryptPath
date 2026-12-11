@@ -414,6 +414,36 @@ def main():
                     else:
                         raise RuntimeError("UNEXPECTED_SERVICE_AUTHORIZATION")
 
+                # Link the token obtained by the actual browser to the local
+                # paid-service boundary. No production enrollment or payment.
+                browser_paid_identity = ExternalIdentity(reader,issuer=ISSUER,audience=RESOURCE,
+                    client_id=USER_CLIENT,subjects={user_id:"pro_a"},clock=lambda:int(time.time()))
+                browser_services = ExternalServices(browser_paid_identity,fixture.gate,
+                    clock=fixture.clock,report_source=fixture.source,
+                    fleet_source=fixture.source,roster_source=lambda t:["machine_a"],
+                    delegations=fixture.d)
+                require(browser_paid_identity.resolve(browser_raw)==(user_id,"pro_a"),
+                        "NATIVE_BROWSER_PAID_IDENTITY_OK")
+                require("Inventory observations: 10" in browser_services.managed_report(browser_raw)["content"],
+                        "NATIVE_BROWSER_PAID_REPORT_OK")
+                refuse(lambda:browser_services.own_fleet(browser_raw),
+                       "NATIVE_BROWSER_PRO_FLEET_DENIED")
+                refuse(lambda:browser_services.delegated_fleet(browser_raw,owners=["owner_a"]),
+                       "NATIVE_BROWSER_PRO_DELEGATION_DENIED")
+                require(fixture.calls==["pro_a"],"NATIVE_BROWSER_PAID_SOURCE_SCOPE_OK")
+                fixture.hook = lambda:request(OIDC+"/revoke",{"token":browser_raw,
+                    "token_type_hint":"access_token","client_id":USER_CLIENT})
+                refuse(lambda:browser_services.managed_report(browser_raw),
+                       "NATIVE_BROWSER_REVOKE_DURING_REPORT_DENIED")
+                fixture.hook=lambda:None
+                require(reader.read(browser_raw).get("active") is False,
+                        "NATIVE_BROWSER_REVOKED_TOKEN_INACTIVE_OK")
+                refuse(lambda:browser_services.managed_report(browser_raw),
+                       "NATIVE_BROWSER_REVOKED_REPORT_DENIED")
+                require(fixture.calls==["pro_a","pro_a"],"NATIVE_BROWSER_REVOKED_NO_READ_OK")
+                fixture.calls.clear()
+                print("KEYCLOAK_NATIVE_BROWSER_PAID_SERVICES_OK",flush=True)
+
                 active = issue(CLIENT)["access_token"]
                 require(paid_identity.resolve(active)==(subject,"pro_a"),
                         "NATIVE_FRESH_IDENTITY_OK")
