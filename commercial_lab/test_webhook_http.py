@@ -1,6 +1,7 @@
 """Real loopback sockets and SQLite, synthetic signed messages only."""
 import http.client
 import socket
+from contextlib import closing
 import sqlite3
 import tempfile
 import threading
@@ -25,13 +26,13 @@ class HTTPReceiverTests(unittest.TestCase):
         self.server.shutdown()
         self.server.server_close()
         self.thread.join(timeout=3)
-    def request(self,body=None,signature=None,path=PATH,method="POST",headers=None):
+    def request(self,body=None,signature=None,path=PATH,method="POST",headers=None,header_only=False):
         body=payload() if body is None else body
         h={"Content-Type":"application/json","Stripe-Signature":header(body) if signature is None else signature}
         if headers is not None:h.update(headers)
         conn=http.client.HTTPConnection("127.0.0.1",self.port,timeout=4)
         try:
-            conn.request(method,path,body=body,headers=h)
+            conn.request(method,path,body=None if header_only else body,headers=h)
             response=conn.getresponse()
             self.assertEqual(response.read(),b"")
             return response.status
@@ -40,17 +41,18 @@ class HTTPReceiverTests(unittest.TestCase):
         self.assertEqual(self.server.server_address[0],"127.0.0.1")
         self.assertEqual(self.request(),200)
         self.assertEqual(self.request(),200)
-        with sqlite3.connect(self.db) as db:
+        with closing(sqlite3.connect(self.db)) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM inbox").fetchone()[0],1)
     def test_bad_signature_and_live_event(self):
         self.assertEqual(self.request(signature="t="+str(NOW)+",v1="+"0"*64),400)
         self.assertEqual(self.request(body=payload(livemode=True)),400)
         self.assertFalse(self.db.exists())
     def test_wrong_path_method_and_encoding(self):
-        self.assertEqual(self.request(path=PATH+"?x=1"),404)
-        self.assertEqual(self.request(method="GET"),501)
-        self.assertEqual(self.request(headers={"Content-Encoding":"gzip"}),400)
-        self.assertEqual(self.request(headers={"Content-Type":"text/plain"}),400)
+        # These status decisions require only headers. No unread client body.
+        self.assertEqual(self.request(body=b"",path=PATH+"?x=1"),404)
+        self.assertEqual(self.request(body=b"",method="GET"),501)
+        self.assertEqual(self.request(body=b"",headers={"Content-Encoding":"gzip"}),400)
+        self.assertEqual(self.request(body=b"",headers={"Content-Type":"text/plain"}),400)
         self.assertFalse(self.db.exists())
     def test_duplicate_content_length_refused(self):
         raw=payload()
@@ -62,8 +64,15 @@ class HTTPReceiverTests(unittest.TestCase):
             self.assertIn(b"400",conn.recv(1024).split(b"\r\n")[0])
         self.assertFalse(self.db.exists())
     def test_large_body_and_chunked_refused(self):
-        self.assertEqual(self.request(headers={"Content-Length":"262145"}),413)
-        self.assertEqual(self.request(headers={"Transfer-Encoding":"chunked"}),400)
+        self.assertEqual(self.request(body=b"",headers={"Content-Length":"262145"}),413)
+        self.assertEqual(self.request(body=None,headers={"Transfer-Encoding":"chunked"},header_only=True),400)
+        self.assertFalse(self.db.exists())
+    def test_header_rejection_with_eager_body_does_not_create_state(self):
+        try:
+            self.assertEqual(self.request(path=PATH+"?x=1"),404)
+        except ConnectionAbortedError as error:
+            # Windows can abort delivery when closing with unread bytes.
+            self.assertEqual(getattr(error,"winerror",None),10053)
         self.assertFalse(self.db.exists())
     def test_storage_failure_not_acknowledged(self):
         self.server.database=Path(self.temp.name)/"missing"/"db.sqlite"
