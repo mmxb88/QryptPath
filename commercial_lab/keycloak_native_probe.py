@@ -54,6 +54,8 @@ def main():
     realm = {"realm": "qryptpath-lab", "enabled": True, "sslRequired": "all",
              "accessTokenLifespan": 120, "clients": [client(c) for c in credentials]+[user_client],
              "users":[{"id":user_id,"username":user_name,"enabled":True,
+                 "firstName":"Lab","lastName":"User","email":user_name+"@example.invalid",
+                 "emailVerified":True,"requiredActions":[],
                  "credentials":[{"type":"password","value":user_password,"temporary":False}]}],
              "clientScopes": [{"name": SCOPE, "protocol": "openid-connect",
                  "attributes": {"include.in.token.scope": "true"},
@@ -152,8 +154,11 @@ def main():
                 def __init__(self):
                     super().__init__()
                     self.action=None
+                    self.forms=[]
                 def handle_starttag(self,tag,attrs):
                     fields=dict(attrs)
+                    if tag=="form":
+                        self.forms.append(fields.get("id",""))
                     if tag=="form" and fields.get("id")=="kc-form-login":
                         self.action=fields.get("action")
             class StopAtCallback(HTTPRedirectHandler):
@@ -185,8 +190,12 @@ def main():
                     raise RuntimeError("NATIVE_USER_LOGIN_ACTION_REFUSED")
                 try:
                     with opener.open(Request(action,data=urlencode({"username":user_name,
-                            "password":user_password}).encode()),timeout=8):
-                        raise RuntimeError("NATIVE_USER_CALLBACK_MISSING")
+                            "password":user_password}).encode()),timeout=8) as page:
+                        parser=LoginForm()
+                        parser.feed(page.read(262144).decode("utf-8"))
+                        known={"kc-form-login","kc-update-profile-form","kc-update-profile","kc-verify-email-form","kc-form-options"}
+                        forms=sorted(set(parser.forms)&known)
+                        raise RuntimeError("NATIVE_USER_CALLBACK_MISSING_"+("_".join(forms) or "UNKNOWN_FORM"))
                 except HTTPError as response:
                     location=response.headers.get("Location","")
                     response.close()
