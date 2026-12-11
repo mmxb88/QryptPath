@@ -84,4 +84,69 @@ class OAuthApiTests(unittest.TestCase):
         self.assertEqual(self.fixture.reader.reads,0)
 
 
+
+class LoginAttemptTests(unittest.TestCase):
+    def setUp(self):
+        from .oauth_login import LoginAttempt
+        from urllib.parse import parse_qs,urlsplit
+        self.now=100
+        self.issuer="https://localhost/realms/test"
+        self.host="127.0.0.1:8765"
+        self.attempt=LoginAttempt(issuer=self.issuer,client_id="test-client",
+            scope="qryptpath:services",redirect_uri="http://"+self.host+"/callback",
+            clock=lambda:self.now,ttl=10)
+        self.query=parse_qs(urlsplit(self.attempt.authorization_url).query)
+    def target(self,**changes):
+        from urllib.parse import urlencode
+        params={"code":"test-code","state":self.query["state"][0],"iss":self.issuer}
+        params.update(changes)
+        return "/callback?"+urlencode(params)
+    def test_single_use_and_pkce(self):
+        import hashlib,base64
+        code,verifier=self.attempt.consume(self.target(),host=self.host)
+        self.assertEqual(code,"test-code")
+        expected=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+        self.assertEqual(self.query["code_challenge"],[expected])
+        self.assertEqual(self.query["code_challenge_method"],["S256"])
+        with self.assertRaises(PermissionError):
+            self.attempt.consume(self.target(),host=self.host)
+    def test_invalid_does_not_consume(self):
+        for path,host in [(self.target(state="wrong"),self.host),
+                          (self.target(iss="https://foreign.invalid"),self.host),
+                          (self.target()+"&state=duplicate",self.host),
+                          (self.target()+"&error=denied",self.host),
+                          (self.target(),"foreign.invalid"),
+                          (self.target().replace("/callback","/other",1),self.host)]:
+            with self.assertRaises(PermissionError):
+                self.attempt.consume(path,host=host)
+        self.assertEqual(self.attempt.consume(self.target(),host=self.host)[0],"test-code")
+    def test_expiration_fences_even_after_clock_recovery(self):
+        self.now=110
+        with self.assertRaises(PermissionError):
+            self.attempt.consume(self.target(),host=self.host)
+        self.now=101
+        with self.assertRaises(PermissionError):
+            self.attempt.consume(self.target(),host=self.host)
+    def test_concurrent_consumption(self):
+        from concurrent.futures import ThreadPoolExecutor
+        def consume(_):
+            try:
+                self.attempt.consume(self.target(),host=self.host)
+                return True
+            except PermissionError:
+                return False
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            self.assertEqual(sum(pool.map(consume,range(8))),1)
+    def test_cancel_and_clock_rollback(self):
+        self.attempt.cancel()
+        with self.assertRaises(PermissionError):
+            self.attempt.consume(self.target(),host=self.host)
+        self.setUp()
+        self.now=99
+        with self.assertRaises(PermissionError):
+            self.attempt.consume(self.target(),host=self.host)
+        self.now=100
+        with self.assertRaises(PermissionError):
+            self.attempt.consume(self.target(),host=self.host)
+
 if __name__=="__main__":unittest.main()
