@@ -1,5 +1,9 @@
 """Disposable native Keycloak service-account probe; never a production login."""
 import base64
+import hashlib
+import uuid
+from html.parser import HTMLParser
+from http.cookiejar import CookieJar
 import json
 import os
 from pathlib import Path
@@ -8,9 +12,9 @@ import ssl
 import subprocess
 import tempfile
 import time
-from urllib.error import URLError
-from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.request import Request, urlopen, build_opener, HTTPSHandler, HTTPCookieProcessor, HTTPRedirectHandler
 from commercial_lab.external_identity import ExternalIdentity, IntrospectionReader
 
 ISSUER = "https://localhost/realms/qryptpath-lab"
@@ -19,6 +23,8 @@ RESOURCE = "qryptpath-services"
 CLIENT = "qryptpath-client"
 OTHER = "qryptpath-foreign"
 MSP = "qryptpath-msp-lab"
+USER_CLIENT = "qryptpath-user-lab"
+CALLBACK = "http://127.0.0.1:8765/callback"
 SCOPE = "qryptpath:services"
 IMAGE = "quay.io/keycloak/keycloak:26.8.2@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43"
 
@@ -37,8 +43,18 @@ def main():
                 "serviceAccountsEnabled": c != RESOURCE,
                 "defaultClientScopes": [SCOPE], "optionalClientScopes": [],
                 "attributes": {"client_credentials.use_refresh_token": "true"}}
+    user_id = str(uuid.uuid4())
+    user_name = "lab-"+secrets.token_hex(8)
+    user_password = secrets.token_urlsafe(32)
+    user_client = {"clientId":USER_CLIENT,"protocol":"openid-connect","enabled":True,
+        "publicClient":True,"standardFlowEnabled":True,"directAccessGrantsEnabled":False,
+        "serviceAccountsEnabled":False,"redirectUris":[CALLBACK],
+        "defaultClientScopes":[SCOPE],"optionalClientScopes":[],
+        "attributes":{"pkce.code.challenge.method":"S256"}}
     realm = {"realm": "qryptpath-lab", "enabled": True, "sslRequired": "all",
-             "accessTokenLifespan": 120, "clients": [client(c) for c in credentials],
+             "accessTokenLifespan": 120, "clients": [client(c) for c in credentials]+[user_client],
+             "users":[{"id":user_id,"username":user_name,"enabled":True,
+                 "credentials":[{"type":"password","value":user_password,"temporary":False}]}],
              "clientScopes": [{"name": SCOPE, "protocol": "openid-connect",
                  "attributes": {"include.in.token.scope": "true"},
                  "protocolMappers": [{"name": "qryptpath-subject",
@@ -129,6 +145,89 @@ def main():
                     "token_type_hint":"access_token"},CLIENT)
             denied(issued["access_token"],"NATIVE_REVOKED_TOKEN_DENIED")
             print("KEYCLOAK_NATIVE_SERVICE_ACCOUNT_OK",flush=True)
+
+            # Real human-user authorization code flow against the test IdP.
+            # HTTP form client only: not a browser or application callback server.
+            class LoginForm(HTMLParser):
+                def __init__(self):
+                    super().__init__()
+                    self.action=None
+                def handle_starttag(self,tag,attrs):
+                    fields=dict(attrs)
+                    if tag=="form" and fields.get("id")=="kc-form-login":
+                        self.action=fields.get("action")
+            class StopAtCallback(HTTPRedirectHandler):
+                def redirect_request(self,req,fp,code,msg,headers,newurl):
+                    target=urlsplit(newurl)
+                    if target.scheme=="http" and target.netloc=="127.0.0.1:8765":
+                        return None
+                    if target.scheme!="https" or target.netloc!="localhost":
+                        raise RuntimeError("UNEXPECTED_LOGIN_REDIRECT")
+                    return super().redirect_request(req,fp,code,msg,headers,newurl)
+            def authorize_user():
+                verifier=secrets.token_urlsafe(48)
+                challenge=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+                state=secrets.token_urlsafe(24)
+                opener=build_opener(HTTPSHandler(context=ctx),HTTPCookieProcessor(CookieJar()),
+                                    StopAtCallback())
+                query=urlencode({"client_id":USER_CLIENT,"response_type":"code",
+                    "redirect_uri":CALLBACK,"scope":"openid "+SCOPE,"state":state,
+                    "code_challenge":challenge,"code_challenge_method":"S256"})
+                with opener.open(OIDC+"/auth?"+query,timeout=8) as page:
+                    parser=LoginForm()
+                    parser.feed(page.read(262144).decode("utf-8"))
+                action=parser.action
+                if not action:
+                    raise RuntimeError("NATIVE_USER_LOGIN_FORM_MISSING")
+                target=urlsplit(action)
+                if (target.scheme!="https" or target.netloc!="localhost"
+                        or not target.path.startswith("/realms/qryptpath-lab/login-actions/")):
+                    raise RuntimeError("NATIVE_USER_LOGIN_ACTION_REFUSED")
+                try:
+                    with opener.open(Request(action,data=urlencode({"username":user_name,
+                            "password":user_password}).encode()),timeout=8):
+                        raise RuntimeError("NATIVE_USER_CALLBACK_MISSING")
+                except HTTPError as response:
+                    location=response.headers.get("Location","")
+                    response.close()
+                    target=urlsplit(location)
+                    if (response.code not in (302,303) or
+                        (target.scheme,target.netloc,target.path)!=("http","127.0.0.1:8765","/callback")
+                        or target.fragment):
+                        raise RuntimeError("NATIVE_USER_CALLBACK_REFUSED") from None
+                query=parse_qs(target.query,strict_parsing=True)
+                if query.get("state")!=[state] or len(query.get("code",[]))!=1 or "error" in query:
+                    raise RuntimeError("NATIVE_USER_STATE_OR_CODE_REFUSED")
+                return query["code"][0],verifier
+            def exchange(code,verifier):
+                data={"grant_type":"authorization_code","client_id":USER_CLIENT,
+                      "redirect_uri":CALLBACK,"code":code,"code_verifier":verifier}
+                return json.loads(request(OIDC+"/token",data))
+            def invalid_grant(code,verifier,label):
+                try:
+                    exchange(code,verifier)
+                except HTTPError as response:
+                    try:
+                        body=json.loads(response.read(65536))
+                        require(response.code==400 and body.get("error")=="invalid_grant",label)
+                    finally:
+                        response.close()
+                else:
+                    raise RuntimeError("UNEXPECTED_CODE_EXCHANGE")
+            wrong_code,_=authorize_user()
+            invalid_grant(wrong_code,secrets.token_urlsafe(48),"NATIVE_USER_WRONG_PKCE_DENIED")
+            code,verifier=authorize_user()
+            user_tokens=exchange(code,verifier)
+            user_raw=user_tokens["access_token"]
+            user_identity=ExternalIdentity(reader,issuer=ISSUER,audience=RESOURCE,
+                client_id=USER_CLIENT,subjects={user_id:"test_user"},clock=lambda:int(time.time()))
+            require(user_identity.resolve(user_raw)==(user_id,"test_user"),
+                    "NATIVE_USER_CODE_PKCE_IDENTITY_OK")
+            invalid_grant(code,verifier,"NATIVE_USER_CODE_REPLAY_DENIED")
+            require(user_identity.resolve(user_raw)==(user_id,"test_user"),
+                    "NATIVE_USER_TOKEN_AFTER_CODE_REPLAY_OK")
+            print("KEYCLOAK_NATIVE_USER_HTTP_PKCE_OK",flush=True)
+
             # Native OAuth plus existing SQLite billing fixtures. Billing evidence
             # remains synthetic; no Stripe endpoint or real customer is involved.
             from commercial_lab.external_services import ExternalServices
