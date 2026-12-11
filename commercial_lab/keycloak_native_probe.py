@@ -250,6 +250,146 @@ def main():
                     "NATIVE_USER_OLD_TOKEN_REMAINS_INACTIVE_OK")
             print("KEYCLOAK_NATIVE_USER_HTTP_PKCE_OK",flush=True)
 
+            # Real Chrome login and loopback callback; temporary test certificate
+            # pinned by its SPKI only, not a production browser trust configuration.
+            import http.client as browser_http
+            from http.server import HTTPServer, BaseHTTPRequestHandler
+            import shutil
+            import socket
+            import threading as browser_threading
+            chrome = shutil.which("google-chrome") or shutil.which("chromium")
+            driver = shutil.which("chromedriver")
+            if not chrome or not driver:
+                raise RuntimeError("NATIVE_BROWSER_DRIVER_MISSING")
+            pub = subprocess.check_output(["openssl","x509","-in",str(cert),"-pubkey","-noout"])
+            der = subprocess.check_output(["openssl","pkey","-pubin","-outform","DER"],input=pub)
+            spki = base64.b64encode(hashlib.sha256(der).digest()).decode()
+            verifier = secrets.token_urlsafe(48)
+            challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+            state = secrets.token_urlsafe(24)
+            received = []
+            class CallbackHandler(BaseHTTPRequestHandler):
+                def log_message(self,*args):
+                    pass
+                def do_GET(self):
+                    target = urlsplit(self.path)
+                    if target.path=="/done" and not target.query:
+                        self.send_response(200)
+                        self.send_header("Cache-Control","no-store")
+                        self.send_header("Content-Type","text/plain")
+                        self.send_header("Referrer-Policy","no-referrer")
+                        self.end_headers()
+                        self.wfile.write(b"Local lab callback complete")
+                        return
+                    try:
+                        query = parse_qs(target.query,strict_parsing=True)
+                    except ValueError:
+                        query = {}
+                    if (target.path!="/callback" or received or
+                            self.headers.get("Host")!="127.0.0.1:8765" or
+                            query.get("state")!=[state] or
+                            query.get("iss") not in (None,[ISSUER]) or
+                            "error" in query or len(query.get("code",[]))!=1):
+                        self.send_error(400)
+                        return
+                    received.append(query["code"][0])
+                    self.send_response(303)
+                    self.send_header("Location","/done")
+                    self.send_header("Cache-Control","no-store")
+                    self.send_header("Referrer-Policy","no-referrer")
+                    self.end_headers()
+            server = HTTPServer(("127.0.0.1",8765),CallbackHandler)
+            thread = browser_threading.Thread(target=server.serve_forever,
+                kwargs={"poll_interval":0.02},daemon=True)
+            thread.start()
+            proc = None
+            session = None
+            def command(method,path,data=None):
+                conn = browser_http.HTTPConnection("127.0.0.1",driver_port,timeout=15)
+                try:
+                    conn.request(method,path,body=None if data is None else json.dumps(data),
+                                 headers={"Content-Type":"application/json"})
+                    resp=conn.getresponse()
+                    value=json.loads(resp.read())["value"]
+                    if resp.status!=200:
+                        raise RuntimeError("NATIVE_BROWSER_COMMAND_REFUSED")
+                    return value
+                finally:
+                    conn.close()
+            def browser(method,path,data=None):
+                return command(method,"/session/"+session+path,data)
+            def element(selector):
+                result=browser("POST","/element",{"using":"css selector","value":selector})
+                return "/element/"+result["element-6066-11e4-a52e-4f735466cecf"]
+            try:
+                with socket.socket() as sock:
+                    sock.bind(("127.0.0.1",0))
+                    driver_port=sock.getsockname()[1]
+                proc=subprocess.Popen([driver,"--port="+str(driver_port)],
+                    stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                deadline=time.monotonic()+15
+                while True:
+                    if proc.poll() is not None:
+                        raise RuntimeError("NATIVE_BROWSER_DRIVER_STOPPED")
+                    try:
+                        if command("GET","/status")["ready"]:
+                            break
+                    except OSError:
+                        pass
+                    if time.monotonic()>=deadline:
+                        raise RuntimeError("NATIVE_BROWSER_DRIVER_TIMEOUT")
+                    time.sleep(.1)
+                with tempfile.TemporaryDirectory(prefix="qryptpath-chrome-") as profile:
+                    result=command("POST","/session",{"capabilities":{"alwaysMatch":{
+                        "browserName":"chrome","acceptInsecureCerts":False,
+                        "goog:chromeOptions":{"binary":chrome,"args":[
+                            "--headless=new","--no-sandbox","--disable-dev-shm-usage",
+                            "--disable-background-networking","--disable-component-update",
+                            "--disable-sync","--no-first-run","--no-default-browser-check",
+                            "--no-proxy-server","--user-data-dir="+profile,
+                            "--ignore-certificate-errors-spki-list="+spki]}}}})
+                    session=result["sessionId"]
+                    query=urlencode({"client_id":USER_CLIENT,"response_type":"code",
+                        "redirect_uri":CALLBACK,"scope":"openid "+SCOPE,"state":state,
+                        "code_challenge":challenge,"code_challenge_method":"S256"})
+                    browser("POST","/url",{"url":OIDC+"/auth?"+query})
+                    require(urlsplit(browser("GET","/url")).netloc=="localhost",
+                            "NATIVE_BROWSER_IDP_ORIGIN_OK")
+                    browser("POST",element("#username")+"/value",{"text":user_name})
+                    browser("POST",element("#password")+"/value",{"text":user_password})
+                    browser("POST",element("#kc-login")+"/click",{})
+                    deadline=time.monotonic()+10
+                    while browser("GET","/url")!="http://127.0.0.1:8765/done":
+                        if time.monotonic()>=deadline:
+                            raise RuntimeError("NATIVE_BROWSER_CALLBACK_TIMEOUT")
+                        time.sleep(.1)
+                    require(len(received)==1,"NATIVE_BROWSER_EXACT_CALLBACK_OK")
+                    require(browser("GET","/url")=="http://127.0.0.1:8765/done",
+                            "NATIVE_BROWSER_CODE_REMOVED_FROM_CURRENT_URL_OK")
+                    browser_raw=exchange(received.pop(),verifier)["access_token"]
+                    require(user_identity.resolve(browser_raw)==(user_id,"test_user"),
+                            "NATIVE_BROWSER_PKCE_IDENTITY_OK")
+                    print("KEYCLOAK_NATIVE_BROWSER_PKCE_OK",flush=True)
+                    browser("DELETE","")
+                    session=None
+            finally:
+                if session is not None:
+                    try:
+                        browser("DELETE","")
+                    except Exception:
+                        pass
+                if proc is not None:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait(timeout=5)
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=3)
+
+
             # Native OAuth plus existing SQLite billing fixtures. Billing evidence
             # remains synthetic; no Stripe endpoint or real customer is involved.
             from commercial_lab.external_services import ExternalServices
