@@ -128,6 +128,59 @@ def main():
                     "token_type_hint":"access_token"},CLIENT)
             denied(issued["access_token"],"NATIVE_REVOKED_TOKEN_DENIED")
             print("KEYCLOAK_NATIVE_SERVICE_ACCOUNT_OK",flush=True)
+            # Native OAuth plus existing SQLite billing fixtures. Billing evidence
+            # remains synthetic; no Stripe endpoint or real customer is involved.
+            from commercial_lab.external_services import ExternalServices
+            from commercial_lab.test_customer_sessions import CustomerSessionTests
+            from commercial_lab.reconciliation import invalidate_account
+            from commercial_lab.test_webhook_inbox import ACCOUNT
+
+            fixture = CustomerSessionTests()
+            try:
+                fixture.setUp()
+                paid_identity = ExternalIdentity(reader,issuer=ISSUER,audience=RESOURCE,
+                    client_id=CLIENT,subjects={subject:"pro_a"},clock=lambda:int(time.time()))
+                services = ExternalServices(paid_identity,fixture.gate,
+                    clock=fixture.clock,report_source=fixture.source,
+                    fleet_source=fixture.source,roster_source=lambda t:["machine_a"],
+                    delegations=fixture.d)
+                def refuse(operation,label):
+                    try:
+                        operation()
+                    except PermissionError:
+                        print(label,flush=True)
+                    else:
+                        raise RuntimeError("UNEXPECTED_SERVICE_AUTHORIZATION")
+
+                active = issue(CLIENT)["access_token"]
+                require(paid_identity.resolve(active)==(subject,"pro_a"),
+                        "NATIVE_FRESH_IDENTITY_OK")
+                require("Inventory observations: 10" in services.managed_report(active)["content"],
+                        "NATIVE_PAID_REPORT_OK")
+                refuse(lambda:services.own_fleet(active),"NATIVE_PRO_MSP_DENIED")
+                require(fixture.calls==["pro_a"],"NATIVE_DENIED_SOURCE_NOT_READ_OK")
+                def revoke_during_read():
+                    request(OIDC+"/revoke",{"token":active,
+                        "token_type_hint":"access_token"},CLIENT)
+                fixture.hook = revoke_during_read
+                refuse(lambda:services.managed_report(active),"NATIVE_REVOKE_DURING_REPORT_DENIED")
+                fixture.hook = lambda:None
+                require(fixture.calls==["pro_a","pro_a"],"NATIVE_REVOCATION_DURING_READ_OK")
+                fresh = issue(CLIENT)["access_token"]
+                require(paid_identity.resolve(fresh)==(subject,"pro_a"),
+                        "NATIVE_SECOND_FRESH_IDENTITY_OK")
+                fixture.hook = lambda:invalidate_account(fixture.db,account=ACCOUNT)
+                refuse(lambda:services.managed_report(fresh),"NATIVE_BILLING_INVALIDATION_DENIED")
+                require(paid_identity.resolve(fresh)==(subject,"pro_a"),
+                        "NATIVE_IDENTITY_STILL_ACTIVE_OK")
+                fixture.hook = lambda:None
+                before = list(fixture.calls)
+                refuse(lambda:services.managed_report(fresh),"NATIVE_INVALIDATED_BILLING_DENIED")
+                require(fixture.calls==before,"NATIVE_INVALIDATED_SOURCE_NOT_READ_OK")
+                print("KEYCLOAK_NATIVE_SYNTHETIC_BILLING_OK",flush=True)
+            finally:
+                fixture.doCleanups()
+
         finally:
             subprocess.run(["docker","rm","-f",name],stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,check=False)
