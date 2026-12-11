@@ -95,3 +95,50 @@ class LoginAttempt:
             self._verifier=None
             self._state=None
             return code,verifier
+
+
+def exchange_access_token(*,issuer,client_id,redirect_uri,code,verifier):
+    """Exchange a consumed local authorization code over verified HTTPS.
+
+    Dedicated Keycloak test issuer, no redirects, no refresh-token retention.
+    Caller must obtain code and verifier from a consumed LoginAttempt.
+    This is not an ID-token or production OIDC validation implementation.
+    """
+    import http.client
+    import json
+    import ssl
+    from .external_identity import access_token
+    from .webhook_inbox import pairs,reject_constant
+    endpoint=url(issuer)
+    if (not token(client_id) or type(code) is not str or not CODE.fullmatch(code)
+            or type(verifier) is not str or not re.fullmatch(r"[A-Za-z0-9._~-]{43,128}",verifier,re.ASCII)):
+        raise PermissionError("local code exchange refused")
+    target=urlsplit(redirect_uri)
+    if (target.scheme!="http" or target.hostname!="127.0.0.1"
+            or target.port is None or not 1024<=target.port<=65535
+            or redirect_uri!="http://127.0.0.1:"+str(target.port)+"/callback"):
+        raise PermissionError("local code exchange refused")
+    conn=http.client.HTTPSConnection(endpoint.hostname,443,timeout=8,
+                                     context=ssl.create_default_context())
+    try:
+        conn.request("POST",endpoint.path.rstrip("/")+"/protocol/openid-connect/token",
+            body=urlencode({"grant_type":"authorization_code","client_id":client_id,
+                            "redirect_uri":redirect_uri,"code":code,"code_verifier":verifier}),
+            headers={"Content-Type":"application/x-www-form-urlencoded",
+                     "Accept":"application/json","Cache-Control":"no-store"})
+        response=conn.getresponse()
+        if response.status!=200 or (response.getheader("Content-Type") or "").split(";",1)[0].strip().lower()!="application/json":
+            raise PermissionError("local code exchange refused")
+        raw=response.read(65537)
+        if len(raw)>65536:
+            raise PermissionError("local code exchange refused")
+        data=json.loads(raw.decode("utf-8"),object_pairs_hook=pairs,parse_constant=reject_constant)
+        if (type(data) is not dict or type(data.get("token_type")) is not str
+                or data["token_type"].lower()!="bearer"
+                or type(data.get("expires_in")) is not int or not 1<=data["expires_in"]<=3600):
+            raise PermissionError("local code exchange refused")
+        return access_token(data.get("access_token"))
+    except (OSError,http.client.HTTPException,ValueError,RecursionError):
+        raise PermissionError("local code exchange refused") from None
+    finally:
+        conn.close()
