@@ -28,7 +28,13 @@ def access_token(raw):
 def url(value):
     if type(value) is not str or not 1<=len(value)<=1024 or any(not 33 <= ord(c) <= 126 for c in value):
         raise ValueError("invalid identity endpoint")
+    if any(c in value for c in ("?", "#", "\\")):
+        raise ValueError("invalid identity endpoint")
     u=urlsplit(value)
+    host=u.hostname
+    authority=("["+host+"]" if ":" in host else host) if host else ""
+    if (not host or "%" in host or u.netloc.lower() not in (authority,authority+":443")):
+        raise ValueError("invalid identity authority")
     if (u.scheme!="https" or not u.hostname or u.username is not None
             or u.password is not None or u.query or u.fragment
             or u.port not in (None,443) or not u.path.startswith("/")
