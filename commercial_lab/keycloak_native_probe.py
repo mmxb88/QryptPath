@@ -450,6 +450,44 @@ def main():
                     clock=fixture.clock,report_source=fixture.source,
                     fleet_source=fixture.source,roster_source=lambda t:["machine_a"],
                     delegations=fixture.d)
+                # Native HTTP boundary with the token obtained from Chrome.
+                # Billing remains synthetic; no public endpoint is opened.
+                from commercial_lab.oauth_api import create_oauth_api
+                def api_request(token,path="/api/report",body="{}",origin=None):
+                    with create_oauth_api(browser_services) as api:
+                        worker=browser_threading.Thread(target=api.serve_forever,
+                            kwargs={"poll_interval":.01},daemon=True)
+                        worker.start()
+                        try:
+                            conn=browser_http.HTTPConnection(*api.server_address,timeout=10)
+                            try:
+                                conn.request("POST",path,body=body,headers={
+                                    "Origin":api.origin if origin is None else origin,
+                                    "Authorization":"Bearer "+token,
+                                    "Content-Type":"application/json"})
+                                response=conn.getresponse()
+                                return response.status,response.read(65536),response.getheader("Cache-Control")
+                            finally:
+                                conn.close()
+                        finally:
+                            api.shutdown()
+                            worker.join(3)
+                            if worker.is_alive():
+                                raise RuntimeError("NATIVE_API_SHUTDOWN_FAILED")
+                status,body,cache=api_request(browser_raw)
+                require(status==200 and "Inventory observations: 10" in json.loads(body)["content"],
+                        "NATIVE_API_BROWSER_REPORT_OK")
+                require(cache=="no-store","NATIVE_API_NO_CACHE_OK")
+                require(api_request(browser_raw,"/api/fleet")[:2]==(403,b""),
+                        "NATIVE_API_PRO_FLEET_DENIED")
+                require(api_request(browser_raw,"/api/portfolio",'{"owners":["owner_a"]}')[:2]==(403,b""),
+                        "NATIVE_API_PRO_PORTFOLIO_DENIED")
+                require(api_request(browser_raw,origin="http://foreign.invalid")[:2]==(403,b""),
+                        "NATIVE_API_FOREIGN_ORIGIN_DENIED")
+                require(api_request(foreign["access_token"])[:2]==(403,b""),
+                        "NATIVE_API_FOREIGN_CLIENT_DENIED")
+                require(fixture.calls==["pro_a"],"NATIVE_API_EXACT_SOURCE_SCOPE_OK")
+                fixture.calls.clear()
                 require(browser_paid_identity.resolve(browser_raw)==(user_id,"pro_a"),
                         "NATIVE_BROWSER_PAID_IDENTITY_OK")
                 require("Inventory observations: 10" in browser_services.managed_report(browser_raw)["content"],
@@ -469,6 +507,9 @@ def main():
                 refuse(lambda:browser_services.managed_report(browser_raw),
                        "NATIVE_BROWSER_REVOKED_REPORT_DENIED")
                 require(fixture.calls==["pro_a","pro_a"],"NATIVE_BROWSER_REVOKED_NO_READ_OK")
+                require(api_request(browser_raw)[:2]==(403,b""),
+                        "NATIVE_API_REVOKED_BROWSER_TOKEN_DENIED")
+                require(fixture.calls==["pro_a","pro_a"],"NATIVE_API_REVOKED_NO_READ_OK")
                 fixture.calls.clear()
                 print("KEYCLOAK_NATIVE_BROWSER_PAID_SERVICES_OK",flush=True)
 
