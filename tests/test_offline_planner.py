@@ -2433,6 +2433,18 @@ if ($task.Principal.LogonType -ne 3 -or $task.Principal.RunLevel -ne 0 -or
                 p.communicate(timeout=10)
         print("OFFLINE_WINDOWS_APPLICATION_SCOPE_OK exact_image=true real_process=true ambiguous_refused=true no_pid_persistence=true")
 
+    def test_windows_mbedtls_shared_module_names(self):
+        from qryptpath.offline_process_mappings import parse_snapshot
+        from qryptpath.offline_windows_mappings import normalize_names, SCHEMA
+        rows=normalize_names(["MBEDX509.DLL","mbedx509.dll","libmbedx509-7.dll",
+                              "mbedcrypto.dll","mbedtls.dll","notmbedx509.dll"])
+        self.assertEqual([r["library"] for r in rows],
+                         ["libmbedx509-7.dll","mbedcrypto.dll","mbedtls.dll","mbedx509.dll"])
+        self.assertTrue(all(r["deleted"] is None for r in rows))
+        result=parse_snapshot(json.dumps(dict(schema=SCHEMA,application="sample",total=4,rows=rows)).encode())
+        self.assertFalse(result["version_verified"])
+        self.assertFalse(result["crypto_operation_verified"])
+
     def test_windows_mapping_real_and_native(self):
         import sys
         import ssl
