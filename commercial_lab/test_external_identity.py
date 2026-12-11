@@ -68,6 +68,24 @@ class IdentityTests(unittest.TestCase):
                 with self.subTest(endpoint=repr(endpoint),issuer=repr(issuer)),self.assertRaises(ValueError):
                     IntrospectionReader(endpoint=endpoint,issuer=issuer,client_id="resource_client",
                         client_secret="synthetic_secret_only",authorized=True)
+    def test_ambiguous_https_authorities_and_delimiters_refused(self):
+        for old,new in (
+                ("identity.example.invalid","identity.example.invalid:"),
+                ("identity.example.invalid","identity.example.invalid:0443"),
+                ("identity.example.invalid","identity.example.invalid\\other"),
+                ("identity.example.invalid","identity%2eexample.invalid"),
+                ("identity.example.invalid","[::1]extra"),
+                (ISSUER,ISSUER+"?"),(ISSUER,ISSUER+"#")):
+            for endpoint,issuer in ((ENDPOINT.replace(old,new),ISSUER),
+                                    (ENDPOINT,ISSUER.replace(old,new))):
+                with self.subTest(endpoint=endpoint,issuer=issuer),self.assertRaises(ValueError):
+                    IntrospectionReader(endpoint=endpoint,issuer=issuer,client_id="resource_client",
+                        client_secret="synthetic_secret_only",authorized=True)
+        for host in ("IDENTITY.EXAMPLE.INVALID","identity.example.invalid:443"):
+            issuer=ISSUER.replace("identity.example.invalid",host)
+            endpoint=ENDPOINT.replace("identity.example.invalid",host)
+            self.assertEqual(IntrospectionReader(endpoint=endpoint,issuer=issuer,client_id="resource_client",
+                client_secret="synthetic_secret_only",authorized=True).issuer,issuer)
     def test_duplicate_response_and_insecure_endpoint_refused(self):
         with self.assertRaises(ValueError):
             IntrospectionReader(endpoint="http://identity.example.invalid/x",issuer=ISSUER,
