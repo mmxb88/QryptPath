@@ -48,7 +48,7 @@ def main():
     user_password = secrets.token_urlsafe(32)
     user_client = {"clientId":USER_CLIENT,"protocol":"openid-connect","enabled":True,
         "publicClient":True,"standardFlowEnabled":True,"directAccessGrantsEnabled":False,
-        "serviceAccountsEnabled":False,"redirectUris":[CALLBACK],
+        "serviceAccountsEnabled":False,"redirectUris":[CALLBACK,"http://127.0.0.1:8766/callback"],
         "defaultClientScopes":[SCOPE],"optionalClientScopes":[],
         "attributes":{"pkce.code.challenge.method":"S256"}}
     realm = {"realm": "qryptpath-lab", "enabled": True, "sslRequired": "all",
@@ -392,6 +392,95 @@ def main():
                     require(user_identity.resolve(browser_raw)==(user_id,"test_user"),
                             "NATIVE_BROWSER_PKCE_IDENTITY_OK")
                     print("KEYCLOAK_NATIVE_BROWSER_PKCE_OK",flush=True)
+
+                    # Complete actual UI path, reusing the browser's IdP session
+                    # if Keycloak permits SSO. Separate local billing fixture.
+                    from commercial_lab.automatic_portal import create_automatic_portal
+                    from commercial_lab.oauth_sessions import OAuthSessions
+                    from commercial_lab.external_services import ExternalServices
+                    from commercial_lab.test_customer_sessions import CustomerSessionTests
+                    portal_fixture=CustomerSessionTests()
+                    portal_sessions=None
+                    portal=None
+                    portal_worker=None
+                    try:
+                        portal_fixture.setUp()
+                        portal_identity=ExternalIdentity(reader,issuer=ISSUER,audience=RESOURCE,
+                            client_id=USER_CLIENT,subjects={user_id:"pro_a"},clock=lambda:int(time.time()))
+                        portal_services=ExternalServices(portal_identity,portal_fixture.gate,
+                            clock=portal_fixture.clock,report_source=portal_fixture.source,
+                            fleet_source=portal_fixture.source,roster_source=lambda t:["machine_a"],
+                            delegations=portal_fixture.d)
+                        portal_sessions=OAuthSessions(portal_identity,portal_services)
+                        portal=create_automatic_portal(portal_sessions,issuer=ISSUER,
+                            client_id=USER_CLIENT,scope=SCOPE,port=8766)
+                        portal_worker=browser_threading.Thread(target=portal.serve_forever,
+                            kwargs={"poll_interval":.01},daemon=True)
+                        portal_worker.start()
+                        def js(script):
+                            return browser("POST","/execute/sync",{"script":script,"args":[]})
+                        def wait_ui(predicate,label):
+                            deadline=time.monotonic()+20
+                            while not predicate():
+                                if time.monotonic()>=deadline:
+                                    raise RuntimeError(label)
+                                time.sleep(.1)
+                        browser("POST","/url",{"url":portal.origin+"/"})
+                        require(js("return !document.querySelector('input[type=password]')"),
+                                "NATIVE_AUTO_PORTAL_NO_MANUAL_TOKEN_OK")
+                        browser("POST",element("#login")+"/click",{})
+                        wait_ui(lambda:browser("GET","/url").startswith("https://localhost/")
+                            or (browser("GET","/url")==portal.origin+"/" and any(c["name"]=="qps" for c in browser("GET","/cookie"))),
+                            "NATIVE_AUTO_PORTAL_NAVIGATION_TIMEOUT")
+                        if browser("GET","/url").startswith("https://localhost/"):
+                            if js("return !!document.getElementById('kc-form-login')"):
+                                browser("POST",element("#username")+"/value",{"text":user_name})
+                                browser("POST",element("#password")+"/value",{"text":user_password})
+                                browser("POST",element("#kc-login")+"/click",{})
+                        def has_session():
+                            if browser("GET","/url")!=portal.origin+"/":
+                                return False
+                            return any(c["name"]=="qps" for c in browser("GET","/cookie"))
+                        wait_ui(has_session,"NATIVE_AUTO_PORTAL_SESSION_TIMEOUT")
+                        require(browser("GET","/url")==portal.origin+"/",
+                                "NATIVE_AUTO_PORTAL_CLEAN_CALLBACK_OK")
+                        cookies=browser("GET","/cookie")
+                        require(len(cookies)==1 and cookies[0]["name"]=="qps" and
+                                cookies[0]["httpOnly"] and cookies[0]["secure"] and
+                                cookies[0]["sameSite"]=="Strict" and cookies[0]["value"].startswith("qpo_"),
+                                "NATIVE_AUTO_PORTAL_OPAQUE_COOKIE_OK")
+                        require(js("return [document.cookie,localStorage.length,sessionStorage.length]")==["",0,0],
+                                "NATIVE_AUTO_PORTAL_NO_SCRIPT_STORAGE_OK")
+                        def status_text():
+                            return js("return document.getElementById('status').textContent")
+                        def result_text():
+                            return js("return document.getElementById('result').textContent")
+                        browser("POST",element("#report")+"/click",{})
+                        wait_ui(lambda:"Inventory observations: 10" in result_text(),
+                                "NATIVE_AUTO_PORTAL_REPORT_TIMEOUT")
+                        require(portal_fixture.calls==["pro_a"],"NATIVE_AUTO_PORTAL_REPORT_OK")
+                        browser("POST",element("#fleet")+"/click",{})
+                        wait_ui(lambda:"refus" in status_text(),"NATIVE_AUTO_PORTAL_FLEET_TIMEOUT")
+                        require(result_text()=="" and portal_fixture.calls==["pro_a"],
+                                "NATIVE_AUTO_PORTAL_MSP_DENIED")
+                        browser("POST",element("#logout")+"/click",{})
+                        wait_ui(lambda:"fermée" in status_text(),"NATIVE_AUTO_PORTAL_LOGOUT_TIMEOUT")
+                        require(not browser("GET","/cookie") and result_text()=="",
+                                "NATIVE_AUTO_PORTAL_LOGOUT_OK")
+                        browser("POST",element("#report")+"/click",{})
+                        wait_ui(lambda:"refus" in status_text(),"NATIVE_AUTO_PORTAL_POST_LOGOUT_TIMEOUT")
+                        require(result_text()=="" and portal_fixture.calls==["pro_a"],
+                                "NATIVE_AUTO_PORTAL_POST_LOGOUT_DENIED")
+                        print("KEYCLOAK_NATIVE_AUTOMATIC_PORTAL_OK",flush=True)
+                    finally:
+                        if portal_worker is not None:
+                            portal.shutdown()
+                            portal_worker.join(3)
+                        if portal is not None:
+                            portal.server_close()
+                        if portal_sessions is not None:
+                            portal_sessions.close()
+                        portal_fixture.doCleanups()
                     browser("DELETE","")
                     session=None
             finally:
