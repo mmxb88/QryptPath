@@ -19,7 +19,7 @@ RESOURCE = "qryptpath-services"
 CLIENT = "qryptpath-client"
 OTHER = "qryptpath-foreign"
 SCOPE = "qryptpath:services"
-IMAGE = "quay.io/keycloak/keycloak:26.8.2"
+IMAGE = "quay.io/keycloak/keycloak:26.8.2@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43"
 
 def require(condition, label):
     if not condition:
@@ -34,7 +34,7 @@ def main():
                 "publicClient": False, "secret": credentials[c],
                 "standardFlowEnabled": False, "directAccessGrantsEnabled": False,
                 "serviceAccountsEnabled": c != RESOURCE,
-                "defaultClientScopes": [SCOPE], "optionalClientScopes": [],
+                "defaultClientScopes": ["basic", SCOPE], "optionalClientScopes": [],
                 "attributes": {"client_credentials.use_refresh_token": "true"}}
     realm = {"realm": "qryptpath-lab", "enabled": True, "sslRequired": "all",
              "accessTokenLifespan": 120, "clients": [client(c) for c in credentials],
@@ -103,6 +103,9 @@ def main():
             require(claims.get("active") is True,"NATIVE_INTROSPECTION_ACTIVE_OK")
             # A disposable service-account subject is observed from the trusted test issuer.
             # This is not a production provisioning or enrollment mechanism.
+            required = ("sub", "iss", "aud", "client_id", "token_type", "scope", "iat", "exp")
+            missing = [name for name in required if name not in claims]
+            require(not missing, "NATIVE_REQUIRED_CLAIMS_" + ("MISSING_" + "_".join(missing) if missing else "OK"))
             subject = claims["sub"]
             identity = ExternalIdentity(reader,issuer=ISSUER,audience=RESOURCE,
                 client_id=CLIENT,subjects={subject:"test_pro"},clock=lambda:int(time.time()))
