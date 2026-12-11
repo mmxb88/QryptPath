@@ -1,0 +1,25 @@
+name: QryptPath isolated integrated Keycloak lab
+on:
+  push:
+    branches: [review/ub-qryptpath-keycloak-integrated-native]
+permissions:
+  contents: read
+jobs:
+  integrated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Check out exact public lab candidate
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -eu
+          git clone --quiet --no-checkout https://github.com/mmxb88/QryptPath.git source
+          cd source
+          git checkout --quiet --detach "$SOURCE_SHA"
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+      - name: Pull the pinned disposable Keycloak image
+        run: docker pull quay.io/keycloak/keycloak:26.8.2@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43
+      - name: Validate the real local IdP and fictional billing together
+        working-directory: source
+        run: python3 -B -c 'from commercial_lab.keycloak_native_probe import main; main(integrated_only=True)'

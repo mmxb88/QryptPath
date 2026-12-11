@@ -33,7 +33,7 @@ def require(condition, label):
         raise RuntimeError(label)
     print(label, flush=True)
 
-def main():
+def main(*,integrated_only=False):
     name = "qryptpath-keycloak-" + secrets.token_hex(6)
     credentials = {c: secrets.token_urlsafe(32) for c in (RESOURCE, CLIENT, OTHER, MSP)}
     def client(c):
@@ -169,6 +169,43 @@ def main():
                     if target.scheme!="https" or target.netloc!="localhost":
                         raise RuntimeError("UNEXPECTED_LOGIN_REDIRECT")
                     return super().redirect_request(req,fp,code,msg,headers,newurl)
+            if integrated_only:
+                from commercial_lab.keycloak_integrated_probe import qualify
+                def complete_login(url):
+                    parsed=urlsplit(url)
+                    q=parse_qs(parsed.query)
+                    if ((parsed.scheme,parsed.netloc,parsed.path)!=("https","localhost","/realms/qryptpath-lab/protocol/openid-connect/auth")
+                        or q.get("redirect_uri")!=["http://127.0.0.1:8766/callback"]
+                        or q.get("code_challenge_method")!=["S256"]):
+                        raise RuntimeError("INTEGRATED_AUTHORIZATION_URL_REFUSED")
+                    class StopIntegrated(StopAtCallback):
+                        def redirect_request(self,req,fp,code,msg,headers,newurl):
+                            t=urlsplit(newurl)
+                            if (t.scheme,t.netloc,t.path)==("http","127.0.0.1:8766","/callback"):
+                                return None
+                            return super().redirect_request(req,fp,code,msg,headers,newurl)
+                    opener=build_opener(HTTPSHandler(context=ctx),HTTPCookieProcessor(CookieJar()),StopIntegrated())
+                    with opener.open(url,timeout=8) as page:
+                        parser=LoginForm()
+                        parser.feed(page.read(262144).decode("utf-8"))
+                    action=urlsplit(parser.action or "")
+                    if ((action.scheme,action.netloc)!=("https","localhost")
+                        or not action.path.startswith("/realms/qryptpath-lab/login-actions/")):
+                        raise RuntimeError("INTEGRATED_LOGIN_ACTION_REFUSED")
+                    try:
+                        with opener.open(Request(parser.action,data=urlencode({"username":user_name,
+                                "password":user_password}).encode()),timeout=8):
+                            raise RuntimeError("INTEGRATED_CALLBACK_NOT_RECEIVED")
+                    except HTTPError as response:
+                        status=response.code
+                        loc=response.headers.get("Location","")
+                        response.close()
+                        if status not in (302,303):
+                            raise RuntimeError("INTEGRATED_CALLBACK_NOT_REDIRECTED") from None
+                        return urlsplit(loc)
+                qualify(issuer=ISSUER,resource=RESOURCE,client=USER_CLIENT,scope=SCOPE,
+                        subject=user_id,reader=reader,login=complete_login)
+                return
             def authorize_user():
                 verifier=secrets.token_urlsafe(48)
                 challenge=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
