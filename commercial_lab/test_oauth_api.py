@@ -200,4 +200,80 @@ class OAuthSessionTests(unittest.TestCase):
         with self.assertRaises(PermissionError):self.sessions.managed_report(handle)
         self.assertEqual(self.fixture.calls,[])
 
+
+class AutomaticPortalTests(unittest.TestCase):
+    def setUp(self):
+        import socket
+        from .automatic_portal import create_automatic_portal
+        from .oauth_sessions import OAuthSessions
+        self.fixture=fixtures.ExternalServiceTests()
+        self.addCleanup(self.fixture.doCleanups)
+        self.fixture.setUp()
+        self.sessions=OAuthSessions(self.fixture.external._identity,self.fixture.external)
+        self.addCleanup(self.sessions.close)
+        self.exchanges=0
+        def exchange(**kwargs):
+            self.exchanges+=1
+            return "synthetic-token"
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1",0))
+            port=sock.getsockname()[1]
+        self.server=create_automatic_portal(self.sessions,issuer="https://localhost/realms/test",
+            client_id="test-client",scope="qryptpath:services",port=port,exchange=exchange)
+        self.thread=threading.Thread(target=self.server.serve_forever,
+            kwargs={"poll_interval":.01},daemon=True)
+        self.thread.start()
+        self.addCleanup(self.shutdown)
+    def shutdown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(3)
+    def request(self,path,method="POST",cookie=None,origin=None):
+        h={}
+        if method=="POST":h.update({"Content-Type":"application/json","Origin":origin or self.server.origin})
+        if cookie:h["Cookie"]=cookie
+        conn=http.client.HTTPConnection(*self.server.server_address,timeout=4)
+        try:
+            conn.request(method,path,body="{}" if method=="POST" else None,headers=h)
+            r=conn.getresponse()
+            return r.status,r.read(),r.getheaders()
+        finally:conn.close()
+    def login(self):
+        from urllib.parse import parse_qs,urlsplit,urlencode
+        status,body,headers=self.request("/api/login")
+        self.assertEqual(status,200)
+        binding=next(v for k,v in headers if k=="Set-Cookie" and v.startswith("qpl="))
+        self.assertIn("HttpOnly; Secure; SameSite=Lax",binding)
+        q=parse_qs(urlsplit(json.loads(body)["authorization_url"]).query)
+        target="/callback?"+urlencode({"code":"test-code","state":q["state"][0],"iss":self.server.issuer})
+        return target,binding.split(";",1)[0]
+    def test_login_report_logout(self):
+        target,binding=self.login()
+        self.assertEqual(self.request(target,"GET")[0],403)
+        self.assertEqual(self.exchanges,0)
+        status,body,headers=self.request(target,"GET",binding)
+        self.assertEqual((status,body),(303,b""))
+        session=next(v for k,v in headers if k=="Set-Cookie" and v.startswith("qps="))
+        self.assertIn("HttpOnly; Secure; SameSite=Strict",session)
+        self.assertNotIn("synthetic-token",session)
+        handle=session.split(";",1)[0]
+        self.assertEqual(self.request(target,"GET",binding)[0],403)
+        self.assertEqual(self.exchanges,1)
+        status,body,_=self.request("/api/report",cookie=handle)
+        self.assertEqual(status,200)
+        self.assertIn("Inventory observations: 10",json.loads(body)["content"])
+        self.assertEqual(self.request("/api/fleet",cookie=handle)[:2],(403,b""))
+        self.assertEqual(self.request("/api/report",cookie=handle,origin="http://foreign.invalid")[:2],(403,b""))
+        self.assertEqual(self.request("/api/logout",cookie=handle)[0],200)
+        self.assertEqual(self.request("/api/report",cookie=handle)[:2],(403,b""))
+    def test_cancel_pending_and_no_token_field(self):
+        status,body,_=self.request("/","GET")
+        self.assertEqual(status,200)
+        self.assertNotIn(b'id="token"',body)
+        target,binding=self.login()
+        self.assertEqual(self.request("/api/logout",cookie=binding)[0],200)
+        self.assertEqual(self.request(target,"GET",binding)[0],403)
+        self.assertEqual(self.exchanges,0)
+        self.assertEqual(self.fixture.calls,[])
+
 if __name__=="__main__":unittest.main()
