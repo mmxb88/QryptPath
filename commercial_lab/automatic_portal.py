@@ -138,13 +138,14 @@ class AutomaticHandler(Handler):
             if expected and type(data["owners"]) is not list:return self.reply(400)
             out_cookies=()
             if self.path=="/api/login":
+                if "qps" in cookies:self.server.sessions.logout(cookies["qps"])
                 if self.server.pending is not None:self.server.pending[1].cancel()
                 attempt=LoginAttempt(issuer=self.server.issuer,client_id=self.server.client_id,
                     scope=self.server.scope,redirect_uri=self.server.redirect_uri)
                 binding=secrets.token_urlsafe(32)
                 self.server.pending=(binding,attempt)
                 result={"authorization_url":attempt.authorization_url}
-                out_cookies=(cookie("qpl",binding,180,"Lax"),)
+                out_cookies=(cookie("qpl",binding,180,"Lax"),cookie("qps","",0,"Strict"))
             elif self.path=="/api/logout":
                 if self.server.pending is not None and secrets.compare_digest(
                     cookies.get("qpl",""),self.server.pending[0]):
