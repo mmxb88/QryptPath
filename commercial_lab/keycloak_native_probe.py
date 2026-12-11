@@ -268,6 +268,7 @@ def main():
             challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
             state = secrets.token_urlsafe(24)
             received = []
+            accepted = browser_threading.Event()
             class CallbackHandler(BaseHTTPRequestHandler):
                 def log_message(self,*args):
                     pass
@@ -285,14 +286,15 @@ def main():
                         query = parse_qs(target.query,strict_parsing=True)
                     except ValueError:
                         query = {}
-                    if (target.path!="/callback" or received or
-                            self.headers.get("Host")!="127.0.0.1:8765" or
+                    if (target.path!="/callback" or accepted.is_set() or
+                            self.headers.get_all("Host",[])!=["127.0.0.1:8765"] or
                             query.get("state")!=[state] or
                             query.get("iss") not in (None,[ISSUER]) or
                             "error" in query or len(query.get("code",[]))!=1):
                         self.send_error(400)
                         return
                     received.append(query["code"][0])
+                    accepted.set()
                     self.send_response(303)
                     self.send_header("Location","/done")
                     self.send_header("Cache-Control","no-store")
@@ -304,6 +306,15 @@ def main():
             thread.start()
             proc = None
             session = None
+            def callback_probe(params):
+                conn=browser_http.HTTPConnection("127.0.0.1",8765,timeout=4)
+                try:
+                    conn.request("GET","/callback?"+urlencode(params))
+                    response=conn.getresponse()
+                    response.read()
+                    return response.status
+                finally:
+                    conn.close()
             def command(method,path,data=None):
                 conn = browser_http.HTTPConnection("127.0.0.1",driver_port,
                     timeout=60 if method=="POST" and path=="/session" else 15)
@@ -323,6 +334,11 @@ def main():
                 result=browser("POST","/element",{"using":"css selector","value":selector})
                 return "/element/"+result["element-6066-11e4-a52e-4f735466cecf"]
             try:
+                require(callback_probe({"code":"synthetic","state":"wrong","iss":ISSUER})==400,
+                        "NATIVE_BROWSER_WRONG_STATE_DENIED")
+                require(callback_probe({"code":"synthetic","state":state,"iss":"https://foreign.invalid"})==400,
+                        "NATIVE_BROWSER_FOREIGN_ISSUER_DENIED")
+                require(not received and not accepted.is_set(),"NATIVE_BROWSER_INVALID_CALLBACK_NO_CONSUMPTION_OK")
                 with socket.socket() as sock:
                     sock.bind(("127.0.0.1",0))
                     driver_port=sock.getsockname()[1]
@@ -368,6 +384,9 @@ def main():
                     require(browser("GET","/url")=="http://127.0.0.1:8765/done",
                             "NATIVE_BROWSER_CODE_REMOVED_FROM_CURRENT_URL_OK")
                     browser_raw=exchange(received.pop(),verifier)["access_token"]
+                    require(callback_probe({"code":"synthetic","state":state,"iss":ISSUER})==400,
+                            "NATIVE_BROWSER_SECOND_CALLBACK_DENIED")
+                    require(not received and accepted.is_set(),"NATIVE_BROWSER_CALLBACK_REMAINS_CONSUMED_OK")
                     require(user_identity.resolve(browser_raw)==(user_id,"test_user"),
                             "NATIVE_BROWSER_PKCE_IDENTITY_OK")
                     print("KEYCLOAK_NATIVE_BROWSER_PKCE_OK",flush=True)
