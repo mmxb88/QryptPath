@@ -1,21 +1,93 @@
 """Loopback-only OAuth service API candidate; not a production web service.
 
 Accept externally issued access tokens, never locally issued sessions.
-No public login, cookie, token persistence, remote logout, or live billing.
+Manual test-token entry only. No public login, cookie, token persistence,
+remote logout, or live billing.
 Existing portal and local-session authentication are deliberately untouched.
 """
 import json
 import sqlite3
-from .customer_portal import Handler, PortalServer, LENGTH, MAX_BODY
+from .customer_portal import Handler, PortalServer, LENGTH, MAX_BODY, CSS
 from .external_identity import access_token
 from .external_services import ExternalServices
 from .webhook_inbox import pairs, reject_constant
 
 ROUTES={"/api/report","/api/fleet","/api/portfolio"}
 
+HTML="""<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QryptPath | Espace OAuth local</title><link rel="stylesheet" href="/portal.css"></head>
+<body><main><header><p class="eyebrow">QRYPTPATH / LABORATOIRE LOCAL</p>
+<h1>Espace client OAuth</h1><p>Inventaire cryptographique et supervision MSP. Données fictives uniquement.</p></header>
+<section><h2>Accès de qualification</h2><label for="token">Jeton OAuth de test fourni par l’opérateur</label>
+<input id="token" type="password" autocomplete="off" spellcheck="false" maxlength="8194">
+<div class="actions"><button id="report">Rapport Professional</button><button id="fleet">Mon parc MSP</button></div>
+<label for="owners">Organisations déléguées (alias séparés par des virgules)</label>
+<input id="owners" autocomplete="off" maxlength="1031" spellcheck="false">
+<div class="actions"><button id="portfolio">Portefeuille MSP</button><button id="clear">Effacer l’accès local</button></div>
+<p>Effacer l’accès ne révoque pas le jeton auprès de Keycloak.</p></section>
+<section><h2>Résultat</h2><p id="status" role="status">Aucune requête effectuée.</p><pre id="result"></pre></section>
+<footer>Professional : 29 CAD/mois · MSP : 99 CAD/mois. Offres en préparation, aucun achat possible.</footer>
+</main><script src="/oauth.js" defer></script></body></html>"""
+JS="""'use strict';
+const $=id=>document.getElementById(id);
+const buttons=['report','fleet','portfolio'].map($);
+let generation=0;
+let pending=null;
+function reset(){
+  generation++;
+  if(pending)pending.abort();
+  pending=null;
+  $('result').textContent='';
+  $('status').textContent='Aucune requête effectuée.';
+  buttons.forEach(b=>b.disabled=false);
+}
+function clear(){
+  reset();
+  $('token').value='';
+  $('owners').value='';
+}
+$('token').addEventListener('input',reset);
+$('owners').addEventListener('input',reset);
+$('clear').onclick=clear;
+async function request(path,body){
+  reset();
+  const current=generation;
+  const controller=new AbortController();
+  pending=controller;
+  $('status').textContent='Vérification en cours…';
+  buttons.forEach(b=>b.disabled=true);
+  try{
+    const response=await fetch(path,{method:'POST',cache:'no-store',credentials:'omit',
+      redirect:'error',signal:controller.signal,
+      headers:{'Authorization':'Bearer '+$('token').value,'Content-Type':'application/json'},
+      body:JSON.stringify(body)});
+    if(!response.ok)throw new Error('refused');
+    const result=await response.json();
+    if(current!==generation)return;
+    $('result').textContent=typeof result.content==='string'?result.content:JSON.stringify(result,null,2);
+    $('status').textContent='Réponse locale de qualification.';
+  }catch(e){if(current===generation)$('status').textContent='Requête refusée ou service indisponible.';}
+  finally{if(current===generation){pending=null;buttons.forEach(b=>b.disabled=false);}}
+}
+$('report').onclick=()=>request('/api/report',{});
+$('fleet').onclick=()=>request('/api/fleet',{});
+$('portfolio').onclick=()=>request('/api/portfolio',{owners:$('owners').value.split(',').map(s=>s.trim()).filter(Boolean)});
+window.addEventListener('pagehide',clear);
+"""
+STATIC={"/":("text/html; charset=utf-8",HTML),"/portal.css":("text/css; charset=utf-8",CSS),
+        "/oauth.js":("text/javascript; charset=utf-8",JS)}
+
 class OAuthHandler(Handler):
     def do_GET(self):
-        self.reply(404)
+        if not self.host_ok():
+            return self.reply(403)
+        if self.path not in STATIC:
+            return self.reply(404)
+        if any(self.headers.get_all(k) for k in ("Authorization","Transfer-Encoding","Content-Length","Cookie")):
+            return self.reply(400)
+        kind,body=STATIC[self.path]
+        return self.reply(200,body.encode("utf-8"),kind)
 
     def do_POST(self):
         if not self.host_ok() or self.headers.get_all("Origin",[])!=[self.server.origin]:
