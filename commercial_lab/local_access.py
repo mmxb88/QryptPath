@@ -88,3 +88,34 @@ class LocalAccess:
         except (OSError,ValueError,TypeError,sqlite3.Error):
             return denied("evidence-unavailable")
         return decision if self._enabled() else denied("service-inactive")
+
+    def subscription(self, *, authenticated_tenant):
+        """Minimal server-side subscription projection; never returns Stripe identifiers."""
+        from .entitlements import Evidence,MAX_AGE
+        from .reconciliation import transaction,scope,load,same_binding,count_inbox
+        import json
+        tenant=authenticated_tenant
+        if not self._enabled() or not token(tenant) or tenant not in self._registry:
+            raise PermissionError("subscription scope refused")
+        binding=self._registry[tenant]
+        now=self._clock()
+        info=dict(offer=None,state="unverified",checked_at=None,period_start=None,period_end=None,
+                  cancel_at_period_end=False,features=[],generation=None)
+        with transaction(self._database) as db:
+            k=scope(binding,now)
+            row=load(db,k)
+            if row and same_binding(row,binding) and row[6] is not None and count_inbox(db,binding.account)==row[5]:
+                e=Evidence(**json.loads(row[6]))
+                if (all(getattr(e,x)==getattr(binding,x) for x in ("account","tenant","customer","subscription","price"))
+                    and e.livemode is False and type(e.reconciled_at) is int and 0<=now-e.reconciled_at<=MAX_AGE):
+                    info.update(offer=next((k for k,v in self._prices.items() if v==binding.price),None),
+                                state="refunded" if e.refunded is True else
+                                e.status if e.status in ("active","canceled","past_due","incomplete_expired","trialing") else "unverified",
+                                checked_at=e.reconciled_at,period_start=e.period_start,period_end=e.period_end,
+                                cancel_at_period_end=e.cancel_at_period_end is True,generation=row[3])
+                    for service in ("managed-reports","fleet-supervision"):
+                        if authorize_in_transaction(db,binding,account=self._account,prices=self._prices,
+                                  tenant=tenant,service=service,now=now)["allowed"] is True:
+                            info["features"].append(service)
+        if not self._enabled():raise PermissionError("subscription scope refused")
+        return info

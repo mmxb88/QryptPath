@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Drawing;
@@ -54,6 +54,7 @@ sealed partial class Dashboard {
         InitializeSummary();
         InitializeMsp();
         InitializePq();
+        InitializeSubscription();
         Place();
     }
     string Section(int i){return Nav[i,en?1:0];}
@@ -73,6 +74,7 @@ sealed partial class Dashboard {
             case 10: AddRow(trend,112);AddRow(events,0);AddRow(details,62);break;
             case 11: AddRow(exportBar,46);AddRow(details,0);break;
             case 12: AddRow(scheduleBand,120);AddRow(details,0);break;
+            case 13: AddRow(subTools,42);AddRow(subView,0);break;
             default: AddRow(details,0);break;
         }
         body.ResumeLayout();
@@ -105,7 +107,7 @@ sealed partial class Dashboard {
         details.Text=DetailText();
         UpdateR8Exports();
         RenderSummary();
-        if(active==9)RenderMsp();if(active==8)RenderPq();
+        if(active==9)RenderMsp();if(active==8)RenderPq();if(active==13)RenderSubscription();
     }
     string DetailText(){
         string unavailable=L("Non mesuré dans ce registre. Aucune valeur ni aucun résultat supposé.","Not measured in this ledger. No values or outcomes are assumed.");

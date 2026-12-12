@@ -1,0 +1,42 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Reflection;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+public static class R23Probe {
+ const BindingFlags S=BindingFlags.Static|BindingFlags.NonPublic;
+ const BindingFlags B=BindingFlags.Instance|BindingFlags.NonPublic;
+ static void Check(bool yes,string k){if(!yes)throw new Exception(k);Console.WriteLine(k+"=PASS");}
+ [STAThread] public static int Main(string[] a){
+  try{
+   Application.EnableVisualStyles();
+   var t=Assembly.LoadFrom(a[0]).GetType("Dashboard",true);
+   var hash=(string)t.GetMethod("Challenge",S).Invoke(null,new object[]{"dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"});
+   Check(hash=="E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM","native_PKCE_S256_known_vector");
+   var p=t.GetMethod("ParseSubscription",S);
+   const string sample="{\"schema\":\"qryptpath-subscription-r23\",\"subject\":\"subject_lab\",\"organization\":\"org_lab\",\"offer\":\"professional\",\"state\":\"active\",\"checked_at\":1790000000,\"period_start\":1789990000,\"period_end\":1790100000,\"cancel_at_period_end\":false,\"features\":[\"managed-reports\"]}";
+   var snap=(Dictionary<string,object>)p.Invoke(null,new object[]{sample});
+   Check(((string[])snap["features"]).Length==1,"native_accepts_authenticated_projection_shape");
+   try {p.Invoke(null,new object[]{sample.Replace("managed-reports","fleet-supervision")});throw new Exception("overgrant accepted");}
+   catch(TargetInvocationException e){Check(e.InnerException is InvalidOperationException,"native_refuses_inconsistent_Professional_fleet_display");}
+   using(var f=(Form)t.GetConstructor(B,null,new[]{typeof(string),typeof(bool)},null).Invoke(new object[]{null,false})){
+    f.ShowInTaskbar=false;f.Opacity=0;f.Show();Application.DoEvents();
+    ((System.Windows.Forms.Timer)t.GetField("timer",B).GetValue(f)).Stop();
+    t.GetMethod("ShowSection",B).Invoke(f,new object[]{13});
+    var view=(Label)t.GetField("subView",B).GetValue(f);
+    Check(view.Visible&&view.Text.Contains("29 CAD")&&view.Text.Contains("99 CAD"),"native_dashboard_subscription_page_and_exact_prices");
+    t.GetMethod("SetSubscription",B).Invoke(f,new object[]{snap});
+    t.GetMethod("RenderSubscription",B).Invoke(f,null);
+    Check(view.Text.Contains("org_lab")&&view.Text.Contains("subject_lab")&&view.Text.Contains("UTC"),"native_renders_identity_and_period_in_real_dashboard");
+    t.GetMethod("ClearSubscription",B).Invoke(f,null);
+    Check(!view.Text.Contains("org_lab")&&t.GetField("subBearer",B).GetValue(f)==null,"native_signout_removes_projection_and_bearer");
+    Environment.SetEnvironmentVariable("QRYPTPATH_DESKTOP_ISSUER",null);
+    var failing=(Task)t.GetMethod("LoginSubscription",B).Invoke(f,null);
+    Check(failing.IsCompleted&&view.Text.Contains("indisponible")&&!view.Text.Contains("org_lab"),"native_unconfigured_login_fails_closed_no_browser");
+    f.Close();
+   }
+   return 0;
+  }catch(Exception e){Console.Error.WriteLine(e.GetType().Name+": "+e.Message);return 1;}
+ }
+}
