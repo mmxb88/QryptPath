@@ -48,8 +48,9 @@ sealed partial class Dashboard {
         filterLabel.AutoSize=true;filterLabel.Padding=new Padding(12,7,2,0);
         search.Width=168;toolbar.Controls.Add(filterLabel);toolbar.Controls.Add(search);
         exportBar.Dock=DockStyle.Fill;exportBar.WrapContents=false;
-        foreach(var b in new[]{csv,json,html}){b.Width=125;b.Height=31;exportBar.Controls.Add(b);}
+        foreach(var b in new[]{csv,json,html,cbomButton,pdfButton}){b.Width=118;b.Height=31;exportBar.Controls.Add(b);}
         csv.Click+=(s,e)=>Export("csv");json.Click+=(s,e)=>Export("json");html.Click+=(s,e)=>Export("html");
+        cbomButton.Click+=async (s,e)=>await ExportCbom();pdfButton.Click+=(s,e)=>ExportPdf();
         InitializeSummary();
         Place();
     }
@@ -98,6 +99,7 @@ sealed partial class Dashboard {
         csv.Text="CSV";json.Text="JSON";html.Text="HTML";
         foreach(var b in new[]{csv,json,html}){b.BackColor=card;b.ForeColor=fg;b.Enabled=data!=null&&!stale;}
         details.Text=DetailText();
+        UpdateR8Exports();
         RenderSummary();
     }
     string DetailText(){
@@ -120,8 +122,8 @@ sealed partial class Dashboard {
                 "REVIEW PLAN  ·  NO SCORE\r\n\r\n1. Confirm usage and criticality of observed components.\r\n2. Prioritize long-lived confidential data and hard-to-replace dependencies where those uses are confirmed.\r\n3. Document vendors, trust chains, compatibility and rollback procedures.\r\n4. Test a controlled migration before changing anything.\r\n\r\nThis ledger does not measure business criticality or effective post-quantum compatibility.");
             case 9:return L("Une seule machine et un seul périmètre local. Aucune supervision MSP connectée.","One machine and one local scope. No connected MSP supervision.");
             case 10:return L("Dates affichées en UTC. « Non réobservé » ne signifie pas « supprimé ». Les collectes incomplètes figurent dans le tableau.","Dates use UTC. “Not reobserved” does not mean “deleted.” Incomplete collections are shown in the table.");
-            case 11:return L("Exports locaux du résumé authentifié : JSON, CSV et rapport HTML. Aucune identité, empreinte individuelle ni clé. Sauvegarde explicite seulement ; pas d’export si la dernière lecture a échoué.\r\n\r\nCBOM CycloneDX et PDF : non disponibles dans ce lot.",
-                "Local exports of the authenticated summary: JSON, CSV and HTML report. No identities, individual fingerprints or keys. Explicit save only; no export after an unsuccessful read.\r\n\r\nCycloneDX CBOM and PDF: unavailable in this build.");
+            case 11:return L("Exports locaux du résumé authentifié : JSON, CSV et rapport HTML. Aucune identité, empreinte individuelle ni clé. Sauvegarde explicite seulement ; pas d’export si la dernière lecture a échoué.\r\n\r\nCBOM CycloneDX : export local après confirmation. Le PDF résume le dernier inventaire et son historique.",
+                "Local exports of the authenticated summary: JSON, CSV and HTML report. No identities, individual fingerprints or keys. Explicit save only; no export after an unsuccessful read.\r\n\r\nCycloneDX CBOM: local export after confirmation. PDF summarizes the latest inventory and its history.");
             case 12:return L("Préférences de la fenêtre : langue et thème dans la barre du haut. Lecture automatique toutes les 15 secondes. Le planificateur est consulté en lecture seule ; cet écran ne le modifie pas.",
                 "Window preferences: language and theme in the upper bar. Automatic read every 15 seconds. Scheduler status is read-only; this screen does not change it.");
             default:return L("Mode hors ligne. L’offre Professional est à 29 CAD/mois et MSP à 99 CAD/mois. Aucun état d’abonnement individuel, achat ou paiement ici.",

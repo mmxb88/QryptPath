@@ -70,12 +70,12 @@ sealed partial class Dashboard {
             previous=n;
         }
     }
-    static void SaveNewReport(string dest,string payload){
+    static void SaveNewReport(string dest,string payload){SaveNewReport(dest,new UTF8Encoding(false,true).GetBytes(payload),256*1024);}
+    static void SaveNewReport(string dest,byte[] bytes,int limit){
         string path=Path.GetFullPath(dest),dir=Path.GetDirectoryName(path);
         string temp=Path.Combine(dir,".qryptpath-"+Guid.NewGuid().ToString("N")+".tmp");bool owned=false;
         try {
-            byte[] bytes=new UTF8Encoding(false,true).GetBytes(payload);
-            if(bytes.Length>256*1024)throw new InvalidDataException("report too large");
+            if(bytes.Length>limit)throw new InvalidDataException("report too large");
             using(var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
                 owned=true;stream.Write(bytes,0,bytes.Length);stream.Flush(true);
             }
@@ -107,6 +107,6 @@ sealed partial class Dashboard {
             if(File.Exists(p))File.Delete(p);
             Directory.Delete(d,false);
         }
-        ShowSection(0);var r7=ExerciseR7();return new{r7=r7,keyboard=keyboard,accessibility=accessibility,filter_cases=filters,schema=schema,save=save,no_overwrite=noOverwrite,escaping=escaping};
+        ShowSection(0);var r7=ExerciseR7();var r8=ExerciseR8();return new{r8=r8,r7=r7,keyboard=keyboard,accessibility=accessibility,filter_cases=filters,schema=schema,save=save,no_overwrite=noOverwrite,escaping=escaping};
     }
 }

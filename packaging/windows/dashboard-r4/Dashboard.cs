@@ -15,18 +15,35 @@ using System.Windows.Forms;
 sealed partial class Dashboard : Form {
     const string Pin="0b471133e110cfb53a061cad528ce8e517d7b9ac41a0a396c39ad795a487fc14";
     static Dictionary<string,object> Model(){
+        string model=RunLocalReader(false,50000,14000);
+        return new JavaScriptSerializer{MaxJsonLength=50000,RecursionLimit=24}.Deserialize<Dictionary<string,object>>(model);
+    }
+    static string RunLocalReader(bool cbom,int limit,int timeout){
         string repo=Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location),"..","..",".."));
         string py=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),@"QryptPath-UB-Windows-Inventory-Py312\Scripts\python.exe");
-        using(var s=SHA256.Create())using(var f=File.OpenRead(py))
+        using(var f=new FileStream(py,FileMode.Open,FileAccess.Read,FileShare.Read))
+        using(var s=SHA256.Create()){
             if(BitConverter.ToString(s.ComputeHash(f)).Replace("-","").ToLowerInvariant()!=Pin)throw new InvalidDataException();
-        var p=new ProcessStartInfo(py,"-E -s -B -m qryptpath.offline_inventory_dashboard_r4"){
-            WorkingDirectory=repo,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
-        using(var child=Process.Start(p)){
-            var a=child.StandardOutput.ReadToEndAsync();var b=child.StandardError.ReadToEndAsync();
-            if(!child.WaitForExit(14000)){child.Kill();throw new IOException();}
-            if(!Task.WaitAll(new Task[]{a,b},2000)||child.ExitCode!=0||a.Result.Length>50000)throw new IOException();
-            return new JavaScriptSerializer{MaxJsonLength=50000,RecursionLimit=24}.Deserialize<Dictionary<string,object>>(a.Result);
+            var p=new ProcessStartInfo(py,cbom?"-I -B -m qryptpath.offline_inventory_cbom_r8 --approved-local-export":"-E -s -B -m qryptpath.offline_inventory_dashboard_r4"){
+                WorkingDirectory=repo,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true,
+                StandardOutputEncoding=new System.Text.UTF8Encoding(false,true)};
+            using(var child=Process.Start(p)){
+                try {
+                    var a=ReadBounded(child.StandardOutput,limit);
+                    var b=ReadBounded(child.StandardError,16384);
+                    if(!child.WaitForExit(timeout)||!Task.WaitAll(new Task[]{a,b},2000)||child.ExitCode!=0)throw new IOException();
+                    return a.Result;
+                } finally {if(!child.HasExited)child.Kill();}
+            }
         }
+    }
+    static async Task<string> ReadBounded(StreamReader reader,int limit){
+        var buffer=new char[4096];var text=new System.Text.StringBuilder();int n;
+        while((n=await reader.ReadAsync(buffer,0,buffer.Length).ConfigureAwait(false))!=0){
+            if(text.Length>limit-n)throw new InvalidDataException();
+            text.Append(buffer,0,n);
+        }
+        return text.ToString();
     }
     static Dictionary<string,object> D(object v){return (Dictionary<string,object>)v;}
     static ArrayList A(Dictionary<string,object> d,string k){return (ArrayList)d[k];}
