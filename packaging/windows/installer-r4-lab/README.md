@@ -1,0 +1,14 @@
+# Installer R4 / R8: native code-slot migration lab
+Base: 1b582550eb333ceaab70469c1d54292efb8c57f0 (R7). This is a separately qualified native Windows mechanism using two tiny synthetic applications. It is not enabled in the production installer, dashboard, Windows scheduler or R4 installation. It does not copy a key or touch a real ledger.
+
+Each synthetic code slot contains one executable Python probe and one canonical manifest. Its expected manifest SHA-256 is independently pinned in the coordinator; changing code and rewriting its manifest is refused. Structural slot paths and exact filename sets are checked. Both versions declare fixture schema 3, ranks 7/8; rollback is code only and does not permit data or epoch rollback. This is not publisher authentication or an external monotonic authority. The same-user or administrator replacement of both coordinator and pins is outside scope.
+
+On native NTFS, one byte-range lock serializes lab launch/transition/recovery. The intent is flushed before replacing the application pointer using MoveFileExW(REPLACE_EXISTING | WRITE_THROUGH); the head uses a separately flushed temporary file. A process exit before publication yields old code; after publication yields new code; the staged-but-unpublished head remains blocked as indeterminate. Neither launch nor a new transition is automatic while a receipt remains unrecovered. The two slot directories persist. The synthetic AES-256-GCM ledger is outside both app slots; a new encrypted update after upgrade is verified intact after rollback, including the ciphertext, mtime and authenticated plaintext.
+
+## Reproduce
+On Windows with an isolated interpreter and existing cryptography dependency, from this folder run: python -B test_slot_lab.py. The test creates per-test marked, random fixture directories on the temp volume, rejects non-NTFS, and removes only its own synthetic fixtures. No installer execution, no scheduler/registry operation, no network, no real certificate or user data.
+
+## Limits / promotion conditions
+- Injected exits are real process terminations at observable milestones, not host power loss or a crash inside the atomic syscall. WRITE_THROUGH does not prove directory/power-loss durability. A surviving .pending receipt is blocked; no automated destructive recovery or cleanup.
+- No concurrent same-user path attacker, independent anti-rollback or integration with the existing repair/launch/scheduler entry points is claimed. Native parent-handle/reparse and fault-injection coverage remain required for a real installer.
+- The synthetic payload has no run-time system dependencies or actual R7/R8 persisted schema migration, and this lab does not prove compatibility of an old real dashboard with newer records. Qualify actual package signatures, ABI/schema compatibility, admission of both code versions, lifecycle exclusion and real install/uninstall in a clean VM before distribution.
