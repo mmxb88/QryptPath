@@ -13,6 +13,8 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 from msp_native_aggregate_r12 import canonical, exact, pin, pin_file, tls
 from msp_native_aggregate_r2 import provision, protected_key, seal, state
 
+from commercial_lab.local_access import LocalAccess
+
 SCHEMA="qryptpath-msp-cbom-v3"
 LEVELS={"aggregate","pseudonymized","detailed"}
 LIMIT=512*1024
@@ -168,20 +170,32 @@ def consolidated(d,org,now):
                                 prop("usage","not-observed"),prop("missing-categories","ssh,tls,dependencies")]},
                   "components":components}}
 
-def dispatch(db,key,prv,who,data,*,clock=time.time):
+def _msp_allowed(access, org):
+    if type(access) is not LocalAccess:
+        return False
+    decision = access.check(authenticated_tenant=org, service="fleet-supervision")
+    return decision.get("allowed") is True and decision.get("tier") == "msp"
+
+
+def dispatch(db,key,prv,who,data,*,access,clock=time.time):
     read=data==dict(schema=SCHEMA,op="read")
     with closing(sqlite3.connect(db.as_uri()+"?mode=rw",uri=True,timeout=3)) as c,c:
         c.execute("PRAGMA synchronous=FULL")
         if not read:c.execute("BEGIN IMMEDIATE")
         d=state(c,key); peer=d["roster"].get(who)
         if not peer or peer["active"] is not True:return {"outcome":"refused"}
+        org=peer["org"]  # tenant originates in the authenticated roster, never the frame
+        if not _msp_allowed(access,org):return {"outcome":"refused"}
         if read:
-            return consolidated(d,peer["org"],int(clock())) if peer["role"]=="reader" else {"outcome":"refused"}
+            if peer["role"]!="reader":return {"outcome":"refused"}
+            response=consolidated(d,org,int(clock()))
+            return response if _msp_allowed(access,org) else {"outcome":"refused"}
         if peer["role"]!="collector" or data.get("schema")!=SCHEMA:return {"outcome":"refused"}
         hist=d["history"].get(peer["agent"],[])
         if (set(data)=={"schema","op","sequence","receipt"} and data["op"]=="status"
             and type(data["sequence"]) is int and type(data["receipt"]) is str and HEX.fullmatch(data["receipt"])):
             old=next((v for v in hist if v["sequence"]==data["sequence"]),None)
+            if not _msp_allowed(access,org):return {"outcome":"refused"}
             return {"outcome":"committed","sequence":old["sequence"]} if old and hmac.compare_digest(old["receipt"],data["receipt"]) else {"outcome":"unknown"}
         header={"schema","op","scope","sequence","observed_at","status","level","local_generation"}
         if not header<=set(data) or data["op"]!="upload" or data["scope"]!=peer["scope"]:return {"outcome":"refused"}
@@ -214,11 +228,15 @@ def dispatch(db,key,prv,who,data,*,clock=time.time):
         receipt=hashlib.sha256(canonical(data)).hexdigest()
         d["history"][peer["agent"]]=hist+[dict(sequence=seq,observed_at=obs,status=status,level=level,
             local_generation=generation,scope=peer["scope"],received_at=int(clock()),records=records,count=count,receipt=receipt)]
-        c.execute("UPDATE sealed SET body=? WHERE id=1",(seal(d,key),))
+        body=seal(d,key)
+        if not _msp_allowed(access,org):return {"outcome":"refused"}
+        c.execute("UPDATE sealed SET body=? WHERE id=1",(body,))
         return {"outcome":"committed","sequence":seq}
 
-def endpoint(db,key,prv,pki,marker,number):
+def endpoint(db,key,prv,pki,marker,number,*,access):
     from threading import BoundedSemaphore
+    if type(access) is not LocalAccess:
+        raise ValueError("trusted commercial composition required")
     with closing(sqlite3.connect(db.as_uri()+"?mode=ro",uri=True)) as c:state(c,key)
     cx=tls("server",pki,"server")
     slots=BoundedSemaphore(8)
@@ -228,7 +246,7 @@ def endpoint(db,key,prv,pki,marker,number):
                 raw.settimeout(4)
                 with cx.wrap_socket(raw,server_side=True) as s:
                     try:
-                        result=dispatch(db,key,prv,pin(s),frame(s))
+                        result=dispatch(db,key,prv,pin(s),frame(s),access=access)
                     except (InvalidTag,sqlite3.Error):
                         result={"outcome":"registry-unavailable"}
                     except (ValueError,TypeError,KeyError,OverflowError):
@@ -275,12 +293,11 @@ def main():
     p.add_argument("--ingest-key",type=Path);p.add_argument("--inventory",type=Path)
     p.add_argument("--port",type=int);p.add_argument("--connections",type=int,default=1)
     a=p.parse_args()
-    if a.mode in {"provision","serve"}:
-        key=protected_key(a.key,a.state); db=a.state/"r3-sealed.sqlite"
-        if a.mode=="provision":provision(db,a.pki,key)
-        else:
-            private=private_ingest(a.ingest_key,a.state)
-            endpoint(db,key,private,a.pki,a.state/"ready",a.connections)
+    if a.mode=="serve":
+        p.error("serve requires a trusted in-process commercial composition")
+    if a.mode=="provision":
+        key=protected_key(a.key,a.state)
+        provision(a.state/"r3-sealed.sqlite",a.pki,key)
         return
     if a.mode in {"windows","debian"}:
         begin=time.monotonic_ns()
