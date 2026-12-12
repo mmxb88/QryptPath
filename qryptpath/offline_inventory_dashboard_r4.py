@@ -52,6 +52,9 @@ def projection(state, now):
     core["anomalies"] = {"legacy_signature":signature_legacy,"rsa_lt_2048":small_rsa,
                          "atypical_serial_observed":invalid_serial if serial_coverage else None}
     core["pq_review"] = sum(x["count"] for x in core["groups"] if x["pq_review"])
+    observations=head["snapshot"]["evidence"].get("crypto_observations")
+    if (isinstance(observations,dict) and observations.get("schema")=="qryptpath-local-crypto-observations-r7"
+        and len(json.dumps(observations))<24576):core["crypto_observations"]=observations
     return core
 
 def load(root, now):

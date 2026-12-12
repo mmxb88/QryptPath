@@ -10,7 +10,9 @@ import subprocess
 import sys
 
 from .msp_windows_dpapi import load_protected_key, protect_key
-from .offline_inventory_dashboard_r4 import load, scheduler
+from .offline_inventory_dashboard_r4 import load
+from .offline_scheduler_status_r7 import status
+from .offline_crypto_observations_r7 import collect_local
 from .offline_inventory_ledger_r3 import Ledger
 from .offline_inventory_scope import windows_store_scope
 from .offline_inventory_windows_r3 import PS_SHA, STORES, read_verified, run_store
@@ -51,7 +53,9 @@ def first(root,folder):
                     if any(r[k]!=v for k,v in row.items()):raise ValueError("metadata disagreement")
                     r["stores"].append(item)
             except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError):errors+=1
-        event=ledger.publish(ticket,{"scope_id":scope,"evidence":{"rows":list(by.values()),"complete":not errors and bool(by)}})
+        evidence={"rows":list(by.values()),"complete":not errors and bool(by)}
+        if evidence["complete"]:evidence["crypto_observations"]=collect_local(authorized=True)
+        event=ledger.publish(ticket,{"scope_id":scope,"evidence":evidence})
         print(json.dumps(dict(sequence=event["sequence"],complete=event["complete"],count=len(by),errors=errors)))
         return 0 if event["complete"] else 3
 
@@ -62,7 +66,9 @@ def main():
         if sys.argv[1:]==["--collect"]:return first(root,folder)
         if sys.argv[1:]:return 2
         data=load(folder,dt.datetime.now(dt.timezone.utc))
-        data["scheduler"]=scheduler(portable_lab=True) if root.parent.name=="QryptPath-Installer-R2-Schedule-Lab2" else dict(state="Unavailable",next_utc=None,last_utc=None,last_result=None)
+        details=status(root)
+        data["schedule_details"]=details
+        data["scheduler"]=dict(state=details["state"].capitalize(),next_utc=details["next_utc"],last_utc=details["last_collection_utc"],last_result=details["exit_code"])
         print(json.dumps(data,ensure_ascii=True,separators=(",",":")))
         return 0
     except Exception:
