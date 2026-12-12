@@ -12,7 +12,7 @@ using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
-sealed class Dashboard : Form {
+sealed partial class Dashboard : Form {
     const string Pin="0b471133e110cfb53a061cad528ce8e517d7b9ac41a0a396c39ad795a487fc14";
     static Dictionary<string,object> Model(){
         string repo=Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location),"..","..",".."));
@@ -33,7 +33,7 @@ sealed class Dashboard : Form {
     static string V(Dictionary<string,object> d,string k){return d[k]==null?"—":Convert.ToString(d[k],CultureInfo.InvariantCulture);}
     static string T(Dictionary<string,object> d,string k){
         DateTimeOffset t;return DateTimeOffset.TryParse(V(d,k),CultureInfo.InvariantCulture,DateTimeStyles.None,out t)
-          ?t.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss zzz",CultureInfo.InvariantCulture):"—";
+          ?t.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss 'UTC'",CultureInfo.InvariantCulture):"—";
     }
     readonly Label title=new Label(), overview=new Label(), status=new Label(), notice=new Label();
     readonly ListView sizes=new ListView(),events=new ListView();
@@ -49,17 +49,10 @@ sealed class Dashboard : Form {
     Dashboard(string probe,bool watch=false) {
         smoke=probe;observe=watch;deadline=DateTime.UtcNow.AddMinutes(7);Text="QryptPath";Size=new Size(1090,810);MinimumSize=new Size(790,660);
         StartPosition=FormStartPosition.CenterScreen;Font=new Font("Segoe UI",10F);
-        var root=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(22,12,22,12),ColumnCount=1,RowCount=8};
-        foreach(int h in new[]{55,42,36,39,110})root.RowStyles.Add(new RowStyle(SizeType.Absolute,h));
-        root.RowStyles.Add(new RowStyle(SizeType.Percent,55));root.RowStyles.Add(new RowStyle(SizeType.Percent,45));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute,49));
-        title.Font=new Font("Segoe UI",24F,FontStyle.Bold);overview.Font=new Font("Segoe UI",13F,FontStyle.Bold);
-        var bar=new FlowLayoutPanel{WrapContents=false};
-        foreach(var b in new[]{lang,mode,reload}){b.Width=127;b.Height=33;bar.Controls.Add(b);}
-        search.Width=180; search.AccessibleName="Filter algorithms or key sizes";bar.Controls.Add(search);
+        title.Font=new Font("Segoe UI",24F,FontStyle.Bold);
+        overview.Font=new Font("Segoe UI",13F,FontStyle.Bold);
         foreach(var list in new[]{sizes,events}){list.View=View.Details;list.FullRowSelect=true;list.HeaderStyle=ColumnHeaderStyle.Nonclickable;}
-        foreach(Control c in new Control[]{title,bar,overview,status,trend,sizes,events,notice}){c.Dock=DockStyle.Fill;root.Controls.Add(c);}
-        Controls.Add(root);
+        InitializeWorkspace();
         lang.Click+=(s,e)=>{en=!en;Render();};mode.Click+=(s,e)=>{dark=!dark;Render();};reload.Click+=(s,e)=>Read();
         search.TextChanged+=(s,e)=>Groups();
         trend.Paint+=(s,e)=>Plot(e.Graphics);
@@ -84,7 +77,8 @@ sealed class Dashboard : Form {
                 } else if(smoke!=null){
                     int count=sizes.Items.Count;search.Text="RSA";int filtered=sizes.Items.Count;
                     search.Text="";en=true;dark=false;Render();
-                    File.WriteAllText(smoke,new JavaScriptSerializer().Serialize(new{loaded=!stale,groups=count,filter=filtered,history=events.Items.Count,english=lang.Text=="FR",light=!dark,scheduler=data!=null?V(D(data["scheduler"]),"state"):"Unavailable"}));
+                    bool sections=ExerciseSections();
+                    File.WriteAllText(smoke,new JavaScriptSerializer().Serialize(new{loaded=!stale,groups=count,filter=filtered,history=events.Items.Count,english=lang.Text=="FR",light=!dark,sections=sections,scheduler=data!=null?V(D(data["scheduler"]),"state"):"Unavailable"}));
                     Close();
                 }
             });}catch(InvalidOperationException){}
@@ -109,9 +103,9 @@ sealed class Dashboard : Form {
                 L("\r\nExpiration ≠ vulnérabilité prouvée. Prioriser la migration post-quantique selon l’usage réel.","\r\nExpiration is not proof of vulnerability. Prioritize post-quantum migration by real usage.");
         }else status.Text=stale?L("Registre non lisible. Aucune donnée modifiée.","Unable to read inventory. No records changed."):L("Lecture du registre authentifié…","Reading authenticated inventory…");
         Groups();events.BeginUpdate();events.Clear();
-        foreach(string col in new[]{L("Génération","Generation"),L("Date locale","Local time"),L("Résultat","Result"),L("Ajouts","Added"),L("Non revus","Not reobserved")})events.Columns.Add(col,col==L("Date locale","Local time")?235:130);
+        foreach(string col in new[]{L("Génération","Generation"),L("Date UTC","UTC time"),L("Résultat","Result"),L("Ajouts","Added"),L("Non revus","Not reobserved")})events.Columns.Add(col,col==L("Date UTC","UTC time")?235:130);
         if(data!=null){var rows=A(data,"history");for(int i=rows.Count-1;i>=0;i--){var r=D(rows[i]);events.Items.Add(new ListViewItem(new[]{V(r,"sequence"),T(r,"observed_utc"),(bool)r["complete"]?L("Complet","Complete"):L("Incomplet","Incomplete"),V(r,"added"),V(r,"not_reobserved")}));}}
-        events.EndUpdate();trend.Invalidate();
+        events.EndUpdate();trend.Invalidate();UpdateWorkspace();
     }
     void Groups(){
         sizes.BeginUpdate();sizes.Clear();
@@ -136,7 +130,7 @@ sealed class Dashboard : Form {
     }
     [STAThread]static int Main(string[] args){
         if(args.Length!=0&&(args.Length!=2||(args[0]!="--smoke"&&args[0]!="--observe")||File.Exists(args[1])))return 3;
-        bool fresh;using(var m=new Mutex(true,@"Local\QryptPath-Dashboard-R4",out fresh)){
+        bool fresh;using(var m=new Mutex(true,@"Local\QryptPath-Dashboard-R5",out fresh)){
             if(!fresh)return 5;
             Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new Dashboard(args.Length==2?args[1]:null,args.Length==2&&args[0]=="--observe"));return 0;
