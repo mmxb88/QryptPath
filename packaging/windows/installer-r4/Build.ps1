@@ -31,8 +31,13 @@ try{
   try{$i.Save($io)}finally{$io.Dispose();$i.Dispose()}
  }finally{$p.Dispose()}
 }finally{$g.Dispose();$bmp.Dispose()}
+$mspPath=Join-Path $Stage 'app\qryptpath\msp_reader_r15.py'
+Copy-Item -LiteralPath "$win\..\..\qryptpath\msp_reader_r15.py" -Destination $mspPath
+$mspPin=(Get-FileHash -LiteralPath $mspPath).Hash.ToLowerInvariant()
+$msp=[IO.File]::ReadAllText("$win\dashboard-r4\DashboardR15Msp.cs").Replace('__QRYPT_MSP_HELPER_SHA__',$mspPin)
+[IO.File]::WriteAllText("$work\DashboardR15Msp.cs",$msp,[Text.UTF8Encoding]::new($true))
 $csc="$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-& $csc /nologo /target:winexe /platform:x64 /optimize+ /define:QRYPTPATH_INSTALLER_R7 "/win32icon:$work\qryptpath.ico" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll "/out:$Stage\QryptPath Dashboard.exe" "$work\Dashboard.cs" "$win\dashboard-r4\DashboardR5Workspace.cs" "$win\dashboard-r4\DashboardR6Access.cs" "$win\dashboard-r4\DashboardR7Summary.cs" "$win\dashboard-r4\DashboardR8Exports.cs" "$here\UpdateAdmission.cs"
+& $csc /nologo /target:winexe /platform:x64 /optimize+ /define:QRYPTPATH_INSTALLER_R7 "/win32icon:$work\qryptpath.ico" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll "/out:$Stage\QryptPath Dashboard.exe" "$work\Dashboard.cs" "$win\dashboard-r4\DashboardR5Workspace.cs" "$win\dashboard-r4\DashboardR6Access.cs" "$win\dashboard-r4\DashboardR7Summary.cs" "$win\dashboard-r4\DashboardR8Exports.cs" "$work\DashboardR15Msp.cs" "$here\UpdateAdmission.cs"
 if($LASTEXITCODE){throw 'Dashboard build'}
 @('QryptPath Dashboard R9 — experimental Windows package','Unsigned app. Bundled Python 3.14.11, official PSF-signed runtime; application and setup remain unsigned.','No permanent Windows task, certificate store modifications, network collector or Stripe activation.','Open QryptPath Dashboard.exe after setup completes the initial local collection.') | Set-Content -Encoding utf8NoBOM "$Stage\README.txt"
 Get-ChildItem $Stage -File -Recurse | Where-Object Name -ne SHA256SUMS | Sort-Object FullName | ForEach-Object{(Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant()+'  '+$_.FullName.Substring($Stage.Length+1).Replace('\','/')}|Set-Content -Encoding ascii "$Stage\SHA256SUMS"

@@ -52,12 +52,13 @@ sealed partial class Dashboard {
         csv.Click+=(s,e)=>Export("csv");json.Click+=(s,e)=>Export("json");html.Click+=(s,e)=>Export("html");
         cbomButton.Click+=async (s,e)=>await ExportCbom();pdfButton.Click+=(s,e)=>ExportPdf();planButton.Click+=async (s,e)=>await ExportPqPlan();
         InitializeSummary();
+        InitializeMsp();
         Place();
     }
     string Section(int i){return Nav[i,en?1:0];}
     void ShowSection(int i){
         if(i<0||i>=selection.Length)return;
-        active=i;UpdateWorkspace();
+        int old=active;active=i;UpdateWorkspace();ChangeMspSection(old,i);
     }
     void Place(){
         displayed=active;body.SuspendLayout();body.Controls.Clear();body.RowStyles.Clear();body.RowCount=0;
@@ -66,6 +67,7 @@ sealed partial class Dashboard {
             case 0: AddRow(statBand,88);AddRow(scheduleBand,105);AddRow(trend,105);AddRow(details,0);AddRow(notice,48); break;
             case 1: AddRow(statBand,88);AddRow(sizes,0);AddRow(details,106); break;
             case 2: AddRow(details,0); break;
+            case 9: AddRow(mspTools,38);AddRow(mspHeader,57);AddRow(mspPlot,92);AddRow(mspAgents,120);AddRow(mspRows,0);AddRow(details,45);break;
             case 10: AddRow(trend,112);AddRow(events,0);AddRow(details,62);break;
             case 11: AddRow(exportBar,46);AddRow(details,0);break;
             case 12: AddRow(scheduleBand,120);AddRow(details,0);break;
@@ -94,13 +96,14 @@ sealed partial class Dashboard {
         sectionTitle.Text=Section(active);sectionTitle.ForeColor=fg;
         details.ForeColor=fg;details.BackColor=card;filterLabel.ForeColor=fg;
         filterLabel.Text=L("Filtrer","Filter");search.AccessibleName=L("Filtrer les algorithmes ou tailles","Filter algorithms or key sizes");
-        search.Visible=filterLabel.Visible=active==1; search.MaxLength=100; sizes.AccessibleName=L("Groupes cryptographiques","Cryptographic groups");
+        search.Visible=filterLabel.Visible=active==1||active==9; search.MaxLength=100; sizes.AccessibleName=L("Groupes cryptographiques","Cryptographic groups");
         events.AccessibleName=L("Historique des collectes","Collection history"); status.AccessibleName=L("Disponibilité du registre","Ledger availability");
         csv.Text="CSV";json.Text="JSON";html.Text="HTML";
         foreach(var b in new[]{csv,json,html}){b.BackColor=card;b.ForeColor=fg;b.Enabled=data!=null&&!stale;}
         details.Text=DetailText();
         UpdateR8Exports();
         RenderSummary();
+        if(active==9)RenderMsp();
     }
     string DetailText(){
         string unavailable=L("Non mesuré dans ce registre. Aucune valeur ni aucun résultat supposé.","Not measured in this ledger. No values or outcomes are assumed.");
@@ -120,7 +123,7 @@ sealed partial class Dashboard {
             case 3:case 4:case 5:case 6:case 7:return CryptoDetails(active,unavailable);
             case 8:return L("PLAN DE REVUE  ·  PAS DE SCORE\r\n\r\n1. Confirmer l’usage et la criticité des composants observés.\r\n2. Donner la priorité aux données confidentielles à longue durée de vie et aux dépendances difficiles à remplacer, lorsque ces usages sont confirmés.\r\n3. Relever les fournisseurs, chaînes de confiance, contraintes de compatibilité et procédures de retour arrière.\r\n4. Tester une migration contrôlée avant toute modification.\r\n\r\nCe registre ne mesure ni la criticité métier ni la compatibilité post-quantique effective.",
                 "REVIEW PLAN  ·  NO SCORE\r\n\r\n1. Confirm usage and criticality of observed components.\r\n2. Prioritize long-lived confidential data and hard-to-replace dependencies where those uses are confirmed.\r\n3. Document vendors, trust chains, compatibility and rollback procedures.\r\n4. Test a controlled migration before changing anything.\r\n\r\nThis ledger does not measure business criticality or effective post-quantum compatibility.");
-            case 9:return L("Une seule machine et un seul périmètre local. Aucune supervision MSP connectée.","One machine and one local scope. No connected MSP supervision.");
+            case 9:return MspPlaceholder();
             case 10:return L("Dates affichées en UTC. « Non réobservé » ne signifie pas « supprimé ». Les collectes incomplètes figurent dans le tableau.","Dates use UTC. “Not reobserved” does not mean “deleted.” Incomplete collections are shown in the table.");
             case 11:return L("Exports locaux du résumé authentifié : JSON, CSV et rapport HTML. Aucune identité, empreinte individuelle ni clé. Sauvegarde explicite seulement ; pas d’export si la dernière lecture a échoué.\r\n\r\nCBOM CycloneDX : export local après confirmation. Le PDF résume le dernier inventaire et son historique.",
                 "Local exports of the authenticated summary: JSON, CSV and HTML report. No identities, individual fingerprints or keys. Explicit save only; no export after an unsuccessful read.\r\n\r\nCycloneDX CBOM: local export after confirmation. PDF summarizes the latest inventory and its history.");
