@@ -1,0 +1,74 @@
+{
+  "utc": "2026-12-12T07:31:49.947297+00:00",
+  "payloads": {
+    "R7": [
+      267,
+      "b7147b474e86f19240eabdfe51180ef5f71bd6996d6fdd032cc2b4a2ca2b6213",
+      "QryptPath-UB-Installer-R3/build2/payload.zip"
+    ],
+    "R8": [
+      270,
+      "85203305de558f5dcbc458531e747d739081d266b4cf0642c89cf1faa9f1b96b",
+      "QryptPath-UB-Installer-R4/build/payload.zip"
+    ]
+  },
+  "stages": {
+    "r7_collect": {
+      "sequence": 1,
+      "complete": true,
+      "count": 91,
+      "errors": 0,
+      "ms": 4600.534
+    },
+    "r8_reads_r7": {
+      "sequence": 1,
+      "unique": 91,
+      "ms": 675.065
+    },
+    "r8_write": {
+      "sequence": 2,
+      "complete": true,
+      "count": 91,
+      "errors": 0,
+      "tls": [
+        {
+          "protocol": "TLSv1.2",
+          "cipher_suite": "ECDHE-ECDSA-AES256-GCM-SHA384",
+          "verified_chain_length": 3
+        },
+        {
+          "protocol": "TLSv1.3",
+          "cipher_suite": "TLS_AES_256_GCM_SHA384",
+          "verified_chain_length": 3
+        }
+      ],
+      "ms": 5064.036
+    },
+    "r7_reads_r8": {
+      "sequence": 2,
+      "unique": 91,
+      "ms": 591.84,
+      "older_view_tls_visible": false
+    },
+    "r8_reopened_after_rollback": {
+      "sequence": 2,
+      "tls_retained": true,
+      "ms": 886.705
+    },
+    "older_write_negative_control": {
+      "sequence": 3,
+      "r8_head_tls_visible_after_older_write": false,
+      "original_ledger_unchanged": true,
+      "ms": 5838.208,
+      "decision": "BLOCK_WRITE_CAPABLE_ROLLBACK"
+    }
+  },
+  "checks": {
+    "read_only_switches_preserved_ledger_and_dpapi_bytes_and_mtime": true,
+    "isolated_native_entrypoint": true,
+    "system_schedule_changes": false,
+    "older_version_write_tested_on_disposable_clone": true,
+    "product_installer_executed": false
+  },
+  "disposable_lab_removed": true
+}
