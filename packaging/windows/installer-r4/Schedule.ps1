@@ -5,10 +5,11 @@ param(
  [switch]$AtLogon,
  [switch]$Lab,
  [switch]$OneTimeLab,
- [switch]$Bounded30MinuteLab
+ [switch]$BoundedTwoTriggers
 )
 $ErrorActionPreference='Stop'
-if($Bounded30MinuteLab -and (!$Lab -or $OneTimeLab -or $AtLogon -or $Minutes -ne 30)){throw 'Bounded qualification requires recurring 30-minute lab only'}if($OneTimeLab -and !$Lab){throw 'One-time trigger is laboratory only'}
+if($BoundedTwoTriggers -and (!$Lab -or $OneTimeLab -or $AtLogon -or $Minutes -notin 30,60)){throw 'Bounded qualification requires 30- or 60-minute lab recurrence'}
+if($OneTimeLab -and !$Lab){throw 'One-time trigger is laboratory only'}
 if(($Mode -eq 'Register' -or $Mode -eq 'Remove') -and !$Lab){throw 'Persistent registration not admitted on this candidate'}
 $user=[Security.Principal.WindowsIdentity]::GetCurrent()
 $root=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) $(if($Lab){'QryptPath-Installer-R5-Export-Lab'}else{'QryptPath-Dashboard-R9'})
@@ -30,7 +31,7 @@ else {
  $daily=New-ScheduledTaskTrigger -Daily -At $now
  $repetition=(New-ScheduledTaskTrigger -Once -At $now -RepetitionInterval (New-TimeSpan -Minutes $Minutes) -RepetitionDuration (New-TimeSpan -Days 1)).Repetition
  $daily.Repetition=$repetition
- if($Bounded30MinuteLab){$daily.EndBoundary=$now.AddMinutes(34).ToString("yyyy-MM-ddTHH:mm:ss")}
+ if($BoundedTwoTriggers){$daily.EndBoundary=$now.AddMinutes($Minutes+4).ToString("yyyy-MM-ddTHH:mm:ss")}
  $triggers+=$daily
 }
 if($AtLogon){$triggers+=New-ScheduledTaskTrigger -AtLogOn -User $user.Name}
