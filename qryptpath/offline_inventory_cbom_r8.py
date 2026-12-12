@@ -86,7 +86,7 @@ def build_anonymous_cbom(s, *, at=None):
                               prop("certificate-identifiers","redacted"),prop("scope-usage","not assessed")]},
             "components":out}
 
-def from_directory(folder):
+def from_directory(folder, *, builder=build_anonymous_cbom):
     root=Path(folder).resolve(strict=True)
     db=(root/"inventory-r3.sqlite3").resolve(strict=True)
     key=(root/"secure-key.dpapi").resolve(strict=True)
@@ -95,7 +95,7 @@ def from_directory(folder):
     reader=Ledger(db,material,authorized=True)
     with closing(sqlite3.connect(db.as_uri()+"?mode=ro",uri=True,timeout=1)) as con:
         con.execute("PRAGMA query_only=ON")
-        return build_anonymous_cbom(reader._open(con))
+        return builder(reader._open(con))
 
 def main():
     if sys.argv[1:]!=["--approved-local-export"]:return 2

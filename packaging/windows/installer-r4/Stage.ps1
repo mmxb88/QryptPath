@@ -30,7 +30,7 @@ import ast,shutil,sys
 from pathlib import Path
 src=Path(sys.argv[1])/ "qryptpath"
 dst=Path(sys.argv[2])/"app"/"qryptpath"
-queue=["__init__","offline_inventory_portable_r1","offline_inventory_cbom_r8"]
+queue=["__init__","offline_inventory_portable_r1","offline_inventory_cbom_r8","offline_pq_decisions_r9","offline_ssh_public_r9"]
 seen=set()
 while queue:
  n=queue.pop()
