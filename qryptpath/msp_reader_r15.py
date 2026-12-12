@@ -77,7 +77,10 @@ def project(label,body):
             if q["freshness"] not in ("recent","historical") or type(q["generation"]) is not int:raise ValueError("freshness")
         serial=vals["qryptpath:serial-class"]
         if serial not in ("positive","zero","negative","unknown"):raise ValueError("serial classification")
-        rows.append(dict(alias=ref[-10:],algo=FAMILIES.get(vals["qryptpath:public-key-oid"],"Other"),
+        sig=c["cryptoProperties"]["certificateProperties"]["signatureAlgorithmRef"]
+        if not sig.startswith("signature-") or not re.fullmatch(r"[0-2](?:\.[0-9]{1,10}){1,26}",sig[10:]):
+            raise ValueError("signature provenance")
+        rows.append(dict(alias=ref[-10:],id=ref[12:],signature=sig[10:],algo=FAMILIES.get(vals["qryptpath:public-key-oid"],"Other"),
             bits=int(vals["qryptpath:public-key-bits"]) if "qryptpath:public-key-bits" in vals else None,
             serial=serial,expired=vals["qryptpath:observed-validity"]=="expired",
             legacy=vals["qryptpath:classic-legacy-signature"]=="true",sightings=sightings))
@@ -85,14 +88,47 @@ def project(label,body):
         raise ValueError("certificate counters")
     return {"schema":"qryptpath-msp-reader-r15","org":label,"machines":machines,"certificates":rows,"cbom":doc}
 
+def local_project(root):
+    from .msp_windows_dpapi import load_protected_key
+    from .offline_inventory_cbom_r8 import from_directory, FP
+    from .offline_inventory_dashboard_r4 import projection, LEGACY_SIGNATURE
+    import datetime as dt
+    root=root.resolve(strict=True)
+    key=load_protected_key(root/"secure-key.dpapi")
+    now=dt.datetime.now(dt.timezone.utc)
+    def parse(d):
+        info=projection(d,now);h=next(iter(d["head"].values()))
+        evidence=h["snapshot"]["evidence"]
+        stamp=info["last"]
+        observed=dt.datetime.fromisoformat(stamp)
+        recent=0<=(now-observed).total_seconds()<=300
+        if evidence["complete"] is not True:raise ValueError("incomplete local inventory")
+        rows=[]
+        for row in evidence["rows"]:
+            fp=row["sha256"]
+            if not FP.fullmatch(fp) or row["status"]!="parsed":raise ValueError("certificate provenance")
+            alias=hmac.digest(key,b"qryptpath-local-pq-r16\x00"+bytes.fromhex(fp),"sha256").hex()
+            after=dt.datetime.fromisoformat(row["not_after"])
+            if after.tzinfo is None:raise ValueError("validity timestamp")
+            rows.append(dict(alias=alias[-10:],id=alias,signature=row["signature_oid"],
+                algo=FAMILIES.get(row["public_key_oid"],"Other"),bits=row.get("key_bits"),
+                serial=row.get("serial_class","unknown"),expired=after<now,legacy=row["signature_oid"] in LEGACY_SIGNATURE,
+                sightings=[dict(agent="local-windows",source="windows-store",observed=stamp,generation=h["sequence"],
+                    freshness="recent" if recent else "historical")]))
+        return dict(schema="qryptpath-pq-local-r16",org="local",certificates=rows)
+    return from_directory(root,builder=parse)
+
 def main():
-    if sys.platform!="win32" or sys.argv[1:]!=["--read-enrolled-msp"]:return 2
+    if sys.platform!="win32" or sys.argv[1:] not in (["--read-enrolled-msp"],["--read-local-pq"]):return 2
     try:
         root=Path(sys.executable).resolve(strict=True).parent.parent
         profile=root.with_name(root.name+"-data")/"msp-reader"
         if profile.is_symlink():raise PermissionError("reader profile location")
-        label,body=receive(profile)
-        raw=json.dumps(project(label,body),ensure_ascii=True,separators=(",",":"),allow_nan=False).encode("ascii")
+        if sys.argv[1:]==["--read-local-pq"]:out=local_project(root.with_name(root.name+"-data"))
+        else:
+            label,body=receive(profile)
+            out=project(label,body)
+        raw=json.dumps(out,ensure_ascii=True,separators=(",",":"),allow_nan=False).encode("ascii")
         if len(raw)>768*1024:raise ValueError("bounded local projection")
         sys.stdout.buffer.write(raw)
         return 0

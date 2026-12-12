@@ -71,7 +71,7 @@ sealed partial class Dashboard : Form {
         foreach(var list in new[]{sizes,events}){list.View=View.Details;list.FullRowSelect=true;list.HeaderStyle=ColumnHeaderStyle.Nonclickable;}
         InitializeWorkspace();
         lang.Click+=(s,e)=>{en=!en;Render();};mode.Click+=(s,e)=>{dark=!dark;Render();};reload.Click+=(s,e)=>Read();
-        search.TextChanged+=(s,e)=>{if(active==9)RenderMsp();else Groups();};
+        search.TextChanged+=(s,e)=>{if(active==9)RenderMsp();else if(active==8)PqList();else Groups();};
         trend.Paint+=(s,e)=>Plot(e.Graphics);
         timer.Interval=15000;timer.Tick+=(s,e)=>Read();Shown+=(s,e)=>{timer.Start();Read();};
         FormClosed+=(s,e)=>timer.Stop();Render();

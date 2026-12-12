@@ -53,12 +53,13 @@ sealed partial class Dashboard {
         cbomButton.Click+=async (s,e)=>await ExportCbom();pdfButton.Click+=(s,e)=>ExportPdf();planButton.Click+=async (s,e)=>await ExportPqPlan();
         InitializeSummary();
         InitializeMsp();
+        InitializePq();
         Place();
     }
     string Section(int i){return Nav[i,en?1:0];}
     void ShowSection(int i){
         if(i<0||i>=selection.Length)return;
-        int old=active;active=i;UpdateWorkspace();ChangeMspSection(old,i);
+        int old=active;active=i;UpdateWorkspace();ChangeMspSection(old,i);ChangePqSection(old,i);
     }
     void Place(){
         displayed=active;body.SuspendLayout();body.Controls.Clear();body.RowStyles.Clear();body.RowCount=0;
@@ -67,6 +68,7 @@ sealed partial class Dashboard {
             case 0: AddRow(statBand,88);AddRow(scheduleBand,105);AddRow(trend,105);AddRow(details,0);AddRow(notice,48); break;
             case 1: AddRow(statBand,88);AddRow(sizes,0);AddRow(details,106); break;
             case 2: AddRow(details,0); break;
+            case 8: AddRow(pqTools,38);AddRow(pqState,38);AddRow(pqPane,0);break;
             case 9: AddRow(mspTools,38);AddRow(mspHeader,57);AddRow(mspPlot,92);AddRow(mspAgents,120);AddRow(mspRows,0);AddRow(details,45);break;
             case 10: AddRow(trend,112);AddRow(events,0);AddRow(details,62);break;
             case 11: AddRow(exportBar,46);AddRow(details,0);break;
@@ -96,14 +98,14 @@ sealed partial class Dashboard {
         sectionTitle.Text=Section(active);sectionTitle.ForeColor=fg;
         details.ForeColor=fg;details.BackColor=card;filterLabel.ForeColor=fg;
         filterLabel.Text=L("Filtrer","Filter");search.AccessibleName=L("Filtrer les algorithmes ou tailles","Filter algorithms or key sizes");
-        search.Visible=filterLabel.Visible=active==1||active==9; search.MaxLength=100; sizes.AccessibleName=L("Groupes cryptographiques","Cryptographic groups");
+        search.Visible=filterLabel.Visible=active==1||active==8||active==9; search.MaxLength=100; sizes.AccessibleName=L("Groupes cryptographiques","Cryptographic groups");
         events.AccessibleName=L("Historique des collectes","Collection history"); status.AccessibleName=L("Disponibilité du registre","Ledger availability");
         csv.Text="CSV";json.Text="JSON";html.Text="HTML";
         foreach(var b in new[]{csv,json,html}){b.BackColor=card;b.ForeColor=fg;b.Enabled=data!=null&&!stale;}
         details.Text=DetailText();
         UpdateR8Exports();
         RenderSummary();
-        if(active==9)RenderMsp();
+        if(active==9)RenderMsp();if(active==8)RenderPq();
     }
     string DetailText(){
         string unavailable=L("Non mesuré dans ce registre. Aucune valeur ni aucun résultat supposé.","Not measured in this ledger. No values or outcomes are assumed.");

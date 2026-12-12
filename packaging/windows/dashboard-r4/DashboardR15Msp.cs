@@ -45,14 +45,15 @@ sealed partial class Dashboard {
     static string Digest(Stream f){
         using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(f)).Replace("-","").ToLowerInvariant();
     }
-    static Dictionary<string,object> ReadMsp(){
+    static Dictionary<string,object> ReadMsp(){return ReadCryptoScope(false);}
+    static Dictionary<string,object> ReadCryptoScope(bool local){
         string root=Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
         string path=Path.Combine(root,"runtime","python.exe");
         string helper=Path.Combine(root,"app","qryptpath","msp_reader_r15.py");
         using(var binary=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read))
         using(var script=new FileStream(helper,FileMode.Open,FileAccess.Read,FileShare.Read)){
             if(Digest(binary)!=Pin||Digest(script)!=MspHelperPin)throw new InvalidDataException();
-            var info=new ProcessStartInfo(path,"-I -B -m qryptpath.msp_reader_r15 --read-enrolled-msp"){
+            var info=new ProcessStartInfo(path,local?"-I -B -m qryptpath.msp_reader_r15 --read-local-pq":"-I -B -m qryptpath.msp_reader_r15 --read-enrolled-msp"){
                 WorkingDirectory=root,UseShellExecute=false,CreateNoWindow=true,
                 RedirectStandardOutput=true,RedirectStandardError=true,
                 StandardOutputEncoding=new UTF8Encoding(false,true)};
@@ -64,6 +65,7 @@ sealed partial class Dashboard {
                         throw new IOException("MSP access unavailable");
                     var d=new JavaScriptSerializer{MaxJsonLength=768*1024,RecursionLimit=40}
                         .Deserialize<Dictionary<string,object>>(p.Result);
+                    if(local){if(V(d,"schema")!="qryptpath-pq-local-r16")throw new InvalidDataException();return d;}
                     if(V(d,"schema")!="qryptpath-msp-reader-r15"||A(d,"machines").Count>256||
                        !Object.Equals(Maybe(D(d["cbom"]),"bomFormat"),"CycloneDX"))throw new InvalidDataException();
                     return d;
