@@ -48,7 +48,7 @@ def receive(base):
             if not 1<=n<=LIMIT:raise ValueError("response length")
             body=json.loads(exact(channel,n),object_pairs_hook=unique)
     if body.get("outcome")!="report":raise PermissionError("MSP reader denied")
-    return cfg["label"],body
+    return cfg["label"],cfg["server_sha256"],body
 
 def project(label,body):
     doc=body["cbom"]
@@ -115,7 +115,7 @@ def local_project(root):
                 serial=row.get("serial_class","unknown"),expired=after<now,legacy=row["signature_oid"] in LEGACY_SIGNATURE,
                 sightings=[dict(agent="local-windows",source="windows-store",observed=stamp,generation=h["sequence"],
                     freshness="recent" if recent else "historical")]))
-        return dict(schema="qryptpath-pq-local-r16",org="local",certificates=rows)
+        return dict(schema="qryptpath-pq-local-r16",org="local",authority="local-dpapi",certificates=rows)
     return from_directory(root,builder=parse)
 
 def main():
@@ -126,8 +126,8 @@ def main():
         if profile.is_symlink():raise PermissionError("reader profile location")
         if sys.argv[1:]==["--read-local-pq"]:out=local_project(root.with_name(root.name+"-data"))
         else:
-            label,body=receive(profile)
-            out=project(label,body)
+            label,authority,body=receive(profile)
+            out=dict(project(label,body),authority=authority)
         raw=json.dumps(out,ensure_ascii=True,separators=(",",":"),allow_nan=False).encode("ascii")
         if len(raw)>768*1024:raise ValueError("bounded local projection")
         sys.stdout.buffer.write(raw)

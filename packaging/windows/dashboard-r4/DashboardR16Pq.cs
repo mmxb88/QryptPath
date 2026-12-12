@@ -15,7 +15,13 @@ using System.Windows.Forms;
 sealed partial class Dashboard {
     readonly FlowLayoutPanel pqTools=new FlowLayoutPanel();
     readonly SplitContainer pqPane=new SplitContainer();
-    readonly ComboBox pqSource=new ComboBox(),pqUse=new ComboBox(),pqCritical=new ComboBox();
+    readonly ComboBox pqSource=new ComboBox(),pqUse=new ComboBox(),pqCritical=new ComboBox(),pqStage=new ComboBox();
+    readonly TextBox pqDeadline=new TextBox();
+    long pqRevision;
+    const string PqEngine="qryptpath-pq-program-r17.1";
+    static readonly string[] PqReferences={"https://csrc.nist.gov/pubs/fips/203/final","https://csrc.nist.gov/pubs/fips/204/final","https://csrc.nist.gov/pubs/fips/205/final"};
+    static readonly string[] PqStageIds={"to-assess","missing-information","analyzed","plan-required","qualification-required","in-progress","declared-complete"};
+    static readonly string[] PqContextKeys={"use","critical","years","exposure","dependencies","regulation","availability","alternatives","interop","owner","stage","target"};
     readonly ListView pqAssets=new ListView();
     readonly TextBox pqDecision=new TextBox();
     readonly TableLayoutPanel pqContext=new TableLayoutPanel();
@@ -49,7 +55,11 @@ sealed partial class Dashboard {
             pqContext.RowStyles.Add(new RowStyle(SizeType.Absolute,26));pqContext.Controls.Add(pqLabels[i],0,i);pqContext.Controls.Add(values[i],1,i);
             values[i].Dock=DockStyle.Fill;pqLabels[i].Dock=DockStyle.Fill;
         }
-        pqContext.Controls.Add(pqExposure,0,values.Length);pqContext.SetColumnSpan(pqExposure,2);pqExposure.Dock=DockStyle.Fill;
+        pqStage.DropDownStyle=ComboBoxStyle.DropDownList;
+        pqContext.Height=340;
+        pqContext.Controls.Add(pqStage,0,values.Length);pqContext.Controls.Add(pqDeadline,1,values.Length);
+        pqStage.Dock=DockStyle.Fill;pqDeadline.Dock=DockStyle.Fill;pqDeadline.MaxLength=10;
+        pqContext.Controls.Add(pqExposure,0,values.Length+1);pqContext.SetColumnSpan(pqExposure,2);pqExposure.Dock=DockStyle.Fill;
         pqSource.SelectedIndexChanged+=(a,b)=>{if(!pqSuppress&&active==8&&pqChoice!=pqSource.SelectedIndex){pqChoice=pqSource.SelectedIndex;RefreshPq();}};
         pqLoad.Click+=(a,b)=>RefreshPq();pqSave.Click+=(a,b)=>SavePq();pqExport.Click+=async(a,b)=>await ExportPq();
         pqAssets.SelectedIndexChanged+=(a,b)=>{if(!pqSuppress)SelectPq();};
@@ -57,6 +67,8 @@ sealed partial class Dashboard {
         pqUse.SelectedIndexChanged+=(a,b)=>{if(!pqSuppress)ShowDecision();};
         pqCritical.SelectedIndexChanged+=(a,b)=>{if(!pqSuppress)ShowDecision();};
         pqYears.ValueChanged+=(a,b)=>{if(!pqSuppress)ShowDecision();};
+        pqStage.SelectedIndexChanged+=(a,b)=>{if(!pqSuppress)ShowDecision();};
+        pqDeadline.TextChanged+=(a,b)=>{if(!pqSuppress)ShowDecision();};
         pqExposure.CheckedChanged+=(a,b)=>{if(!pqSuppress)ShowDecision();};
         pqTimer.Interval=15000;
         pqTimer.Tick+=(a,b)=>{if(active==8&&pqChoice==1&&!pqBusy)RefreshPq();};
@@ -104,7 +116,7 @@ sealed partial class Dashboard {
     void RenderPq(){
         if(active!=8)return;
         pqSuppress=true;
-        foreach(Control c in new Control[]{pqTools,pqPane,pqContext,pqSource,pqLoad,pqSave,pqExport,pqUse,pqCritical,pqYears,pqState,pqAssets,pqDecision,pqExposure}){
+        foreach(Control c in new Control[]{pqTools,pqPane,pqContext,pqSource,pqLoad,pqSave,pqExport,pqUse,pqCritical,pqYears,pqState,pqAssets,pqDecision,pqExposure,pqStage,pqDeadline}){
             c.BackColor=card;c.ForeColor=fg;
         }
         foreach(var ed in pqNotes){ed.BackColor=card;ed.ForeColor=fg;}
@@ -112,6 +124,11 @@ sealed partial class Dashboard {
         ComboLabels(pqUse,new[]{L("Inconnu","Unknown"),L("Signature numérique","Digital signature"),
             L("Établissement de clés","Key establishment"),L("Chiffrement au repos","Encryption at rest")});
         ComboLabels(pqCritical,new[]{L("Inconnue","Unknown"),L("Normale","Standard"),L("Critique","Critical")});
+        ComboLabels(pqStage,new[]{L("À analyser","To assess"),L("Informations manquantes","Missing information"),L("Analyse effectuée","Analyzed"),
+            L("Migration à planifier","Plan required"),L("Qualification nécessaire","Qualification required"),L("Migration en cours","In progress"),
+            L("Migration déclarée terminée","Declared complete")});
+        pqStage.AccessibleName=L("État déclaré de migration","Declared migration status");
+        pqDeadline.AccessibleName=L("Échéance administrateur AAAA-MM-JJ","Administrator target YYYY-MM-DD");
         var names=new[]{L("Usage déclaré","Declared use"),L("Criticité","Criticality"),
             L("Années confidentielles (0 : inconnu)","Years confidential (0: unknown)"),L("Applications dépendantes","Dependent applications"),
             L("Contraintes réglementaires","Regulatory constraints"),L("Disponibilité attendue","Availability"),
@@ -129,12 +146,15 @@ sealed partial class Dashboard {
         var x=new Dictionary<string,object>{{"use",Math.Max(0,pqUse.SelectedIndex)},{"critical",Math.Max(0,pqCritical.SelectedIndex)},
             {"years",Decimal.ToInt32(pqYears.Value)},{"exposure",pqExposure.Checked}};
         for(int i=0;i<PqFields.Length;i++)x.Add(PqFields[i],pqNotes[i].Text.Trim());
+        x.Add("stage",PqStageIds[Math.Max(0,pqStage.SelectedIndex)]);
+        x.Add("target",pqDeadline.Text.Trim());
         return x;
     }
     void ResetPqEditor(){
         pqSuppress=true;
         if(pqUse.Items.Count>0)pqUse.SelectedIndex=0;if(pqCritical.Items.Count>0)pqCritical.SelectedIndex=0;
         pqYears.Value=0;pqExposure.Checked=false;foreach(var ed in pqNotes)ed.Clear();
+        if(pqStage.Items.Count>0)pqStage.SelectedIndex=0;pqDeadline.Clear();pqRevision=0;
         pqSuppress=false;pqBadContext=false;
     }
     static string PqStorageRoot(){
@@ -158,9 +178,9 @@ sealed partial class Dashboard {
     }
     Dictionary<string,object> LoadPqContext(string path){
         CheckNoRedirect(path);
-        var f=new FileInfo(path);if(f.Length>8192)throw new InvalidDataException();
+        var f=new FileInfo(path);if(f.Length>131072)throw new InvalidDataException();
         var raw=ProtectedData.Unprotect(File.ReadAllBytes(path),PqEntropy(),DataProtectionScope.CurrentUser);
-        return new JavaScriptSerializer{MaxJsonLength=4096,RecursionLimit=8}.Deserialize<Dictionary<string,object>>(Encoding.UTF8.GetString(raw));
+        return new JavaScriptSerializer{MaxJsonLength=120000,RecursionLimit=14}.Deserialize<Dictionary<string,object>>(Encoding.UTF8.GetString(raw));
     }
     void SelectPq(){
         ResetPqEditor();
@@ -172,24 +192,56 @@ sealed partial class Dashboard {
                 pqUse.SelectedIndex=Convert.ToInt32(c["use"]);pqCritical.SelectedIndex=Convert.ToInt32(c["critical"]);
                 pqYears.Value=Convert.ToInt32(c["years"]);pqExposure.Checked=(bool)c["exposure"];
                 for(int i=0;i<PqFields.Length;i++)pqNotes[i].Text=V(c,PqFields[i]);
+                pqRevision=c.ContainsKey("revision")?Convert.ToInt64(c["revision"]):0;
+                pqStage.SelectedIndex=c.ContainsKey("stage")?Array.IndexOf(PqStageIds,V(c,"stage")):0;
+                if(pqStage.SelectedIndex<0)throw new InvalidDataException("unknown workflow status");
+                pqDeadline.Text=c.ContainsKey("target")?V(c,"target"):"";
             }
         }catch(Exception){pqBadContext=true;}finally{pqSuppress=false;}
         ShowDecision();
     }
     void SavePq(){
         if(pqRow==null||pqModel==null||pqBadContext||pqBusy)return;
-        string temporary=null;
+        string temporary=null;FileStream decisionLease=null;
         try{
             string path=PqRecord(true);
-            byte[] raw=Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(PqInputs()));
+            string lockPath=path+".lock";
+            if(File.Exists(lockPath))CheckNoRedirect(lockPath);
+            decisionLease=new FileStream(lockPath,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
+            var current=PqInputs();
+            DateTime date;
+            string target=V(current,"target");
+            if(target!=""&&!DateTime.TryParseExact(target,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None,out date)){
+                pqState.Text=L("Échéance invalide : utiliser AAAA-MM-JJ.","Invalid target: use YYYY-MM-DD.");return;
+            }
+            var history=new ArrayList();long revision=0;
+            if(File.Exists(path)){
+                var older=LoadPqContext(path);
+                if(older.ContainsKey("revision"))revision=Convert.ToInt64(older["revision"]);
+                if(revision!=pqRevision)throw new IOException("context revision changed");
+                if(older.ContainsKey("history"))history=(ArrayList)older["history"];
+                if(history.Count>=48)throw new IOException("decision history capacity");
+                older.Remove("history");history.Add(older);
+            }else if(pqRevision!=0)throw new IOException("context file disappeared");
+            long next=checked(revision+1);
+            current.Add("revision",next);current.Add("history",history);
+            current.Add("saved_utc",DateTime.UtcNow.ToString("o"));
+            current.Add("author",System.Security.Principal.WindowsIdentity.GetCurrent().User.Value);
+            byte[] raw=Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(current));
             var shield=ProtectedData.Protect(raw,PqEntropy(),DataProtectionScope.CurrentUser);
             temporary=Path.Combine(Path.GetDirectoryName(path),Guid.NewGuid().ToString("N")+".pending");
             using(var f=new FileStream(temporary,FileMode.CreateNew,FileAccess.Write,FileShare.None)){f.Write(shield,0,shield.Length);f.Flush(true);}
-            if(File.Exists(path)){LoadPqContext(path);File.Replace(temporary,path,null);}
+            if(File.Exists(path)){
+                var newest=LoadPqContext(path);
+                long seen=newest.ContainsKey("revision")?Convert.ToInt64(newest["revision"]):0;
+                if(seen!=pqRevision)throw new IOException("concurrent context update");
+                File.Replace(temporary,path,null);
+            }
             else File.Move(temporary,path);
-            temporary=null;pqState.Text=L("Contexte déclaré protégé sur ce poste.","Declared context protected on this workstation.");
+            temporary=null;pqRevision=next;pqState.Text=L("Contexte déclaré protégé sur ce poste.","Declared context protected on this workstation.");
         }catch(Exception){pqBadContext=true;ShowDecision();}
-        finally{if(temporary!=null&&File.Exists(temporary))File.Delete(temporary);}
+        finally{if(temporary!=null&&File.Exists(temporary))File.Delete(temporary);if(decisionLease!=null)decisionLease.Dispose();}
     }
     static int CasePq(string alg,int use,int years,bool exposure){
         if(alg!="RSA"&&alg!="ECC")return 0;
@@ -230,6 +282,8 @@ sealed partial class Dashboard {
         if(pqYears.Value==0)missing.Add(L("durée de confidentialité","confidentiality duration"));
         for(int i=0;i<PqFields.Length;i++)if(String.IsNullOrWhiteSpace(pqNotes[i].Text))missing.Add(pqLabels[i+3].Text);
         if(missing.Count>0)b.AppendLine(L("À compléter : ","Missing: ")+String.Join(", ",missing));
+        b.AppendLine(L("Étape déclarée : ","Declared stage: ")+pqStage.Text+" "+pqDeadline.Text);
+        b.AppendLine(L("Migration vérifiée : non établie sans preuve indépendante.","Verified migration: not established without suitable evidence."));
         b.AppendLine(L("Aucun remplacement ni migration automatique.","No automatic replacement or migration."));
         b.Append("NIST: https://csrc.nist.gov/pubs/fips/203/final | /204/final | /205/final");
         return b.ToString();
@@ -243,19 +297,93 @@ sealed partial class Dashboard {
             L("Source indisponible. Les données de cette vue ont été effacées.","Source unavailable. This view was cleared."):
             pqModel==null?L("Aucune source chargée.","No source loaded."):A(pqModel,"certificates").Count+L(" certificats chargés. Contexte déclaré séparé."," certificates loaded. Declared context is separate.");
     }
+    sealed class PqBinding {
+        public string Org,Authority,Component,Observation,Context,Analyzed;
+        public long Revision;
+        public int Source,Token;
+        public Dictionary<string,object> Inputs;
+        public Dictionary<string,object> ObservationFields;
+        public string Review;
+    }
+    static string HashUtf8(string v){
+        using(var h=SHA256.Create())return BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes(v))).Replace("-","").ToLowerInvariant();
+    }
+    static string ContextHash(Dictionary<string,object> data){
+        var subset=new SortedDictionary<string,object>(StringComparer.Ordinal);
+        foreach(string k in PqContextKeys)subset.Add(k,data[k]);
+        return HashUtf8(new JavaScriptSerializer().Serialize(subset));
+    }
+    static Dictionary<string,object> EvidenceOf(Dictionary<string,object> r){
+        var all=new SortedDictionary<string,object>(StringComparer.Ordinal);
+        var sightings=new List<SortedDictionary<string,object>>();
+        foreach(object x in A(r,"sightings")){
+            var d=D(x);var item=new SortedDictionary<string,object>(StringComparer.Ordinal);
+            foreach(string k in new[]{"agent","source","generation","observed"})item[k]=d[k];
+            sightings.Add(item);
+        }
+        var js=new JavaScriptSerializer();
+        sightings.Sort((a,b)=>StringComparer.Ordinal.Compare(js.Serialize(a),js.Serialize(b)));
+        foreach(string k in new[]{"id","algo","bits","signature","serial","expired","legacy"})all[k]=r[k];
+        all["sightings"]=sightings;
+        return new Dictionary<string,object>(all);
+    }
+    static string EvidenceHash(Dictionary<string,object> r){
+        return HashUtf8(new JavaScriptSerializer().Serialize(new SortedDictionary<string,object>(EvidenceOf(r),StringComparer.Ordinal)));
+    }
+    PqBinding PreparePqBinding(){
+        if(active!=8||pqModel==null||pqRow==null||pqBusy||pqBadContext||pqRevision<=0)
+            throw new IOException("review context not saved");
+        var draft=PqInputs();
+        var saved=LoadPqContext(PqRecord(false));
+        if(Convert.ToInt64(saved["revision"])!=pqRevision||ContextHash(saved)!=ContextHash(draft))
+            throw new IOException("review context changed or not saved");
+        return new PqBinding {Source=pqChoice,Token=pqGeneration,Org=V(pqModel,"org"),Authority=V(pqModel,"authority"),
+            Component=V(pqRow,"id"),Observation=EvidenceHash(pqRow),Context=ContextHash(draft),
+            Revision=pqRevision,Analyzed=DateTime.UtcNow.ToString("o"),Inputs=draft,
+            ObservationFields=EvidenceOf(pqRow),Review=DescribePq()};
+    }
+    void CommitPqBinding(PqBinding b,Dictionary<string,object> refreshed,string output){
+        if(IsDisposed||active!=8||pqGeneration!=b.Token||pqChoice!=b.Source||pqModel==null||pqRow==null||
+            V(pqModel,"org")!=b.Org||V(pqModel,"authority")!=b.Authority||
+            V(pqRow,"id")!=b.Component||EvidenceHash(pqRow)!=b.Observation||
+            pqRevision!=b.Revision||ContextHash(PqInputs())!=b.Context)throw new IOException("view changed");
+        if(refreshed==null||V(refreshed,"org")!=b.Org||V(refreshed,"authority")!=b.Authority)
+            throw new IOException("authorization or organization changed");
+        bool exact=false;
+        foreach(object o in A(refreshed,"certificates")){
+            var row=D(o);
+            if(V(row,"id")==b.Component){
+                if(exact||EvidenceHash(row)!=b.Observation)throw new IOException("observation changed");
+                exact=true;
+            }
+        }
+        if(!exact)throw new IOException("observation no longer visible");
+        var saved=LoadPqContext(PqRecord(false));
+        if(Convert.ToInt64(saved["revision"])!=b.Revision||ContextHash(saved)!=b.Context)
+            throw new IOException("context changed");
+        var item=new{schema="qryptpath-pq-review-r17",organization=b.Org,component_id=b.Component,
+            source=b.Source==0?"local":"msp",observation_sha256=b.Observation,observations=b.ObservationFields,
+            administrator_revision=b.Revision,administrator_sha256=b.Context,administrator=b.Inputs,
+            analyzed_utc=b.Analyzed,engine=PqEngine,references=PqReferences,
+            workflow_verified=false,review=b.Review};
+        SaveNewReport(output,new JavaScriptSerializer().Serialize(item));
+    }
     async Task ExportPq(){
-        if(pqModel==null||pqRow==null||pqBusy||pqBadContext)return;
-        int token=pqGeneration;var selected=pqRow;
-        string path=ChooseR8File("pq-component-plan","json");if(path==null||token!=pqGeneration)return;
+        int current=pqGeneration;PqBinding b;
+        try{b=PreparePqBinding();}
+        catch(Exception){pqState.Text=L("Enregistre d'abord le contexte actuel.","Save the current context first.");return;}
+        string path=ChooseR8File("pq-component-plan","json");
+        if(path==null)return;
         try{
-            var ctx=PqInputs();string description=DescribePq();bool local=pqChoice==0;
-            var now=await Task.Run(()=>ReadCryptoScope(local));
-            if(IsDisposed||active!=8||token!=pqGeneration||!Object.ReferenceEquals(pqRow,selected))return;
-            bool current=false;
-            foreach(object o in A(now,"certificates"))if(V(D(o),"id")==V(selected,"id"))current=true;
-            if(!current||V(now,"org")!=V(pqModel,"org"))throw new InvalidDataException();
-            var data=new {schema="qryptpath-pq-review-r16",organization=V(now,"org"),component_alias=V(selected,"alias"),administrator=ctx,review=description};
-            SaveNewReport(path,new JavaScriptSerializer().Serialize(data));
-        }catch(Exception){if(!IsDisposed&&token==pqGeneration){pqModel=pqRow=null;pqUnavailable=true;RenderPq();}}
+            var refreshed=await Task.Run(()=>ReadCryptoScope(b.Source==0));
+            CommitPqBinding(b,refreshed,path);
+            pqState.Text=L("Plan lié à la génération et au contexte, enregistré.","Generation-bound plan saved.");
+        }catch(Exception){
+            if(!IsDisposed&&current==pqGeneration){
+                pqModel=pqRow=null;pqUnavailable=true;ResetPqEditor();RenderPq();
+                pqState.Text=L("Export annulé. La source, le contexte ou les observations doivent être revérifiés.",
+                              "Export cancelled. Recheck authorization, context and observations.");
+            }
+        }
     }
 }

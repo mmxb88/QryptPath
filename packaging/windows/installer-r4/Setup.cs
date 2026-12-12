@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
@@ -13,7 +13,7 @@ sealed class Setup {
     const long Limit=128L*1024*1024;
     static string Hash(Stream s){using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(s)).Replace("-","").ToLowerInvariant();}
     static string Root(bool lab){
-        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),lab?"QryptPath-Installer-R8-Lab":"QryptPath-Dashboard-R12");
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),lab?"QryptPath-Installer-R17-Lab":"QryptPath-Dashboard-R12");
     }
     static void RealFolder(string dir){
         if(Directory.Exists(dir)&&(File.GetAttributes(dir)&FileAttributes.ReparsePoint)!=0)throw new IOException("Redirected location / Emplacement redirigé");
