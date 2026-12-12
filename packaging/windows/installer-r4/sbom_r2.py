@@ -29,7 +29,7 @@ def main(stage,inputs):
     entries.append(component("msvc","Microsoft Visual C++ runtime","redistributable in PSF bundle",
                              tuple(sorted(win.glob("vcruntime*.dll")))))
     data={"bomFormat":"CycloneDX","specVersion":"1.6","version":1,
-          "metadata":{"component":component("qryptpath","QryptPath","R8-Installer-R4",licenses=("MIT",),kind="application")},
+          "metadata":{"component":component("qryptpath","QryptPath","R9-Installer-R5",licenses=("MIT",),kind="application")},
           "components":entries,
           "dependencies":[{"ref":"qryptpath","dependsOn":["cpython","cryptography","cffi","pycparser"]},
             {"ref":"cpython","dependsOn":["sqlite","openssl-cp","msvc"]},

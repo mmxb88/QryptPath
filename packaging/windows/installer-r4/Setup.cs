@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
@@ -13,7 +13,7 @@ sealed class Setup {
     const long Limit=128L*1024*1024;
     static string Hash(Stream s){using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(s)).Replace("-","").ToLowerInvariant();}
     static string Root(bool lab){
-        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),lab?"QryptPath-Installer-R4-Export-Lab":"QryptPath-Dashboard-R8");
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),lab?"QryptPath-Installer-R5-Export-Lab":"QryptPath-Dashboard-R9");
     }
     static void RealFolder(string dir){
         if(Directory.Exists(dir)&&(File.GetAttributes(dir)&FileAttributes.ReparsePoint)!=0)throw new IOException("Redirected location / Emplacement redirigé");
@@ -71,7 +71,7 @@ sealed class Setup {
         string apps=lab?Path.Combine(parent,"links-start"):Environment.GetFolderPath(Environment.SpecialFolder.Programs);
         if(string.IsNullOrWhiteSpace(desktop)||string.IsNullOrWhiteSpace(apps))throw new IOException("Missing shortcut folders");
         if(lab){Directory.CreateDirectory(desktop);Directory.CreateDirectory(apps);}
-        return new[]{Path.Combine(desktop,"QryptPath Dashboard R8 (pilot).lnk"),Path.Combine(apps,"QryptPath Dashboard R8 (pilot).lnk")};
+        return new[]{Path.Combine(desktop,"QryptPath Dashboard R9 (pilot).lnk"),Path.Combine(apps,"QryptPath Dashboard R9 (pilot).lnk")};
     }
     static void CreateLinks(string parent,bool lab){
         string target=Path.Combine(parent,"app","QryptPath Dashboard.exe");

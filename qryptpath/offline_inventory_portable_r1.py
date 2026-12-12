@@ -67,7 +67,7 @@ def main():
         folder=root.with_name(root.name+"-data")
         if sys.argv[1:]==["--collect"]:return first(root,folder)
         if (len(sys.argv)==4 and sys.argv[1]=="--observe-explicit-loopback-lab"
-            and root.parent.name=="QryptPath-Installer-R4-Export-Lab"):
+            and root.parent.name=="QryptPath-Installer-R5-Export-Lab"):
             path=(root.parent/"tls-lab-ca.pem").resolve(strict=True)
             if path.parent!=root.parent:raise ValueError("invalid loopback lab trust path")
             with path.open("rb") as f:trust=f.read(65537)

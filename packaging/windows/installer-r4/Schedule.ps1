@@ -10,9 +10,9 @@ $ErrorActionPreference='Stop'
 if($OneTimeLab -and !$Lab){throw 'One-time trigger is laboratory only'}
 if(($Mode -eq 'Register' -or $Mode -eq 'Remove') -and !$Lab){throw 'Persistent registration not admitted on this candidate'}
 $user=[Security.Principal.WindowsIdentity]::GetCurrent()
-$root=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) $(if($Lab){'QryptPath-Installer-R4-Export-Lab'}else{'QryptPath-Dashboard-R8'})
+$root=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) $(if($Lab){'QryptPath-Installer-R5-Export-Lab'}else{'QryptPath-Dashboard-R9'})
 $installed=Join-Path $root 'app'
-$taskName=if($Lab){'QryptPath Installer R4 - laboratoire'}else{'QryptPath R7 - inventaire'}
+$taskName=if($Lab){'QryptPath Installer R5 - laboratoire'}else{'QryptPath R9 - inventaire'}
 $marker=Join-Path $root 'scheduler-owner.json'
 $py=Join-Path $installed 'runtime\python.exe'
 $runner=Join-Path $installed 'scheduler\Run-Inventory.ps1'

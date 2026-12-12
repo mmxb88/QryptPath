@@ -1,6 +1,6 @@
 $ErrorActionPreference='Stop'
 $install=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$expectedParent=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'QryptPath-Installer-R4-Export-Lab'
+$expectedParent=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'QryptPath-Installer-R5-Export-Lab'
 if($install -ine (Join-Path $expectedParent 'app') -or
     !(Test-Path -LiteralPath (Join-Path $install '.qryptpath-installer-r1') -PathType Leaf)){exit 4}
 $manifest=Join-Path $install 'SHA256SUMS'
