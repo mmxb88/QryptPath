@@ -1,10 +1,11 @@
 """Offline migration decisions. Inventory facts never stand in for an approved use case."""
 from dataclasses import dataclass
+import re
 from .offline_inventory_cbom_r8 import build_anonymous_cbom, from_directory
 from .offline_pq_context_r8 import FIPS203, FIPS204, FIPS205, RSA
 
 TRANSITION = "https://csrc.nist.gov/pubs/ir/8547/final"
-AGILITY = "https://csrc.nist.gov/pubs/cswp/39/upd1/final"
+AGILITY = "https://csrc.nist.gov/Projects/crypto-agility"
 ECC = frozenset({"1.2.840.10045.2.1", "1.3.101.112", "1.3.101.113"})
 _DURATIONS = {"unknown", "short_lived", "long_lived"}
 _DEPENDENCY = {"unknown", "incompatible", "compatible_in_lab"}
@@ -73,6 +74,21 @@ def decide(context):
         "automatic_action": False,
     }
 
+def _dependency_observations(state):
+    snapshot = next(iter(state["head"].values()))["snapshot"]["evidence"]
+    obs = snapshot.get("crypto_observations")
+    if not isinstance(obs, dict) or obs.get("schema") != "qryptpath-local-crypto-observations-r7":
+        return []
+    openssl = obs.get("openssl") or {}
+    packages = (obs.get("libraries") or {}).get("packages") or {}
+    options = (("openssl_python_tls", openssl.get("python_tls"), "runtime_observed"),
+               ("openssl_crypto_backend", openssl.get("crypto_backend"), "runtime_observed"),
+               *((name, packages.get(name), "installed_only") for name in ("cryptography","cffi","pycparser")))
+    return [{"component": name, "version": value, "state": state,
+             "migration_compatibility": "not_established"}
+            for name, value, state in options
+            if isinstance(value, str) and re.fullmatch(r"[0-9][0-9A-Za-z_.+!-]{0,63}", value, re.ASCII)]
+
 def build_inventory_plan(state):
     """Only uses data from a complete, decrypted snapshot; does not conflate fixture with deployment."""
     cbom = build_anonymous_cbom(state)
@@ -98,7 +114,7 @@ def build_inventory_plan(state):
                         "negotiated_group": None, "handshake_signature_algorithm": None,
                         "deployment_use": "not_observed", "decision": decide(ReviewedContext())})
     return {"schema": "qryptpath-pq-inventory-plan-r9", "generation": generation,
-            "replacements_require_review": True, "assets": out}
+            "replacements_require_review": True, "dependencies": _dependency_observations(state), "assets": out}
 
 
 
@@ -116,7 +132,7 @@ def main():
             return 4
         sys.stdout.buffer.write(raw)
         return 0
-    except (ValueError, KeyError, OSError, RuntimeError):
+    except Exception:
         return 4
 
 
