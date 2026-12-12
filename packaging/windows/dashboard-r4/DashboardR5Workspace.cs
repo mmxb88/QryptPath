@@ -48,9 +48,9 @@ sealed partial class Dashboard {
         filterLabel.AutoSize=true;filterLabel.Padding=new Padding(12,7,2,0);
         search.Width=168;toolbar.Controls.Add(filterLabel);toolbar.Controls.Add(search);
         exportBar.Dock=DockStyle.Fill;exportBar.WrapContents=false;
-        foreach(var b in new[]{csv,json,html,cbomButton,pdfButton}){b.Width=118;b.Height=31;exportBar.Controls.Add(b);}
+        foreach(var b in new[]{csv,json,html,cbomButton,pdfButton,planButton}){b.Width=118;b.Height=31;exportBar.Controls.Add(b);}
         csv.Click+=(s,e)=>Export("csv");json.Click+=(s,e)=>Export("json");html.Click+=(s,e)=>Export("html");
-        cbomButton.Click+=async (s,e)=>await ExportCbom();pdfButton.Click+=(s,e)=>ExportPdf();
+        cbomButton.Click+=async (s,e)=>await ExportCbom();pdfButton.Click+=(s,e)=>ExportPdf();planButton.Click+=async (s,e)=>await ExportPqPlan();
         InitializeSummary();
         Place();
     }

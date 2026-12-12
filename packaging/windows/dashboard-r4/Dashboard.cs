@@ -18,13 +18,13 @@ sealed partial class Dashboard : Form {
         string model=RunLocalReader(false,50000,14000);
         return new JavaScriptSerializer{MaxJsonLength=50000,RecursionLimit=24}.Deserialize<Dictionary<string,object>>(model);
     }
-    static string RunLocalReader(bool cbom,int limit,int timeout){
+    static string RunLocalReader(bool cbom,int limit,int timeout,bool plan=false){
         string repo=Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location),"..","..",".."));
         string py=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),@"QryptPath-UB-Windows-Inventory-Py312\Scripts\python.exe");
         using(var f=new FileStream(py,FileMode.Open,FileAccess.Read,FileShare.Read))
         using(var s=SHA256.Create()){
             if(BitConverter.ToString(s.ComputeHash(f)).Replace("-","").ToLowerInvariant()!=Pin)throw new InvalidDataException();
-            var p=new ProcessStartInfo(py,cbom?"-I -B -m qryptpath.offline_inventory_cbom_r8 --approved-local-export":"-E -s -B -m qryptpath.offline_inventory_dashboard_r4"){
+            var p=new ProcessStartInfo(py,plan?"-I -B -m qryptpath.offline_pq_decisions_r9 --approved-local-plan":cbom?"-I -B -m qryptpath.offline_inventory_cbom_r8 --approved-local-export":"-E -s -B -m qryptpath.offline_inventory_dashboard_r4"){
                 WorkingDirectory=repo,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true,
                 StandardOutputEncoding=new System.Text.UTF8Encoding(false,true)};
             using(var child=Process.Start(p)){

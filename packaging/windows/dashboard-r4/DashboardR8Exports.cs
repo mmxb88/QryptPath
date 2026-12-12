@@ -10,14 +10,16 @@ using System.Windows.Forms;
 
 sealed partial class Dashboard {
     const int CbomLimit=512*1024;
-    readonly Button cbomButton=new Button(),pdfButton=new Button();
-    bool cbomInProgress;
+    readonly Button cbomButton=new Button(),pdfButton=new Button(),planButton=new Button();
+    bool cbomInProgress,planInProgress;
     void UpdateR8Exports(){
-        foreach(var b in new[]{cbomButton,pdfButton}){b.BackColor=card;b.ForeColor=fg;}
-        cbomButton.Text="CBOM 1.6";pdfButton.Text="PDF";
+        foreach(var b in new[]{cbomButton,pdfButton,planButton}){b.BackColor=card;b.ForeColor=fg;}
+        cbomButton.Text="CBOM 1.6";pdfButton.Text="PDF";planButton.Text=L("Plan PQ","PQ plan");
         cbomButton.AccessibleName=L("Exporter CBOM CycloneDX 1.6","Export CycloneDX 1.6 CBOM");
         pdfButton.AccessibleName=L("Exporter le rapport PDF","Export PDF report");
         cbomButton.Enabled=data!=null&&!stale&&!cbomInProgress;pdfButton.Enabled=data!=null&&!stale;
+        planButton.AccessibleName=L("Exporter le plan post-quantique","Export post-quantum review plan");
+        planButton.Enabled=data!=null&&!stale&&!planInProgress;
     }
     static bool ValidCbom(string payload){
         if(String.IsNullOrEmpty(payload)||Encoding.UTF8.GetByteCount(payload)>CbomLimit)return false;
@@ -72,6 +74,30 @@ sealed partial class Dashboard {
         catch(IOException){R8Message(L("Impossible d’écrire le PDF. Aucun fichier existant n’a été modifié.","Could not write the PDF. No existing file changed."));}
         catch(UnauthorizedAccessException){R8Message(L("Accès au dossier refusé.","Folder access denied."));}
         catch(InvalidDataException){R8Message(L("Rapport PDF indisponible pour ces données.","PDF report unavailable for these data."));}
+    }
+    async Task ExportPqPlan(){
+        const int limit=4*1024*1024;
+        if(data==null||stale||planInProgress)return;
+        if(MessageBox.Show(this,L("Exporter un plan local à partir du registre authentifié ? Aucun changement système ne sera effectué.",
+                                  "Export a local review plan from the authenticated ledger? No system changes will be made."),
+            L("Confirmer la création du plan","Confirm plan export"),MessageBoxButtons.OKCancel,MessageBoxIcon.Question,
+            MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
+        string outPath=ChooseR8File("migration-review","json");
+        if(outPath==null||stale)return;
+        planInProgress=true;UpdateR8Exports();
+        try{
+            string raw=await Task.Run(()=>RunLocalReader(false,limit,20000,true));
+            if(IsDisposed)return;
+            var model=new JavaScriptSerializer{MaxJsonLength=limit,RecursionLimit=32}.Deserialize<Dictionary<string,object>>(raw);
+            var assets=Maybe(model,"assets") as ArrayList;
+            if(stale||!Object.Equals(Maybe(model,"schema"),"qryptpath-pq-inventory-plan-r9")||
+                !Object.Equals(Maybe(model,"replacements_require_review"),true)||assets==null||assets.Count==0)
+                throw new InvalidDataException();
+            SaveNewReport(outPath,new UTF8Encoding(false,true).GetBytes(raw),limit);
+            R8Message(L("Plan local enregistré. Aucun changement système.","Local review plan saved. No system changes."));
+        }catch(Exception){
+            if(!IsDisposed)R8Message(L("Export du plan refusé ou indisponible.","Review plan export refused or unavailable."));
+        }finally{planInProgress=false;if(!IsDisposed)UpdateR8Exports();}
     }
     static void PdfAscii(Stream dest,string s){var bytes=Encoding.ASCII.GetBytes(s);dest.Write(bytes,0,bytes.Length);}
     static void AddPdfLine(StringBuilder b,string text,int y,int size){
