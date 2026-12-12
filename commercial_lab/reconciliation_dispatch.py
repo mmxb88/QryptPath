@@ -2,7 +2,7 @@
 
 A trusted operator supplies an explicit registry of test bindings. Webhook
 identifiers never create bindings or select provider requests. A new event
-invalidates the account cache and makes existing bindings due. No daemon,
+invalidates its bound tenant or conservatively fences the account. No daemon,
 public listener, automatic provisioning or production billing is provided.
 Only one dispatcher should be scheduled per database; generation guards
 prevent stale commits but do not provide a distributed worker lease.
@@ -24,7 +24,7 @@ def due(database,binding,*,now):
             return True
         if not same_binding(row,binding) or now<row[4]:
             raise ValueError("binding or clock regression")
-        count=count_inbox(db,binding.account)
+        count=count_inbox(db,binding.account,binding.tenant)
         if count<row[5]:
             raise ValueError("inbox regression")
         if count!=row[5]:

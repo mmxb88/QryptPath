@@ -104,7 +104,7 @@ class LocalAccess:
         with transaction(self._database) as db:
             k=scope(binding,now)
             row=load(db,k)
-            if row and same_binding(row,binding) and row[6] is not None and count_inbox(db,binding.account)==row[5]:
+            if row and same_binding(row,binding) and row[6] is not None and count_inbox(db,binding.account,binding.tenant)==row[5]:
                 e=Evidence(**json.loads(row[6]))
                 if (all(getattr(e,x)==getattr(binding,x) for x in ("account","tenant","customer","subscription","price"))
                     and e.livemode is False and type(e.reconciled_at) is int and 0<=now-e.reconciled_at<=MAX_AGE):

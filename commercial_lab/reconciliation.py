@@ -1,8 +1,8 @@
 """Durable synthetic reconciliation state, not a Stripe integration.
 
 All calls are internal to a trusted test worker. The private SQLite database
-is shared with webhook_inbox. An accepted new notification invalidates all
-cached decisions for its account until reconciled. No event grants access.
+is shared with webhook_inbox. Verified subscription events with a unique server binding invalidate that tenant.
+Other accepted notifications fence the account. No event grants access.
 No rollback resistance against a privileged database writer is claimed.
 """
 import json
@@ -30,11 +30,16 @@ def transaction(database):
     finally:
         db.close()
 
-def count_inbox(db, account):
-    exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='inbox'").fetchone()
-    if not exists:
+def count_inbox(db, account, tenant):
+    names={row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('inbox','inbox_scope_r24')")}
+    if "inbox" not in names:
         return 0
-    return db.execute("SELECT COUNT(*) FROM inbox WHERE account=?", (account,)).fetchone()[0]
+    if "inbox_scope_r24" not in names:
+        return db.execute("SELECT COUNT(*) FROM inbox WHERE account=?", (account,)).fetchone()[0]
+    # Rows inserted before the migration or without a unique target are global.
+    return db.execute("""SELECT COUNT(*) FROM inbox i LEFT JOIN inbox_scope_r24 s
+        ON i.account=s.account AND i.event_id=s.event_id
+        WHERE i.account=? AND (s.tenant IS NULL OR s.tenant=?)""",(account,tenant)).fetchone()[0]
 
 def scope(binding, now):
     if type(binding) is not Binding or not all(token(getattr(binding,f.name)) for f in fields(Binding)):
@@ -56,7 +61,7 @@ def begin(database,binding,*,now):
     key=scope(binding,now)
     with transaction(database) as db:
         row=load(db,key)
-        count=count_inbox(db,binding.account)
+        count=count_inbox(db,binding.account,binding.tenant)
         if row is None:
             generation=1
             db.execute("INSERT INTO reconciliation VALUES(?,?,?,?,?,?,?,?,NULL)",
@@ -86,7 +91,7 @@ def finish(database,binding,generation,evidence,*,now):
         row=load(db,key)
         if (row is None or not same_binding(row,binding) or row[3]!=generation or row[6] is not None
                 or not row[4]<=evidence.reconciled_at<=now
-                or count_inbox(db,binding.account)!=row[5]):
+                or count_inbox(db,binding.account,binding.tenant)!=row[5]):
             raise ValueError("stale or superseded reconciliation")
         db.execute("UPDATE reconciliation SET evidence=? WHERE account=? AND tenant=?",
                    (json.dumps(asdict(evidence),sort_keys=True,separators=(",",":")),*key))
@@ -118,7 +123,7 @@ def authorize_in_transaction(db,binding,*,account,prices,tenant,service,now):
     row=load(db,key)
     if row is None or not same_binding(row,binding) or row[6] is None:
         return deny("reconciliation-required")
-    if count_inbox(db,binding.account)!=row[5] or now<row[4]:
+    if count_inbox(db,binding.account,binding.tenant)!=row[5] or now<row[4]:
         return deny("reconciliation-required")
     evidence=Evidence(**json.loads(row[6]))
     result=decide(binding,evidence,account=account,prices=prices,tenant=tenant,service=service,now=now)
@@ -134,20 +139,36 @@ def authorize(database,binding,*,account,prices,tenant,service,now):
     return result
 
 def install_colocated_fence(database):
-    """A verified inbox insertion invalidates existing organisation epochs in one commit.
+    """Persist the unique trusted tenant scope with the verified inbox row.
 
-    Event-to-tenant binding is not trusted from the webhook. Invalidate
-    the account's bound tenants independently until they reconcile.
+    The event's signed subscription ID is only a selector. The server's own
+    binding chooses the tenant. Invoices, charges, disputes, and unmapped
+    subscriptions fail closed at account scope, not from client metadata.
     """
     from .webhook_inbox import ensure_schema
+    legacy=("CREATE TRIGGER msp_inbox_invalidate_r22 AFTER INSERT ON inbox "
+            "BEGIN UPDATE reconciliation SET generation=generation+1,evidence=NULL "
+            "WHERE account=NEW.account; END")
+    ddl=("CREATE TRIGGER msp_inbox_invalidate_r24 AFTER INSERT ON inbox BEGIN "
+         "INSERT INTO inbox_scope_r24(account,event_id,tenant) "
+         "SELECT NEW.account,NEW.event_id,tenant FROM reconciliation "
+         "WHERE account=NEW.account AND subscription=NEW.object_id AND "
+         "NEW.kind IN ('customer.subscription.created','customer.subscription.updated','customer.subscription.deleted'); "
+         "UPDATE reconciliation SET generation=generation+1,evidence=NULL WHERE account=NEW.account "
+         "AND (NOT EXISTS(SELECT 1 FROM inbox_scope_r24 WHERE account=NEW.account AND event_id=NEW.event_id) "
+         "OR tenant=(SELECT tenant FROM inbox_scope_r24 WHERE account=NEW.account AND event_id=NEW.event_id)); END")
     with transaction(database) as db:
         ensure_schema(db)
-        ddl=("CREATE TRIGGER msp_inbox_invalidate_r22 AFTER INSERT ON inbox "
-             "BEGIN UPDATE reconciliation SET generation=generation+1,evidence=NULL "
-             "WHERE account=NEW.account; END")
-        row=db.execute("SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?",
-                       ("msp_inbox_invalidate_r22",)).fetchone()
+        db.execute("""CREATE TABLE IF NOT EXISTS inbox_scope_r24 (
+            account TEXT NOT NULL, event_id TEXT NOT NULL, tenant TEXT NOT NULL,
+            PRIMARY KEY(account,event_id))""")
+        row=db.execute("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='msp_inbox_invalidate_r22'").fetchone()
+        if row is not None:
+            if row[0]!=legacy:
+                raise ValueError("unexpected legacy invalidation trigger")
+            db.execute("DROP TRIGGER msp_inbox_invalidate_r22")
+        row=db.execute("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='msp_inbox_invalidate_r24'").fetchone()
         if row is None:
             db.execute(ddl)
         elif row[0]!=ddl:
-            raise ValueError("unexpected durable invalidation trigger")
+            raise ValueError("unexpected scoped invalidation trigger")
