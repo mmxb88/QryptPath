@@ -10,12 +10,13 @@ class Decisions(unittest.TestCase):
         self.assertFalse(r["automatic_action"])
 
     def test_harvest_requires_both_evidence_types(self):
-        base = ReviewedContext(use="key_establishment")
+        base = ReviewedContext(use="key_establishment", primitive_family="classical_public_key")
         one = replace(base, confidentiality="long_lived")
         two = replace(one, traffic_capture="credible")
         self.assertNotEqual(decide(one)["priority"], "prioritize_confidentiality_review")
         self.assertEqual(decide(two)["priority"], "prioritize_confidentiality_review")
         self.assertEqual(decide(two)["replacement_for_evaluation_only"], ["ML-KEM"])
+        self.assertNotEqual(decide(replace(two, primitive_family="pqc_or_hybrid"))["priority"], "prioritize_confidentiality_review")
 
     def test_signature_is_not_key_establishment(self):
         base = ReviewedContext(use="signature")

@@ -14,6 +14,7 @@ _WORKFLOW = ("inventory_only", "use_confirmed", "compatibility_observed", "pilot
 class ReviewedContext:
     """Caller supplies explicitly reviewed business context, never guessed from a ciphersuite."""
     use: str = "unknown"
+    primitive_family: str = "unknown"
     confidentiality: str = "unknown"
     traffic_capture: str = "unknown"
     peers: str = "unknown"
@@ -25,6 +26,7 @@ def decide(context):
     if not isinstance(context, ReviewedContext):
         raise ValueError("reviewed context required")
     if (context.use not in {"unknown", "key_establishment", "signature"}
+            or context.primitive_family not in {"unknown", "classical_public_key", "pqc_or_hybrid"}
             or context.confidentiality not in _DURATIONS
             or context.traffic_capture not in {"unknown", "credible", "not_identified"}
             or context.peers not in _DEPENDENCY or context.dependencies not in _DEPENDENCY
@@ -34,7 +36,7 @@ def decide(context):
     kem = context.use == "key_establishment"
     if sig and (context.confidentiality != "unknown" or context.traffic_capture != "unknown"):
         raise ValueError("bulk confidentiality context is not a signature property")
-    if context.use == "unknown" and (context.confidentiality != "unknown" or context.traffic_capture != "unknown"
+    if context.use == "unknown" and (context.primitive_family != "unknown" or context.confidentiality != "unknown" or context.traffic_capture != "unknown"
                                     or context.peers != "unknown" or context.dependencies != "unknown"):
         raise ValueError("context cannot resolve an unknown cryptographic use")
     compatible = context.peers == context.dependencies == "compatible_in_lab"
@@ -43,14 +45,15 @@ def decide(context):
         raise ValueError("readiness cannot exceed supporting evidence")
     stage = (3 if context.pilot_observed else 2 if context.profile_tested
              else 1 if context.use != "unknown" else 0)
-    potential = (kem and context.confidentiality == "long_lived"
+    potential = (kem and context.primitive_family == "classical_public_key"
+                 and context.confidentiality == "long_lived"
                  and context.traffic_capture == "credible")
     if potential:
         priority = "prioritize_confidentiality_review"
     elif context.use == "unknown":
         priority = "confirm_operational_use"
-    elif kem and "unknown" in (context.confidentiality, context.traffic_capture):
-        priority = "document_confidentiality_and_capture"
+    elif kem and "unknown" in (context.primitive_family, context.confidentiality, context.traffic_capture):
+        priority = "document_primitive_confidentiality_and_capture"
     else:
         priority = "review_compatibility_and_policy"
     blocked = ("incompatible" in {context.peers, context.dependencies})
