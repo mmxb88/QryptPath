@@ -110,8 +110,38 @@ static class NativeDialogLab {
     static void Pdf(int pid,IntPtr app){Invoke(Button(app,pid,null,"PDF button absent","Exporter le rapport PDF","Export PDF report","PDF"),pid);}
     static bool ReadyFile(string path){return File.Exists(path)&&new FileInfo(path).Length>100;}
     static string Read(string p){return File.ReadAllText(p,Encoding.UTF8);}
+    static void CanceledPlan(int pid,IntPtr app,bool accept){
+        Invoke(Button(app,pid,null,"PQ plan button absent","Plan PQ","PQ plan","Exporter le plan post-quantique","Export post-quantum review plan"),pid);
+        var dlg=Window(pid,app,"plan consent absent","Confirmer la création du plan","Confirm plan export");
+        Invoke(accept?Button(dlg,pid,"1","approve button absent","OK"):Button(dlg,pid,"2","reject button absent","Annuler","Cancel"),pid);
+        Closed(pid,app,"plan consent remained open","Confirmer la création du plan","Confirm plan export");
+    }
+    static int PlanAndSummaries(int pid,IntPtr app,string folder){
+        CanceledPlan(pid,app,false);
+        if(FindWindow(pid,app,"Enregistrer sous","Save As")!=IntPtr.Zero||Directory.GetFileSystemEntries(folder).Length!=0)
+            throw new InvalidOperationException("canceled plan published files");
+        Console.WriteLine("R9 PLAN_CONSENT_CANCEL_PASS");
+        CanceledPlan(pid,app,true);
+        string plan=Path.Combine(folder,"plan-from-ui.json");
+        Save(pid,app,plan);
+        Wait(()=>ReadyFile(plan),"plan not published",25);
+        if(!Read(plan).Contains("qryptpath-pq-inventory-plan-r9"))throw new InvalidOperationException("plan format");
+        Console.WriteLine("R9 PLAN_NATIVE_SAVE_PASS");
+        foreach(string kind in new[]{"CSV","JSON","HTML"}){
+            string path=Path.Combine(folder,"summary-from-ui."+kind.ToLowerInvariant());
+            Invoke(Button(app,pid,null,"summary button absent",kind),pid);
+            Save(pid,app,path);Wait(()=>ReadyFile(path),"summary not published",12);
+            string actual=Read(path);
+            if((kind=="CSV"&&!actual.StartsWith("algorithm,key_bits,observations,pq_review",StringComparison.Ordinal))||
+                (kind=="JSON"&&!actual.Contains("\"observed_utc\""))||
+                (kind=="HTML"&&!actual.Contains("default-src 'none'")))throw new InvalidOperationException("summary format");
+            Console.WriteLine("R9 "+kind+"_NATIVE_SAVE_PASS");
+        }
+        if(Directory.GetFileSystemEntries(folder).Length!=4)throw new InvalidOperationException("export residue");
+        return 0;
+    }
     [STAThread]static int Main(string[] args){
-        if(args.Length!=2||!File.Exists(args[0])||!Directory.Exists(args[1])||Directory.GetFileSystemEntries(args[1]).Length!=0)return 3;
+        if((args.Length!=2&&(args.Length!=3||args[2]!="--plan"))||!File.Exists(args[0])||!Directory.Exists(args[1])||Directory.GetFileSystemEntries(args[1]).Length!=0)return 3;
         string appPath=Path.GetFullPath(args[0]),folder=Path.GetFullPath(args[1]);
         string json=Path.Combine(folder,"saved-from-ui.cbom.json"),pdf=Path.Combine(folder,"saved-from-ui.pdf"),existing=Path.Combine(folder,"untouched.pdf");
         using(var p=Process.Start(new ProcessStartInfo(appPath){UseShellExecute=false,WorkingDirectory=Path.GetDirectoryName(appPath)})){
@@ -119,6 +149,7 @@ static class NativeDialogLab {
                 int id=p.Id; IntPtr app=Window(id,IntPtr.Zero,"dashboard window absent","QryptPath");
                 if(!String.Equals(p.MainModule.FileName,appPath,StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("wrong process");
                 Invoke(Button(app,id,null,"reports tab absent","Rapports et exports","Reports and exports"),id);
+                if(args.Length==3)return PlanAndSummaries(id,app,folder);
                 ConfirmCbom(id,app,false);
                 if(FindWindow(id,app,"Enregistrer sous","Save As")!=IntPtr.Zero||Directory.GetFileSystemEntries(folder).Length!=0)
                     throw new InvalidOperationException("cancel consent published files");

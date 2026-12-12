@@ -42,3 +42,15 @@ The authenticated lab ledger's file hash did not change. The CycloneDX schema
 validated the actual saved CBOM, and independent Poppler parsed the A4 PDF.
 This is not a production install, a user-desktop capture, a signing assertion,
 or a full Windows accessibility qualification.
+
+## R9 PQ plan and the three summary formats
+
+With the exact R9 installed lab candidate and a new empty destination,
+add the third argument --plan. This selects the separate Plan PQ consent
+path (including cancellation), then exercises the real Windows Save As
+for Plan PQ JSON and the CSV, JSON and HTML summaries. The driver uses
+both visible button labels and localized accessibility names. Independently
+compare group counts across the three summary files, verify the plan has
+no automatic action or unobserved compatibility claims, and recheck the
+ledger digest. This command does not configure the scheduler or change
+the product.
