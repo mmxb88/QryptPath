@@ -1,0 +1,4 @@
+ref=refs/heads/review/ub-r20-msp-entitlements
+commit=7f1558c2bcf83d40e8456f8a3796e1dd4eedbd1e
+git_remote_readback=PASS
+native_environment=Debian WSL2
