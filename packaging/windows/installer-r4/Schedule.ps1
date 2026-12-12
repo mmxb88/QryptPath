@@ -12,9 +12,9 @@ if($BoundedTwoTriggers -and (!$Lab -or $OneTimeLab -or $AtLogon -or $Minutes -no
 if($OneTimeLab -and !$Lab){throw 'One-time trigger is laboratory only'}
 if(($Mode -eq 'Register' -or $Mode -eq 'Remove') -and !$Lab){throw 'Persistent registration not admitted on this candidate'}
 $user=[Security.Principal.WindowsIdentity]::GetCurrent()
-$root=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) $(if($Lab){'QryptPath-Installer-R7-Lab'}else{'QryptPath-Dashboard-R11'})
+$root=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) $(if($Lab){'QryptPath-Installer-R8-Lab'}else{'QryptPath-Dashboard-R12'})
 $installed=Join-Path $root 'app'
-$taskName=if($Lab){'QryptPath Installer R7 - laboratoire'}else{'QryptPath R11 - inventaire'}
+$taskName=if($Lab){'QryptPath Installer R8 - laboratoire'}else{'QryptPath R12 - inventaire'}
 $marker=Join-Path $root 'scheduler-owner.json'
 $py=Join-Path $installed 'runtime\python.exe'
 $runner=Join-Path $installed 'scheduler\Run-Inventory.ps1'

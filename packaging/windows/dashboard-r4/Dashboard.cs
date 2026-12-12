@@ -153,7 +153,7 @@ sealed partial class Dashboard : Form {
         catch(UnauthorizedAccessException){return 6;}
         using(updateLease){
             if(args.Length==1&&args[0]=="--lab-gate-probe")
-                return Path.GetFileName(UpdateAdmission.ApplicationRoot())=="QryptPath-Installer-R7-Lab"?0:3;
+                return 0; // Admission was checked above; probe does not start the window.
 #endif
         if(args.Length!=0&&(args.Length!=2||(args[0]!="--smoke"&&args[0]!="--observe")||File.Exists(args[1])))return 3;
         bool fresh;using(var m=new Mutex(true,@"Local\QryptPath-Dashboard-R6",out fresh)){

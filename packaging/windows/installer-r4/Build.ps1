@@ -40,6 +40,6 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.Compression.ZipFile]::CreateFromDirectory($Stage,"$work\payload.zip",[IO.Compression.CompressionLevel]::Optimal,$false)
 $hash=(Get-FileHash "$work\payload.zip").Hash.ToLowerInvariant()
 ('static class Payload { public const string Hash = "'+$hash+'"; }')|Set-Content -Encoding ascii "$work\Payload.cs"
-& $csc /nologo /target:winexe /platform:x64 /optimize+ /define:QRYPTPATH_INSTALLER_R7 "/win32icon:$work\qryptpath.ico" /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll /reference:Microsoft.CSharp.dll "/resource:$work\payload.zip,R1.payload" "/out:$work\QryptPath-Setup-R7.exe" "$here\Setup.cs" "$work\Payload.cs" "$here\UpdateAdmission.cs"
+& $csc /nologo /target:winexe /platform:x64 /optimize+ /define:QRYPTPATH_INSTALLER_R7 "/win32icon:$work\qryptpath.ico" /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll /reference:Microsoft.CSharp.dll "/resource:$work\payload.zip,R1.payload" "/out:$work\QryptPath-Setup-R8.exe" "$here\Setup.cs" "$work\Payload.cs" "$here\UpdateAdmission.cs"
 if($LASTEXITCODE){throw 'Setup build'}
-Get-FileHash "$work\QryptPath-Setup-R7.exe","$Stage\QryptPath Dashboard.exe","$work\payload.zip"
+Get-FileHash "$work\QryptPath-Setup-R8.exe","$Stage\QryptPath Dashboard.exe","$work\payload.zip"

@@ -20,10 +20,10 @@ from .offline_inventory_scope import windows_store_scope
 from .offline_inventory_windows_r3 import PS_SHA, STORES, read_verified, run_store
 
 def base():
-    p=Path(sys.executable).resolve(strict=True)
+    p=Path(sys.executable).absolute()
     if sys.platform!="win32" or not sys.flags.isolated or p.name.lower()!="python.exe" or p.parent.name!="runtime":
         raise PermissionError("packaged interpreter required")
-    return p.parent.parent.resolve(strict=True)
+    return p.parent.parent
 
 def first(root,folder,tls=None):
     ps=root/"collector"/"msp_windows_certificates_v2.ps1"

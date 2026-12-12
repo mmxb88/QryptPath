@@ -1,6 +1,6 @@
 $ErrorActionPreference='Stop'
 $install=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$expectedParent=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'QryptPath-Installer-R7-Lab'
+$expectedParent=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'QryptPath-Installer-R8-Lab'
 if($install -ine (Join-Path $expectedParent 'app') -or
     !(Test-Path -LiteralPath (Join-Path $install '.qryptpath-installer-r1') -PathType Leaf)){exit 4}
 $gatePath=Join-Path $expectedParent '.qryptpath-update-r7.lock'
