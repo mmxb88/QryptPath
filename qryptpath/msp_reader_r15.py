@@ -115,7 +115,7 @@ def local_project(root):
                 serial=row.get("serial_class","unknown"),expired=after<now,legacy=row["signature_oid"] in LEGACY_SIGNATURE,
                 sightings=[dict(agent="local-windows",source="windows-store",observed=stamp,generation=h["sequence"],
                     freshness="recent" if recent else "historical")]))
-        return dict(schema="qryptpath-pq-local-r16",org="local",authority="local-dpapi",certificates=rows)
+        return dict(schema="qryptpath-pq-local-r16",org="local",authority="local-dpapi:"+hmac.digest(key,b"qryptpath-r18-reading-authority","sha256").hex(),certificates=rows)
     return from_directory(root,builder=parse)
 
 def main():
