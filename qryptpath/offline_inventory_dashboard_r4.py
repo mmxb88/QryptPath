@@ -13,7 +13,7 @@ from pathlib import Path
 
 from .msp_windows_dpapi import load_protected_key
 from .offline_inventory_dashboard_r3 import aggregate
-from .offline_inventory_ledger_r3 import Ledger
+from .offline_inventory_ledger_r3 import Ledger, historical_tls, summarize_tls
 
 TASK = "QryptPath UB - qualification locale 30 min"
 OID = {"1.2.840.113549.1.1.1":"RSA", "1.2.840.113549.1.1.10":"RSA-PSS",
@@ -35,7 +35,7 @@ if($i.LastRunTime.Year -ge 2000){$l=$i.LastRunTime.ToUniversalTime().ToString('o
 
 def projection(state, now):
     core = aggregate(state, now)
-    _, head = next(iter(state["head"].items()))
+    scope, head = next(iter(state["head"].items()))
     groups = Counter()
     signature_legacy = small_rsa = invalid_serial = serial_coverage = 0
     for row in head["snapshot"]["evidence"]["rows"]:
@@ -55,11 +55,12 @@ def projection(state, now):
     observations=head["snapshot"]["evidence"].get("crypto_observations")
     if (isinstance(observations,dict) and observations.get("schema")=="qryptpath-local-crypto-observations-r7"
         and len(json.dumps(observations))<24576):core["crypto_observations"]=observations
-    tls=head["snapshot"]["evidence"].get("tls_loopback_verified")
-    if type(tls) is list and 0<len(tls)<=2:
-        core["tls_loopback_verified"]=[{"protocol":r["protocol"],"cipher_suite":r["cipher_suite"],
-           "verified_chain_length":len(r["verified_chain_sha256"])} for r in tls
-           if r.get("schema")=="qryptpath-loopback-tls-r8" and r.get("state")=="observed"]
+    tls=summarize_tls(head["snapshot"]["evidence"].get("tls_loopback_verified"))
+    if tls:
+        core["tls_loopback_verified"]=tls   # only the current generation, as before
+    previous=historical_tls(head,scope,state["history"])
+    if previous is not None:
+        core["last_tls_loopback"]=dict(previous,not_reobserved=previous["sequence"]!=head["sequence"])
     return core
 
 def load(root, now):

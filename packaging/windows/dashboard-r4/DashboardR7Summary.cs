@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Drawing;
@@ -182,8 +182,21 @@ sealed partial class Dashboard {
     string CryptoDetails(int area,string unavailable){
         if(area==4){
             var actual=Maybe(stale?null:data,"tls_loopback_verified") as System.Collections.IList;
+            string historical=null;
+            if(actual==null||actual.Count==0){
+                var memo=Maybe(stale?null:data,"last_tls_loopback") as Dictionary<string,object>;
+                string stamp=Maybe(memo,"observed_utc") as string;
+                DateTimeOffset readAt;
+                if(Object.Equals(Maybe(memo,"not_reobserved"),true)&&stamp!=null&&
+                   DateTimeOffset.TryParse(stamp,CultureInfo.InvariantCulture,DateTimeStyles.None,out readAt)){
+                    actual=Maybe(memo,"observations") as System.Collections.IList;
+                    historical=L("Dernier relev\u00e9 TLS en boucle locale, non remesur\u00e9 : ",
+                                 "Previous loopback TLS observation, not measured again: ")+
+                               readAt.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss",CultureInfo.InvariantCulture)+" UTC";
+                }
+            }
             if(actual!=null&&actual.Count>0&&actual.Count<=2){
-                string result=L("Négociations vérifiées, laboratoire en boucle locale :","Verified negotiations, loopback laboratory:")+"\r\n";
+                string result=(historical??L("N\u00e9gociations v\u00e9rifi\u00e9es, laboratoire en boucle locale :","Verified negotiations, loopback laboratory:"))+"\r\n";
                 foreach(var o in actual){
                     var row=o as Dictionary<string,object>;
                     if(row==null)continue;

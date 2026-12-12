@@ -15,6 +15,65 @@ MAX_BYTES=12_000_000
 HEX=re.compile(r"[0-9a-f]{64}\Z")
 
 
+TLS_CIPHER=re.compile(r"[A-Z0-9_-]{1,80}\Z",re.ASCII)
+TLS_PROTOCOL=frozenset(("TLSv1.2","TLSv1.3"))
+
+
+def summarize_tls(rows):
+    """Return only bounded loopback negotiation facts, no certificate identities."""
+    if type(rows) is not list or not 1<=len(rows)<=2:
+        return None
+    out=[]
+    for row in rows:
+        if (type(row) is not dict or row.get("schema")!="qryptpath-loopback-tls-r8"
+                or row.get("state")!="observed"):
+            return None
+        proto,suite,chain=(row.get(k) for k in ("protocol","cipher_suite","verified_chain_sha256"))
+        if (type(proto) is not str or proto not in TLS_PROTOCOL
+            or type(suite) is not str or not TLS_CIPHER.fullmatch(suite)
+            or type(chain) is not list or not 1<=len(chain)<=10
+            or any(type(x) is not str or not HEX.fullmatch(x) for x in chain)):
+            return None
+        out.append(dict(protocol=proto,cipher_suite=suite,verified_chain_length=len(chain)))
+    if len({x["protocol"] for x in out})!=len(out):
+        return None
+    return out
+
+
+def historical_tls(head,scope,history):
+    """Only the authenticated head for the same scope can supply history."""
+    if not head:
+        return None
+    rows=summarize_tls(head["snapshot"]["evidence"].get("tls_loopback_verified"))
+    if rows:
+        when=next((e["observed_utc"] for e in reversed(history)
+                   if e["scope"]==scope and e["sequence"]==head["sequence"] and e["complete"]),None)
+        if when is not None:
+            return dict(sequence=head["sequence"],observed_utc=when,observations=rows)
+    cached=head.get("last_tls_loopback")
+    if (type(cached) is not dict or set(cached)!={"sequence","observed_utc","observations"}
+        or type(cached["sequence"]) is not int or not 1<=cached["sequence"]<=head["sequence"]
+        or type(cached["observed_utc"]) is not str or not 1<=len(cached["observed_utc"])<=40):
+        return None
+    try:
+        if datetime.fromisoformat(cached["observed_utc"]).utcoffset() is None:
+            return None
+    except ValueError:
+        return None
+    items=cached["observations"]
+    if type(items) is not list or not 1<=len(items)<=2:
+        return None
+    for v in items:
+        if (type(v) is not dict or set(v)!={"protocol","cipher_suite","verified_chain_length"}
+            or type(v["protocol"]) is not str or v["protocol"] not in TLS_PROTOCOL
+            or type(v["cipher_suite"]) is not str or not TLS_CIPHER.fullmatch(v["cipher_suite"])
+            or type(v["verified_chain_length"]) is not int or not 1<=v["verified_chain_length"]<=10):
+            return None
+    if len({x["protocol"] for x in items})!=len(items):
+        return None
+    return cached
+
+
 class StaleCollection(ValueError):
     pass
 
@@ -119,7 +178,13 @@ class Ledger:
             if complete:
                 if scope not in s["head"] and len(s["head"])>=32:
                     raise ValueError("scope capacity")
-                s["head"][scope]={"sequence":n,"snapshot":snapshot}
+                next_head={"sequence":n,"snapshot":snapshot}
+                observed=summarize_tls(value.get("tls_loopback_verified"))
+                note=(dict(sequence=n,observed_utc=event["observed_utc"],observations=observed)
+                      if observed else historical_tls(previous,scope,s["history"]))
+                if note is not None:
+                    next_head["last_tls_loopback"]=note
+                s["head"][scope]=next_head
             if len(s["fence"])>64:raise ValueError("scope capacity")
             del s["pending"][ticket]
             s["history"]=(s["history"]+[event])[-256:]
