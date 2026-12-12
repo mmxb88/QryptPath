@@ -48,6 +48,22 @@ def invariant(ok, description):
         raise AssertionError(description)
 
 
+def observed_tls13_detail(text):
+    """Read only the verified OpenSSL fixture's group and CertificateVerify fields."""
+    groups = re.findall(r"^Server Temp Key: (X25519), [0-9]{1,4} bits\s*$", text, re.M)
+    header = re.findall(
+        r"^<<< TLS 1\.3, Handshake \[length [0-9a-fA-F]+\], CertificateVerify\s*\n"
+        r" +((?:[0-9a-fA-F]{2} ){5}[0-9a-fA-F]{2})",
+        text, re.M,
+    )
+    invariant(groups == ["X25519"] and len(header) == 1, "missing or ambiguous TLS 1.3 evidence")
+    msg, _, _, _, scheme_hi, scheme_lo = bytes.fromhex(header[0])
+    invariant(msg == 15 and (scheme_hi, scheme_lo) == (4, 3), "unexpected TLS 1.3 wire scheme")
+    return {"source": "openssl_separate_verified_loopback_handshake", "group": groups[0],
+            "peer_certificate_verify_scheme": "ecdsa_secp256r1_sha256",
+            "peer_certificate_verify_scheme_id": "0x0403"}
+
+
 def main(openssl):
     root = certificate("Synthetic QryptPath R8 root", ca=True)
     int_ca = certificate("Synthetic QryptPath R8 intermediate", root, ca=True)
@@ -107,7 +123,7 @@ def main(openssl):
                 independent = subprocess.run(
                     [openssl, "s_client", "-connect", f"127.0.0.1:{port}", "-verify_ip", "127.0.0.1",
                      "-CAfile", str(ca), "-no-CApath", "-no-CAstore", "-verify_return_error",
-                     "-showcerts", "-ign_eof", "-tls1_" + version[-1]],
+                     "-showcerts", "-ign_eof", "-tls1_" + version[-1]] + (["-msg"] if version == "TLSv1.3" else []),
                     input="", encoding="utf-8", errors="replace", capture_output=True, timeout=8,
                 )
                 result = independent.stdout + independent.stderr
@@ -126,6 +142,8 @@ def main(openssl):
                 invariant(bad.get("reason") == "connection_or_handshake_failed", "no downgrade")
                 thread.join(6)
                 invariant(not thread.is_alive() and finished == [True, True, False, False], "peer checks")
+                if version == "TLSv1.3":
+                    data["independent_tls13_detail"] = observed_tls13_detail(result)
                 evidence.append({**data, "openssl_independent": True, "openssl_wire_chain_match": True,
                                  "wrong_trust_refused": True, "version_mismatch_refused": True})
     invariant(not p.exists(), "lab key temp cleaned")
