@@ -5,7 +5,7 @@ import os
 import subprocess
 from pathlib import Path
 
-LAB = "QryptPath-Installer-R3-Status-Lab2"
+LAB = "QryptPath-Installer-R4-Export-Lab"
 KEYS = frozenset(("state","last_collection_utc","next_utc","interval_minutes","exit_code","elapsed_ms","error_category","running"))
 STATES = frozenset(("not_configured","ready","running","disabled","queued","ownership_mismatch","unavailable"))
 ERRORS = frozenset((None,"collection_incomplete","collector_failed","receipt_invalid","status_unavailable"))

@@ -180,8 +180,21 @@ sealed partial class Dashboard {
             (list.Count>limit||((ArrayList)x).Count>list.Count?" …":"");
     }
     string CryptoDetails(int area,string unavailable){
-        if(area==4)return unavailable+"\r\n\r\n"+L("Les capacités locales, les négociations constatées et les certificats présentés sont des preuves distinctes. Aucune négociation TLS ni aucun service distant n’a été testé dans cette vue.",
-                "Local capabilities, observed negotiations and presented certificates are distinct evidence. This view has no TLS negotiation or remote service test.");
+        if(area==4){
+            var actual=Maybe(stale?null:data,"tls_loopback_verified") as System.Collections.IList;
+            if(actual!=null&&actual.Count>0&&actual.Count<=2){
+                string result=L("Négociations vérifiées, laboratoire en boucle locale :","Verified negotiations, loopback laboratory:")+"\r\n";
+                foreach(var o in actual){
+                    var row=o as Dictionary<string,object>;
+                    if(row==null)continue;
+                    string protocol=Maybe(row,"protocol") as string, suite=Maybe(row,"cipher_suite") as string;
+                    if((protocol=="TLSv1.2"||protocol=="TLSv1.3")&&suite!=null&&System.Text.RegularExpressions.Regex.IsMatch(suite,@"^[A-Za-z0-9_-]{1,80}$"))
+                        result+="\r\n"+protocol+"  ·  "+suite+"  ·  "+L("Certificats dans la chaîne : ","Certificates in verified chain: ")+Convert.ToString(Maybe(row,"verified_chain_length"),CultureInfo.InvariantCulture);
+                }
+                return result+"\r\n\r\n"+L("Ne s'applique pas aux services distants ni aux configurations TLS du PC.","Does not apply to remote services or this PC's TLS configurations.");
+            }
+            return unavailable+"\r\n\r\n"+L("Une capacité locale n'est pas une négociation observée.","A local capability is not an observed negotiation.");
+        }
         string key=area==3?"ssh":area==5?"openssl":area==6?"schannel":"libraries";
         var all=Maybe(stale?null:data,"crypto_observations") as Dictionary<string,object>;
         if(!Object.Equals(Maybe(all,"schema"),"qryptpath-local-crypto-observations-r7"))return unavailable;

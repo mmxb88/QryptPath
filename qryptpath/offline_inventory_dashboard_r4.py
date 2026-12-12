@@ -55,6 +55,11 @@ def projection(state, now):
     observations=head["snapshot"]["evidence"].get("crypto_observations")
     if (isinstance(observations,dict) and observations.get("schema")=="qryptpath-local-crypto-observations-r7"
         and len(json.dumps(observations))<24576):core["crypto_observations"]=observations
+    tls=head["snapshot"]["evidence"].get("tls_loopback_verified")
+    if type(tls) is list and 0<len(tls)<=2:
+        core["tls_loopback_verified"]=[{"protocol":r["protocol"],"cipher_suite":r["cipher_suite"],
+           "verified_chain_length":len(r["verified_chain_sha256"])} for r in tls
+           if r.get("schema")=="qryptpath-loopback-tls-r8" and r.get("state")=="observed"]
     return core
 
 def load(root, now):
