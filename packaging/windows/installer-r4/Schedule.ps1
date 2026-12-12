@@ -4,10 +4,11 @@ param(
  [ValidateSet(30,60,1440)][int]$Minutes=30,
  [switch]$AtLogon,
  [switch]$Lab,
- [switch]$OneTimeLab
+ [switch]$OneTimeLab,
+ [switch]$Bounded30MinuteLab
 )
 $ErrorActionPreference='Stop'
-if($OneTimeLab -and !$Lab){throw 'One-time trigger is laboratory only'}
+if($Bounded30MinuteLab -and (!$Lab -or $OneTimeLab -or $AtLogon -or $Minutes -ne 30)){throw 'Bounded qualification requires recurring 30-minute lab only'}if($OneTimeLab -and !$Lab){throw 'One-time trigger is laboratory only'}
 if(($Mode -eq 'Register' -or $Mode -eq 'Remove') -and !$Lab){throw 'Persistent registration not admitted on this candidate'}
 $user=[Security.Principal.WindowsIdentity]::GetCurrent()
 $root=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) $(if($Lab){'QryptPath-Installer-R5-Export-Lab'}else{'QryptPath-Dashboard-R9'})
@@ -29,11 +30,12 @@ else {
  $daily=New-ScheduledTaskTrigger -Daily -At $now
  $repetition=(New-ScheduledTaskTrigger -Once -At $now -RepetitionInterval (New-TimeSpan -Minutes $Minutes) -RepetitionDuration (New-TimeSpan -Days 1)).Repetition
  $daily.Repetition=$repetition
+ if($Bounded30MinuteLab){$daily.EndBoundary=$now.AddMinutes(34).ToString("yyyy-MM-ddTHH:mm:ss")}
  $triggers+=$daily
 }
 if($AtLogon){$triggers+=New-ScheduledTaskTrigger -AtLogOn -User $user.Name}
 $settings=New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 3) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-$draft=New-ScheduledTask -Action $action -Trigger $triggers -Settings $settings -Principal $principal -Description 'QryptPath R6 lab: standalone inventory only'
+$draft=New-ScheduledTask -Action $action -Trigger $triggers -Settings $settings -Principal $principal -Description 'QryptPath R9 lab: standalone inventory only'
 function Validate-Owner($task){
  if(!(Test-Path -LiteralPath $marker -PathType Leaf)){throw 'Missing ownership receipt'}
  $m=Get-Content -LiteralPath $marker -Raw|ConvertFrom-Json
