@@ -106,18 +106,48 @@ def invalidate_account(database, *, account):
                             (account,))
         return result.rowcount
 
-def authorize(database,binding,*,account,prices,tenant,service,now):
-    """Reevaluate stored evidence and coverage on every service decision."""
+def authorize_in_transaction(db,binding,*,account,prices,tenant,service,now):
+    """Inspect current evidence using the transaction that will commit the write."""
+    if not db.in_transaction:
+        raise ValueError("transaction required")
     def deny(reason):
         return {"allowed":False,"tier":None,"reason":reason,"laboratory_only":True}
     key=scope(binding,now)
     if account!=binding.account or tenant!=binding.tenant:
         return deny("binding-mismatch")
+    row=load(db,key)
+    if row is None or not same_binding(row,binding) or row[6] is None:
+        return deny("reconciliation-required")
+    if count_inbox(db,binding.account)!=row[5] or now<row[4]:
+        return deny("reconciliation-required")
+    evidence=Evidence(**json.loads(row[6]))
+    result=decide(binding,evidence,account=account,prices=prices,tenant=tenant,service=service,now=now)
+    if result["allowed"] is True: result["generation"]=row[3]
+    return result
+
+def authorize(database,binding,*,account,prices,tenant,service,now):
+    """Reevaluate stored evidence and coverage on every service decision."""
     with transaction(database) as db:
-        row=load(db,key)
-        if row is None or not same_binding(row,binding) or row[6] is None:
-            return deny("reconciliation-required")
-        if count_inbox(db,binding.account)!=row[5] or now<row[4]:
-            return deny("reconciliation-required")
-        evidence=Evidence(**json.loads(row[6]))
-        return decide(binding,evidence,account=account,prices=prices,tenant=tenant,service=service,now=now)
+        result=authorize_in_transaction(db,binding,account=account,prices=prices,
+            tenant=tenant,service=service,now=now)
+    result.pop("generation",None)
+    return result
+
+def install_colocated_fence(database):
+    """A verified inbox insertion invalidates existing organisation epochs in one commit.
+
+    Event-to-tenant binding is not trusted from the webhook. Invalidate
+    the account's bound tenants independently until they reconcile.
+    """
+    from .webhook_inbox import ensure_schema
+    with transaction(database) as db:
+        ensure_schema(db)
+        ddl=("CREATE TRIGGER msp_inbox_invalidate_r22 AFTER INSERT ON inbox "
+             "BEGIN UPDATE reconciliation SET generation=generation+1,evidence=NULL "
+             "WHERE account=NEW.account; END")
+        row=db.execute("SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?",
+                       ("msp_inbox_invalidate_r22",)).fetchone()
+        if row is None:
+            db.execute(ddl)
+        elif row[0]!=ddl:
+            raise ValueError("unexpected durable invalidation trigger")

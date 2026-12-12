@@ -101,6 +101,14 @@ def verify(raw, header, secret, *, account, now):
     return Hint(account, event["id"], event["type"], obj["id"],
                 hashlib.sha256(raw).hexdigest(), now)
 
+def ensure_schema(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS inbox (
+            account TEXT NOT NULL, event_id TEXT NOT NULL,
+            kind TEXT NOT NULL, object_id TEXT NOT NULL,
+            digest TEXT NOT NULL, received_at INTEGER NOT NULL,
+            PRIMARY KEY(account,event_id)
+        )""")
+
 def receive(database, raw, header, secret, *, account, now):
     """Atomically persist a verified hint, not the raw body or secrets.
 
@@ -112,12 +120,7 @@ def receive(database, raw, header, secret, *, account, now):
     try:
         db.execute("PRAGMA synchronous=FULL")
         db.execute("BEGIN IMMEDIATE")
-        db.execute("""CREATE TABLE IF NOT EXISTS inbox (
-            account TEXT NOT NULL, event_id TEXT NOT NULL,
-            kind TEXT NOT NULL, object_id TEXT NOT NULL,
-            digest TEXT NOT NULL, received_at INTEGER NOT NULL,
-            PRIMARY KEY(account,event_id)
-        )""")
+        ensure_schema(db)
         row = db.execute("SELECT kind,object_id,digest FROM inbox WHERE account=? AND event_id=?",
                          (hint.account,hint.event_id)).fetchone()
         if row is not None:

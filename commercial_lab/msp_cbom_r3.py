@@ -185,17 +185,24 @@ def dispatch(db,key,prv,who,data,*,access,clock=time.time):
         d=state(c,key); peer=d["roster"].get(who)
         if not peer or peer["active"] is not True:return {"outcome":"refused"}
         org=peer["org"]  # tenant originates in the authenticated roster, never the frame
-        if not _msp_allowed(access,org):return {"outcome":"refused"}
         if read:
-            if peer["role"]!="reader":return {"outcome":"refused"}
+            if not _msp_allowed(access,org) or peer["role"]!="reader":return {"outcome":"refused"}
             response=consolidated(d,org,int(clock()))
             return response if _msp_allowed(access,org) else {"outcome":"refused"}
+        if type(access) is not LocalAccess:return {"outcome":"refused"}
+        authorization=access.in_commit(c,authenticated_tenant=org,service="fleet-supervision")
+        epoch=authorization.get("generation")
+        if (authorization.get("allowed") is not True or authorization.get("tier")!="msp"
+                or type(epoch) is not int or epoch<1):return {"outcome":"refused"}
+        def still_admitted():
+            current=access.in_commit(c,authenticated_tenant=org,service="fleet-supervision")
+            return current.get("allowed") is True and current.get("generation")==epoch
         if peer["role"]!="collector" or data.get("schema")!=SCHEMA:return {"outcome":"refused"}
         hist=d["history"].get(peer["agent"],[])
         if (set(data)=={"schema","op","sequence","receipt"} and data["op"]=="status"
             and type(data["sequence"]) is int and type(data["receipt"]) is str and HEX.fullmatch(data["receipt"])):
             old=next((v for v in hist if v["sequence"]==data["sequence"]),None)
-            if not _msp_allowed(access,org):return {"outcome":"refused"}
+            if not still_admitted():return {"outcome":"refused"}
             return {"outcome":"committed","sequence":old["sequence"]} if old and hmac.compare_digest(old["receipt"],data["receipt"]) else {"outcome":"unknown"}
         header={"schema","op","scope","sequence","observed_at","status","level","local_generation"}
         if not header<=set(data) or data["op"]!="upload" or data["scope"]!=peer["scope"]:return {"outcome":"refused"}
@@ -229,7 +236,7 @@ def dispatch(db,key,prv,who,data,*,access,clock=time.time):
         d["history"][peer["agent"]]=hist+[dict(sequence=seq,observed_at=obs,status=status,level=level,
             local_generation=generation,scope=peer["scope"],received_at=int(clock()),records=records,count=count,receipt=receipt)]
         body=seal(d,key)
-        if not _msp_allowed(access,org):return {"outcome":"refused"}
+        if not still_admitted():return {"outcome":"refused"}
         c.execute("UPDATE sealed SET body=? WHERE id=1",(body,))
         return {"outcome":"committed","sequence":seq}
 
@@ -237,6 +244,7 @@ def endpoint(db,key,prv,pki,marker,number,*,access):
     from threading import BoundedSemaphore
     if type(access) is not LocalAccess:
         raise ValueError("trusted commercial composition required")
+    access.prepare_colocated(db)
     with closing(sqlite3.connect(db.as_uri()+"?mode=ro",uri=True)) as c:state(c,key)
     cx=tls("server",pki,"server")
     slots=BoundedSemaphore(8)

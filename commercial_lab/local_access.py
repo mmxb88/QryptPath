@@ -8,8 +8,9 @@ No guarantee is made about operations already admitted before shutdown.
 """
 import threading
 import sqlite3
+import os
 from .entitlements import Binding,token
-from .reconciliation import authorize
+from .reconciliation import authorize,authorize_in_transaction,install_colocated_fence
 
 def denied(reason):
     return {"allowed":False,"tier":None,"reason":reason,"laboratory_only":True}
@@ -52,22 +53,38 @@ class LocalAccess:
             self._active=False
             self._closed=True
 
-    def check(self,*,authenticated_tenant,service):
-        """Return a point-in-time decision, never a reusable permission."""
+    def _enabled(self):
         with self._lock:
-            if not self._active or self._closed or self._stop.is_set():
-                return denied("service-inactive")
-            if not token(authenticated_tenant):
-                return denied("binding-mismatch")
-            binding=self._registry.get(authenticated_tenant)
-            if binding is None:
-                return denied("binding-mismatch")
-            try:
-                decision=authorize(self._database,binding,account=self._account,
-                    prices=self._prices,tenant=authenticated_tenant,service=service,
-                    now=self._clock())
-            except (OSError,ValueError,TypeError,sqlite3.Error):
-                return denied("evidence-unavailable")
-            if self._stop.is_set():
-                return denied("service-inactive")
-            return decision
+            return self._active and not self._closed and not self._stop.is_set()
+
+    def prepare_colocated(self,path):
+        if not os.path.samefile(self._database,path):
+            raise ValueError("billing and MSP commit domains must be the same file")
+        install_colocated_fence(path)
+
+    def check(self,*,authenticated_tenant,service):
+        return self._check(authenticated_tenant,service)
+
+    def in_commit(self,db,*,authenticated_tenant,service):
+        return self._check(authenticated_tenant,service,db=db)
+
+    def _check(self,tenant,service,*,db=None):
+        # Never hold the process mutex while waiting for SQLite. A writer
+        # holds the SQLite reservation when it checks its epoch.
+        if not self._enabled():
+            return denied("service-inactive")
+        if not token(tenant) or tenant not in self._registry:
+            return denied("binding-mismatch")
+        binding=self._registry[tenant]
+        params=dict(account=self._account,prices=self._prices,tenant=tenant,service=service,now=self._clock())
+        try:
+            if db is None:
+                decision=authorize(self._database,binding,**params)
+            else:
+                name=db.execute("PRAGMA database_list").fetchone()[2]
+                if not db.in_transaction or not os.path.samefile(self._database,name):
+                    return denied("commit-domain-mismatch")
+                decision=authorize_in_transaction(db,binding,**params)
+        except (OSError,ValueError,TypeError,sqlite3.Error):
+            return denied("evidence-unavailable")
+        return decision if self._enabled() else denied("service-inactive")
