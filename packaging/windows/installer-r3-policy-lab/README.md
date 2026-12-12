@@ -1,0 +1,15 @@
+# Installer R3: repair/rollback decision lab
+
+Base: c281bc1783ba9a40003019235e6685ada3926f07 (R2). These controls are a pure policy oracle, not a native installer or cryptographic verifier. Fixtures supply already-verified facts; they do not establish provenance or create trust. Do not make production admission decisions from this module.
+
+## R2 boundary
+R2 verifies the embedded payload digest, installs exclusively at an unused app path, and retires the app on uninstall. There is no repair/rollback interface. It publishes the app directory before shortcuts and interactive first inventory. A later failure can leave the published app. An app-local marker is not an independent release index/security floor.
+
+## Proposed boundary
+- Separate immutable, versioned app payload from the existing per-user DPAPI ledger, state, previous app slots, and scheduler configuration. Repair accepts only the exact active release digest, verified from a separately pinned descriptor. Rollback selects a different verified earlier code digest at/above floor, explicitly read/write compatible with the current data schema. No rollback of data, permissions, scheduler epoch or trust.
+- Installers may not interpret self-authored checksums from the target as admission. Bind file tree enumeration (no reparse points or unexpected entries) to the trusted descriptor, protect the local head/floor from older application payload replacement, and separately enforce each entry point including scheduled collectors and desktop launcher. If the current unstable/legacy launcher can bypass this boundary, independent anti-rollback is not claimed.
+- Native activation must acquire a shared project lifecycle lease respected by dashboard, scheduler, scanner and transition writer; verify quiescence, stage, and reread the active/data/schedule head immediately before publishing. Use immutable guarded slots and one canonical version indirection rather than delete-and-replace the live directory. Native preflight must not rely on process enumeration alone.
+- Set aside the previous app version; defer cleanup. Persist and distinguish PREPARED, published/confirmed and INDETERMINATE. After interruption, reconcile the same receipt and current pointer; no blind retry. Apply fail-closed visibility to all launch paths until the outcome is established. Never move, delete, restore, rekey or repopulate actual user data as compensation.
+- Before a production claim: qualify NTFS no-replace, reparse/parent handling and interruption/restart before, during and after publication, including file/directory durability; concurrent Windows scheduled run and dashboard; shortcut user-modifications preserved; mismatch/corruption and denied privileges; exact schema compatibility in both directions with disposable state; independent proof old/unsigned release cannot activate. Trusted release signing is a separate gate.
+
+Reproduce from this folder: exact isolated CPython 3.12 dependency environment, python -B -m unittest -v test_policy. No file fixtures, services, registry, scheduler calls or installation performed by tests.
