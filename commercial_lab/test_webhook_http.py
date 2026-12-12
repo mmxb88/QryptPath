@@ -52,6 +52,10 @@ class HTTPReceiverTests(unittest.TestCase):
         self.assertEqual(self.request(headers={"Content-Encoding":"gzip"}),400)
         self.assertEqual(self.request(headers={"Content-Type":"text/plain"}),400)
         self.assertFalse(self.db.exists())
+    def test_accepts_exact_stripe_cli_utf8_json_and_refuses_other_charset(self):
+        self.assertEqual(self.request(headers={"Content-Type":"application/json; charset=utf-8"}),200)
+        self.assertEqual(self.request(headers={"Content-Type":"application/json; charset=utf-16"}),400)
+
     def test_duplicate_content_length_refused(self):
         raw=payload()
         request=("POST "+PATH+" HTTP/1.0\r\nContent-Type: application/json\r\n"

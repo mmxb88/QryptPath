@@ -15,6 +15,8 @@ from .webhook_inbox import MAX_BODY, MAX_HEADER, receive
 PATH = "/stripe/test/webhook"
 LENGTH = re.compile(r"[0-9]{1,6}", re.ASCII)
 SOCKET_TIMEOUT = 2
+# Official Stripe CLI forwards JSON with an explicit UTF-8 charset.
+JSON_TYPES = {"application/json", "application/json; charset=utf-8", "application/json;charset=utf-8"}
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"
@@ -46,7 +48,7 @@ class Handler(BaseHTTPRequestHandler):
         types = self.headers.get_all("Content-Type", [])
         if (len(lengths)!=1 or not LENGTH.fullmatch(lengths[0]) or
                 len(signatures)!=1 or not 1<=len(signatures[0])<=MAX_HEADER or
-                len(types)!=1 or types[0].strip().lower()!="application/json"):
+                len(types)!=1 or types[0].strip().lower() not in JSON_TYPES):
             self.reply(400)
             return
         size=int(lengths[0])
