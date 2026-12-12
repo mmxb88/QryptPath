@@ -66,10 +66,11 @@ def load(root, now):
         con.execute("PRAGMA query_only=ON")
         return projection(ledger._open(con),now)
 
-def scheduler():
+def scheduler(*, portable_lab=False):
     try:
         ps = Path(os.environ["SystemRoot"])/"System32/WindowsPowerShell/v1.0/powershell.exe"
-        p = subprocess.run([str(ps),"-NoLogo","-NoProfile","-NonInteractive","-Command",PS],
+        code = PS.replace(TASK,"QryptPath Installer R2 - laboratoire") if portable_lab else PS
+        p = subprocess.run([str(ps),"-NoLogo","-NoProfile","-NonInteractive","-Command",code],
             capture_output=True,timeout=8,creationflags=subprocess.CREATE_NO_WINDOW)
         if p.returncode or len(p.stdout)>1200:raise ValueError
         r=json.loads(p.stdout)

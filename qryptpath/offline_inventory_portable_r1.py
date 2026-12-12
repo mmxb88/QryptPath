@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 from .msp_windows_dpapi import load_protected_key, protect_key
-from .offline_inventory_dashboard_r4 import load
+from .offline_inventory_dashboard_r4 import load, scheduler
 from .offline_inventory_ledger_r3 import Ledger
 from .offline_inventory_scope import windows_store_scope
 from .offline_inventory_windows_r3 import PS_SHA, STORES, read_verified, run_store
@@ -62,7 +62,7 @@ def main():
         if sys.argv[1:]==["--collect"]:return first(root,folder)
         if sys.argv[1:]:return 2
         data=load(folder,dt.datetime.now(dt.timezone.utc))
-        data["scheduler"]=dict(state="Unavailable",next_utc=None,last_utc=None,last_result=None)
+        data["scheduler"]=scheduler(portable_lab=True) if root.parent.name=="QryptPath-Installer-R2-Schedule-Lab2" else dict(state="Unavailable",next_utc=None,last_utc=None,last_result=None)
         print(json.dumps(data,ensure_ascii=True,separators=(",",":")))
         return 0
     except Exception:
