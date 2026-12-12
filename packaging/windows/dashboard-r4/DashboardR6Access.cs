@@ -107,6 +107,6 @@ sealed partial class Dashboard {
             if(File.Exists(p))File.Delete(p);
             Directory.Delete(d,false);
         }
-        ShowSection(0);return new{keyboard=keyboard,accessibility=accessibility,filter_cases=filters,schema=schema,save=save,no_overwrite=noOverwrite,escaping=escaping};
+        ShowSection(0);var r7=ExerciseR7();return new{r7=r7,keyboard=keyboard,accessibility=accessibility,filter_cases=filters,schema=schema,save=save,no_overwrite=noOverwrite,escaping=escaping};
     }
 }

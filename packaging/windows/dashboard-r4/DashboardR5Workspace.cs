@@ -50,6 +50,7 @@ sealed partial class Dashboard {
         exportBar.Dock=DockStyle.Fill;exportBar.WrapContents=false;
         foreach(var b in new[]{csv,json,html}){b.Width=125;b.Height=31;exportBar.Controls.Add(b);}
         csv.Click+=(s,e)=>Export("csv");json.Click+=(s,e)=>Export("json");html.Click+=(s,e)=>Export("html");
+        InitializeSummary();
         Place();
     }
     string Section(int i){return Nav[i,en?1:0];}
@@ -59,13 +60,14 @@ sealed partial class Dashboard {
     }
     void Place(){
         displayed=active;body.SuspendLayout();body.Controls.Clear();body.RowStyles.Clear();body.RowCount=0;
-        AddRow(sectionTitle,64);AddRow(toolbar,42);AddRow(status,32);
+        AddRow(sectionTitle,60);AddRow(toolbar,42);AddRow(status,36);
         switch(active){
-            case 0: AddRow(overview,43);AddRow(trend,112);AddRow(details,0);AddRow(notice,48); break;
-            case 1: AddRow(overview,42);AddRow(sizes,0);AddRow(details,106); break;
+            case 0: AddRow(statBand,88);AddRow(scheduleBand,105);AddRow(trend,105);AddRow(details,0);AddRow(notice,48); break;
+            case 1: AddRow(statBand,88);AddRow(sizes,0);AddRow(details,106); break;
             case 2: AddRow(details,0); break;
             case 10: AddRow(trend,112);AddRow(events,0);AddRow(details,62);break;
             case 11: AddRow(exportBar,46);AddRow(details,0);break;
+            case 12: AddRow(scheduleBand,120);AddRow(details,0);break;
             default: AddRow(details,0);break;
         }
         body.ResumeLayout();
@@ -96,6 +98,7 @@ sealed partial class Dashboard {
         csv.Text="CSV";json.Text="JSON";html.Text="HTML";
         foreach(var b in new[]{csv,json,html}){b.BackColor=card;b.ForeColor=fg;b.Enabled=data!=null&&!stale;}
         details.Text=DetailText();
+        RenderSummary();
     }
     string DetailText(){
         string unavailable=L("Non mesuré dans ce registre. Aucune valeur ni aucun résultat supposé.","Not measured in this ledger. No values or outcomes are assumed.");
@@ -112,9 +115,7 @@ sealed partial class Dashboard {
                     " RSA < 2,048 bits. Verify current usage, trust and exposure before assigning priority.")+"\r\n\r\n"+
                     L("RISQUE POTENTIEL : une expiration peut gêner une validation active ; une taille faible peut réduire la marge de sécurité. La présence dans un magasin n’établit aucun usage actif.\r\n\r\nVULNÉRABILITÉ : cet inventaire ne teste pas l’exploitabilité.",
                     "POTENTIAL RISK: expiration may affect active validation; short keys can reduce the security margin. Presence in a store does not establish active use.\r\n\r\nVULNERABILITY: this inventory does not test exploitability.");
-            case 3:return unavailable+"\r\n\r\n"+L("Périmètre prévu : configurations approuvées et clés publiques seulement.","Planned scope: approved configurations and public keys only.");
-            case 4:return unavailable+"\r\n\r\n"+L("Distinguer capacités locales, négociations constatées et certificats présentés.","Distinguish local capabilities, observed negotiations and presented certificates.");
-            case 5:case 6:case 7:return unavailable+"\r\n\r\n"+L("Une bibliothèque installée ne prouve pas qu’un service l’utilise.","An installed library does not establish that any service uses it.");
+            case 3:case 4:case 5:case 6:case 7:return CryptoDetails(active,unavailable);
             case 8:return L("PLAN DE REVUE  ·  PAS DE SCORE\r\n\r\n1. Confirmer l’usage et la criticité des composants observés.\r\n2. Donner la priorité aux données confidentielles à longue durée de vie et aux dépendances difficiles à remplacer, lorsque ces usages sont confirmés.\r\n3. Relever les fournisseurs, chaînes de confiance, contraintes de compatibilité et procédures de retour arrière.\r\n4. Tester une migration contrôlée avant toute modification.\r\n\r\nCe registre ne mesure ni la criticité métier ni la compatibilité post-quantique effective.",
                 "REVIEW PLAN  ·  NO SCORE\r\n\r\n1. Confirm usage and criticality of observed components.\r\n2. Prioritize long-lived confidential data and hard-to-replace dependencies where those uses are confirmed.\r\n3. Document vendors, trust chains, compatibility and rollback procedures.\r\n4. Test a controlled migration before changing anything.\r\n\r\nThis ledger does not measure business criticality or effective post-quantum compatibility.");
             case 9:return L("Une seule machine et un seul périmètre local. Aucune supervision MSP connectée.","One machine and one local scope. No connected MSP supervision.");
