@@ -15,6 +15,7 @@ from .offline_scheduler_status_r7 import status
 from .offline_crypto_observations_r7 import collect_local
 from .loopback_tls_observation_r8 import observe_tls
 from .offline_inventory_ledger_r3 import Ledger
+from .offline_update_admission_r11 import admitted_application
 from .offline_inventory_scope import windows_store_scope
 from .offline_inventory_windows_r3 import PS_SHA, STORES, read_verified, run_store
 
@@ -64,6 +65,12 @@ def first(root,folder,tls=None):
 def main():
     try:
         root=base()
+        with admitted_application(root):return observe(root)
+    except Exception:
+        print('{"state":"not_ready"}')
+        return 4
+
+def observe(root):
         folder=root.with_name(root.name+"-data")
         if sys.argv[1:]==["--collect"]:return first(root,folder)
         if (len(sys.argv)==4 and sys.argv[1]=="--observe-explicit-loopback-lab"
@@ -83,8 +90,4 @@ def main():
         data["scheduler"]=dict(state=details["state"].capitalize(),next_utc=details["next_utc"],last_utc=details["last_collection_utc"],last_result=details["exit_code"])
         print(json.dumps(data,ensure_ascii=True,separators=(",",":")))
         return 0
-    except Exception:
-        print('{"state":"not_ready"}')
-        return 4
-
 if __name__=="__main__":raise SystemExit(main())

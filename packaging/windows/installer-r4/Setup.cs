@@ -13,7 +13,7 @@ sealed class Setup {
     const long Limit=128L*1024*1024;
     static string Hash(Stream s){using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(s)).Replace("-","").ToLowerInvariant();}
     static string Root(bool lab){
-        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),lab?"QryptPath-Installer-R5-Export-Lab":"QryptPath-Dashboard-R9");
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),lab?"QryptPath-Installer-R7-Lab":"QryptPath-Dashboard-R11");
     }
     static void RealFolder(string dir){
         if(Directory.Exists(dir)&&(File.GetAttributes(dir)&FileAttributes.ReparsePoint)!=0)throw new IOException("Redirected location / Emplacement redirigé");
@@ -71,7 +71,7 @@ sealed class Setup {
         string apps=lab?Path.Combine(parent,"links-start"):Environment.GetFolderPath(Environment.SpecialFolder.Programs);
         if(string.IsNullOrWhiteSpace(desktop)||string.IsNullOrWhiteSpace(apps))throw new IOException("Missing shortcut folders");
         if(lab){Directory.CreateDirectory(desktop);Directory.CreateDirectory(apps);}
-        return new[]{Path.Combine(desktop,"QryptPath Dashboard R9 (pilot).lnk"),Path.Combine(apps,"QryptPath Dashboard R9 (pilot).lnk")};
+        return new[]{Path.Combine(desktop,"QryptPath Dashboard R11 (pilot).lnk"),Path.Combine(apps,"QryptPath Dashboard R11 (pilot).lnk")};
     }
     static void CreateLinks(string parent,bool lab){
         string target=Path.Combine(parent,"app","QryptPath Dashboard.exe");
@@ -113,12 +113,19 @@ sealed class Setup {
         string prior=Path.Combine(txn,"previous");
         string staged=Path.Combine(txn,"app");
         if(Process.GetProcessesByName("QryptPath Dashboard").Length!=0)throw new IOException("Dashboard opened during staging");
+        var pending=Path.Combine(parent,UpdateAdmission.Pending);
+        using(var marker=new FileStream(pending,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+            var record=System.Text.Encoding.ASCII.GetBytes("repair:"+Payload.Hash);
+            marker.Write(record,0,record.Length);marker.Flush(true);
+        }
         Directory.Move(live,prior);
         try{Directory.Move(staged,live);}
         catch{
             if(!Directory.Exists(live))Directory.Move(prior,live);
             throw;
         }
+        if(File.ReadAllText(Marker(live))!=Payload.Hash)throw new IOException("Repair readback failed");
+        File.Delete(pending);
         // The previous tree remains under the transaction folder for recovery evidence.
     }
     static void FirstScan(string parent){
@@ -137,7 +144,22 @@ sealed class Setup {
             if(MessageBox.Show(msg,"QryptPath Setup",MessageBoxButtons.YesNo,MessageBoxIcon.Information)!=DialogResult.Yes)return 3;
         }
         try {
-            if(remove){Uninstall(Root(lab));RevokeLinks(Root(lab),lab);}else if(lab&&args[0]=="--lab-first-scan")FirstScan(Root(true));else if(lab&&args[0]=="--lab-repair")RepairLab(Root(true));else {Install(Root(lab));CreateLinks(Root(lab),lab);if(interactive)FirstScan(Root(false));}
+            var root=Root(lab);
+            bool scan=lab&&args[0]=="--lab-first-scan";
+            bool repair=lab&&args[0]=="--lab-repair";
+            bool install=!remove&&!repair&&!scan;
+            if(install){
+                var drive=new DriveInfo(Path.GetPathRoot(root));
+                if(drive.AvailableFreeSpace<2*Limit)throw new IOException("Insufficient free space");
+                RealFolder(root);Directory.CreateDirectory(root);
+            }
+            using(UpdateAdmission.Lease(root,!scan,install)){
+                if(remove){Uninstall(root);RevokeLinks(root,lab);}
+                else if(scan)FirstScan(root);
+                else if(repair)RepairLab(root);
+                else {Install(root);CreateLinks(root,lab);}
+            }
+            if(interactive&&install)FirstScan(root);
             if(interactive){
                 string info=remove?"Application retirée, données conservées.":"Installation locale et premier inventaire terminés. Ouvrez QryptPath depuis le bureau ou le menu Démarrer.";
                 MessageBox.Show(info,"QryptPath",MessageBoxButtons.OK,MessageBoxIcon.Information);
