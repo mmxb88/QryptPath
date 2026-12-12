@@ -8,7 +8,7 @@ param(
  [switch]$BoundedTwoTriggers
 )
 $ErrorActionPreference='Stop'
-if($BoundedTwoTriggers -and (!$Lab -or $OneTimeLab -or $AtLogon -or $Minutes -notin 30,60)){throw 'Bounded qualification requires 30- or 60-minute lab recurrence'}
+if($BoundedTwoTriggers -and (!$Lab -or $OneTimeLab -or $AtLogon -or $Minutes -notin 30,60,1440)){throw 'Bounded qualification requires 30-, 60- or 1440-minute lab recurrence'}
 if($OneTimeLab -and !$Lab){throw 'One-time trigger is laboratory only'}
 if(($Mode -eq 'Register' -or $Mode -eq 'Remove') -and !$Lab){throw 'Persistent registration not admitted on this candidate'}
 $user=[Security.Principal.WindowsIdentity]::GetCurrent()
@@ -25,7 +25,11 @@ $principal=New-ScheduledTaskPrincipal -UserId $user.Name -LogonType Interactive 
 $action=New-ScheduledTaskAction -Execute $ps -Argument $arg -WorkingDirectory $installed
 $triggers=@()
 if($OneTimeLab){$triggers+=New-ScheduledTaskTrigger -Once -At $now}
-elseif($Minutes -eq 1440){$triggers+=New-ScheduledTaskTrigger -Daily -At $now}
+elseif($Minutes -eq 1440){
+ $daily=New-ScheduledTaskTrigger -Daily -At $now
+ if($BoundedTwoTriggers){$daily.EndBoundary=$now.AddDays(1).AddMinutes(4).ToString("yyyy-MM-ddTHH:mm:ss")}
+ $triggers+=$daily
+}
 else {
  # One day repeated on a daily trigger with an explicit repetition period.
  $daily=New-ScheduledTaskTrigger -Daily -At $now
