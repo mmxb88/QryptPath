@@ -40,7 +40,7 @@ sealed partial class Dashboard {
         viewport.Dock=DockStyle.Fill;viewport.Padding=new Padding(18,8,18,13);viewport.Controls.Add(body);
         body.Dock=DockStyle.Fill;body.ColumnCount=1;
         frame.Controls.Add(menu,0,0);frame.Controls.Add(viewport,1,0);Controls.Add(frame);
-        sectionTitle.Dock=DockStyle.Fill;sectionTitle.Font=new Font("Segoe UI",25,FontStyle.Bold);
+        sectionTitle.Dock=DockStyle.Fill;sectionTitle.AccessibleRole=AccessibleRole.StaticText;sectionTitle.Font=new Font("Segoe UI",25,FontStyle.Bold);
         details.Dock=DockStyle.Fill;details.AutoEllipsis=false;details.Padding=new Padding(12,9,12,9);
         notice.AutoEllipsis=false;
         toolbar.Dock=DockStyle.Fill;toolbar.WrapContents=false;
@@ -82,7 +82,8 @@ sealed partial class Dashboard {
         menu.AccessibleName=L("Navigation QryptPath","QryptPath navigation");
         for(int i=0;i<selection.Length;i++){
             var b=selection[i]; b.Text=Section(i);
-            b.AccessibleDescription=i==active?L("Section active","Current section"):"";
+            b.AccessibleName=Section(i);b.AccessibleRole=AccessibleRole.PushButton;
+            b.AccessibleDescription=i==active?L("Section active","Current section"):L("Entrée pour ouvrir","Enter to open");
             b.BackColor=i==active?(dark?Color.FromArgb(39,62,72):Color.FromArgb(204,235,230)):card;
             b.ForeColor=i==active?accent:fg;
             b.FlatAppearance.MouseOverBackColor=dark?Color.FromArgb(39,62,72):Color.FromArgb(225,240,239);
@@ -90,7 +91,8 @@ sealed partial class Dashboard {
         sectionTitle.Text=Section(active);sectionTitle.ForeColor=fg;
         details.ForeColor=fg;details.BackColor=card;filterLabel.ForeColor=fg;
         filterLabel.Text=L("Filtrer","Filter");search.AccessibleName=L("Filtrer les algorithmes ou tailles","Filter algorithms or key sizes");
-        search.Visible=filterLabel.Visible=active==1;
+        search.Visible=filterLabel.Visible=active==1; search.MaxLength=100; sizes.AccessibleName=L("Groupes cryptographiques","Cryptographic groups");
+        events.AccessibleName=L("Historique des collectes","Collection history"); status.AccessibleName=L("Disponibilité du registre","Ledger availability");
         csv.Text="CSV";json.Text="JSON";html.Text="HTML";
         foreach(var b in new[]{csv,json,html}){b.BackColor=card;b.ForeColor=fg;b.Enabled=data!=null&&!stale;}
         details.Text=DetailText();
@@ -98,10 +100,10 @@ sealed partial class Dashboard {
     string DetailText(){
         string unavailable=L("Non mesuré dans ce registre. Aucune valeur ni aucun résultat supposé.","Not measured in this ledger. No values or outcomes are assumed.");
         switch(active){
-            case 0:return L("REGISTRE LOCAL  ·  LECTURE SEULE\r\n\r\nLe tableau couvre le dernier inventaire complet. Un relevé incomplet ne confirme aucun retrait.\r\n\r\nConsulter Certificats pour déterminer les vérifications utiles et Historique pour les changements observés.",
-                "LOCAL LEDGER  ·  READ ONLY\r\n\r\nThis dashboard covers the latest complete inventory. An incomplete observation does not confirm any removal.\r\n\r\nSee Certificates for review guidance and History for observed changes.");
-            case 1:return L("Les groupes combinent uniquement l’algorithme et la taille observés. Une valeur absente n’est pas égale à zéro.\r\nLe statut « À examiner » indique un algorithme classique, non une priorité métier.",
-                "Groups combine observed algorithm and key size only. Missing is not zero.\r\n“Review required” identifies a classical algorithm, not a business priority.");
+            case 0:return L("REGISTRE LOCAL  ·  LECTURE SEULE\r\n\r\nLe tableau couvre le dernier inventaire complet. Un relevé incomplet ne confirme aucun retrait.\r\nRaccourcis : Ctrl+F filtrer ; Ctrl+E rapports ; F5 actualiser ; Alt+Flèches changer de section.\r\n\r\nConsulter Certificats pour déterminer les vérifications utiles et Historique pour les changements observés.",
+                "LOCAL LEDGER  ·  READ ONLY\r\n\r\nThis dashboard covers the latest complete inventory. An incomplete observation does not confirm any removal.\r\nShortcuts: Ctrl+F filter; Ctrl+E reports; F5 refresh; Alt+Arrows change section.\r\n\r\nSee Certificates for review guidance and History for observed changes.");
+            case 1:return L("Les groupes combinent uniquement l’algorithme et la taille observés. Une valeur absente n’est pas égale à zéro.\r\nLe statut « À examiner » indique un algorithme classique, non une priorité métier. Filtres cumulables : RSA 2048, bits:2048, pq:oui ou pq:non. Échap efface le filtre.",
+                "Groups combine observed algorithm and key size only. Missing is not zero.\r\n“Review required” identifies a classical algorithm, not a business priority. Combine filters: RSA 2048, bits:2048, pq:yes or pq:no. Escape clears the filter.");
             case 2:
                 if(data==null)return L("Inventaire indisponible. Aucune conclusion.","Inventory unavailable. No conclusion.");
                 var a=D(data["anomalies"]);
@@ -136,7 +138,9 @@ sealed partial class Dashboard {
         var copy=new Dictionary<string,object>();
         foreach(string k in new[]{"unique","expired","soon","latest_sequence","incomplete","pq_review"})copy[k]=data[k];
         copy["observed_utc"]=Utc(V(data,"last"));
-        copy["anomalies"]=data["anomalies"];
+        var rawAnomalies=D(data["anomalies"]);var anomalies=new Dictionary<string,object>();
+        foreach(string k in new[]{"legacy_signature","rsa_lt_2048","atypical_serial_observed"})anomalies[k]=rawAnomalies[k];
+        copy["anomalies"]=anomalies;
         var groups=new ArrayList();
         foreach(object item in A(data,"groups")){
             var r=D(item);groups.Add(new{algorithm=r["algorithm"],bits=r["bits"],count=r["count"],pq_review=r["pq_review"]});
@@ -151,6 +155,7 @@ sealed partial class Dashboard {
         return copy;
     }
     string Report(string kind){
+        ValidateReportModel();
         var m=ReportData();
         if(kind=="json")return new JavaScriptSerializer().Serialize(m);
         var sb=new StringBuilder();
@@ -172,11 +177,11 @@ sealed partial class Dashboard {
         using(var dlg=new SaveFileDialog{FileName="qryptpath-summary."+kind,DefaultExt=kind,AddExtension=true,Filter=kind.ToUpperInvariant()+" (*."+kind+")|*."+kind,OverwritePrompt=false}){
             if(dlg.ShowDialog(this)!=DialogResult.OK)return;
             try {
-                using(var stream=new FileStream(dlg.FileName,FileMode.CreateNew,FileAccess.Write,FileShare.None))
-                using(var writer=new StreamWriter(stream,new UTF8Encoding(false)))writer.Write(Report(kind));
+                SaveNewReport(dlg.FileName,Report(kind));
                 details.Text=L("Export enregistré.","Export saved.")+"\r\n\r\n"+DetailText();
             }
             catch(IOException){details.Text=L("Impossible d’écrire un nouveau fichier. Rien n’a été écrasé.","Could not write a new file. Nothing was overwritten.")+"\r\n\r\n"+DetailText();}
+            catch(InvalidDataException){details.Text=L("Les données ne permettent pas de produire un rapport cohérent.","A consistent report cannot be produced from these data.")+"\r\n\r\n"+DetailText();}
             catch(UnauthorizedAccessException){details.Text=L("Accès au dossier refusé.","Folder access denied.")+"\r\n\r\n"+DetailText();}
         }
     }

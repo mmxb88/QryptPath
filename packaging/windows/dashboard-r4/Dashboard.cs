@@ -77,8 +77,8 @@ sealed partial class Dashboard : Form {
                 } else if(smoke!=null){
                     int count=sizes.Items.Count;search.Text="RSA";int filtered=sizes.Items.Count;
                     search.Text="";en=true;dark=false;Render();
-                    bool sections=ExerciseSections();
-                    File.WriteAllText(smoke,new JavaScriptSerializer().Serialize(new{loaded=!stale,groups=count,filter=filtered,history=events.Items.Count,english=lang.Text=="FR",light=!dark,sections=sections,scheduler=data!=null?V(D(data["scheduler"]),"state"):"Unavailable"}));
+                    bool sections=ExerciseSections(); var r6=ExerciseR6();
+                    File.WriteAllText(smoke,new JavaScriptSerializer().Serialize(new{loaded=!stale,groups=count,filter=filtered,history=events.Items.Count,english=lang.Text=="FR",light=!dark,sections=sections,r6=r6,scheduler=data!=null?V(D(data["scheduler"]),"state"):"Unavailable"}));
                     Close();
                 }
             });}catch(InvalidOperationException){}
@@ -110,7 +110,7 @@ sealed partial class Dashboard : Form {
     void Groups(){
         sizes.BeginUpdate();sizes.Clear();
         sizes.Columns.Add(L("Algorithme","Algorithm"),185);sizes.Columns.Add(L("Taille (bits)","Key size (bits)"),125);sizes.Columns.Add(L("Observations","Observations"),130);sizes.Columns.Add(L("Migration PQ","PQ migration"),200);
-        if(data!=null)foreach(var o in A(data,"groups")){var r=D(o);string a=V(r,"algorithm"), b=V(r,"bits");if(search.Text!=""&&(a+" "+b).IndexOf(search.Text,StringComparison.OrdinalIgnoreCase)<0)continue;sizes.Items.Add(new ListViewItem(new[]{a,b,V(r,"count"),(bool)r["pq_review"]?L("À examiner","Review required"):"—"}));}
+        if(data!=null)foreach(var o in A(data,"groups")){var r=D(o);string a=V(r,"algorithm"), b=V(r,"bits");if(!MatchesGroup(search.Text,a,b,(bool)r["pq_review"]))continue;sizes.Items.Add(new ListViewItem(new[]{a,b,V(r,"count"),(bool)r["pq_review"]?L("À examiner","Review required"):"—"}));}
         sizes.EndUpdate();
     }
     void Plot(Graphics g){
@@ -130,7 +130,7 @@ sealed partial class Dashboard : Form {
     }
     [STAThread]static int Main(string[] args){
         if(args.Length!=0&&(args.Length!=2||(args[0]!="--smoke"&&args[0]!="--observe")||File.Exists(args[1])))return 3;
-        bool fresh;using(var m=new Mutex(true,@"Local\QryptPath-Dashboard-R5",out fresh)){
+        bool fresh;using(var m=new Mutex(true,@"Local\QryptPath-Dashboard-R6",out fresh)){
             if(!fresh)return 5;
             Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new Dashboard(args.Length==2?args[1]:null,args.Length==2&&args[0]=="--observe"));return 0;
