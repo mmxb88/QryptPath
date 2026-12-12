@@ -1,0 +1,1 @@
+{"utc":"2026-12-12T19:54:41.9248550Z","windows_tls":"TLSv1.3","debian_tls":"TLSv1.3","windows_count":91,"debian_count":150,"windows_groups":{"EC":14,"RSA":77},"collector_read_refused":true,"tenant_isolated":true,"stale_refused":true,"partial_and_failed_preserved_last_complete":true,"legitimate_empty_accepted":true,"empty_used_lab_fixture":true,"physical_pcs":1}
