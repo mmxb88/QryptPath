@@ -82,7 +82,7 @@ def source(transport):
         dst=transport/"portable.qpi"
         with dst.open("xb") as stream: stream.write(raw)
         (transport/"manifest.json").write_text(json.dumps({
-            "schema":"qryptpath-consol02-public-synthetic-v1","host":host_id(),"digest":sha256(raw).hexdigest()
+            "schema":"qryptpath-consol02-public-synthetic-v1","host":host_id(),"build":sys.getwindowsversion().build,"digest":sha256(raw).hexdigest()
         }),encoding="ascii")
     print("CONSOL02_SOURCE synthetic_only=1 windows=1 exported_observations=2 exported_history=2 no_dpapi_blob_transferred=1",flush=True)
 
@@ -91,9 +91,18 @@ def destination(transport):
     assert {p.name for p in transport.iterdir()}=={"manifest.json","portable.qpi"}
     assert (transport/"manifest.json").stat().st_size < 1024
     manifest=json.loads((transport/"manifest.json").read_text(encoding="ascii"))
-    assert set(manifest)=={"schema","host","digest"}
+    assert set(manifest)=={"schema","host","build","digest"}
     assert manifest["schema"]=="qryptpath-consol02-public-synthetic-v1"
-    assert re.fullmatch(r"[a-f0-9]{64}",manifest["host"]) and manifest["host"]!=host_id()
+    assert re.fullmatch(r"[a-f0-9]{64}",manifest["host"])
+    assert type(manifest["build"]) is int and manifest["build"] > 0
+    build=sys.getwindowsversion().build
+    different_build=manifest["build"]!=build
+    different_identity=manifest["host"]!=host_id()
+    # Hosted images may clone their Windows MachineGuid and computer name.
+    # Require directly observed distinct OS build OR distinct fingerprint.
+    assert different_build or different_identity, "distinct Windows environment not established"
+    print(f"CONSOL02_ENV source_build={manifest['build']} destination_build={build} "
+          f"different_build={int(different_build)} different_iso_identity={int(different_identity)}",flush=True)
     path=transport/"portable.qpi"
     assert 16 < path.stat().st_size < 16*1024**2
     raw=path.read_bytes()
@@ -129,7 +138,7 @@ def destination(transport):
             reject(lambda:restore_portable(backend,grant,"portable.qpi","wrong-tenant.qpi",
                                            recovery_key=PUBLIC_FIXTURE,consent=True,laboratory=True))
             assert not (private/"wrong-tenant.qpi").exists()
-    print("CONSOL02_DESTINATION different_windows_host_identity=1 recovered_observations=2 observations_provenance=2 dependency_fixture=1 history=2 wrong_key=refused wrong_tenant=refused tamper=refused active_preserved=1 original_dpapi_blob=absent",flush=True)
+    print("CONSOL02_DESTINATION distinct_windows_environment_evidence=1 recovered_observations=2 observations_provenance=2 dependency_fixture=1 history=2 wrong_key=refused wrong_tenant=refused tamper=refused active_preserved=1 original_dpapi_blob=absent",flush=True)
 
 
 if __name__=="__main__":
