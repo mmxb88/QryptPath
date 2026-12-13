@@ -1,0 +1,24 @@
+name: QryptPath matched native encrypted bulk import
+on:
+  push:
+    branches: [review/product-quality-05]
+    paths: [.github/workflows/product-quality-05-bulk.yml, tests/quality05_bulk_bench.py, qryptpath/quality_bulk_cipher_05.py]
+permissions:
+  contents: read
+jobs:
+  bulk:
+    if: github.repository == 'mmxb88/QryptPath' && github.ref == 'refs/heads/review/product-quality-05'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Compare identical mixed SQLCipher inputs with two import paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3.12 -m venv --system-site-packages "$RUNNER_TEMP/qp05"
+          printf '%s\n' 'sqlcipher3==0.6.5 --hash=sha256:fc60aa16b9fe676797cdfcb9988f0b7cc0fda1fe1b2d7fc31a8648c7c786ebf1' > "$RUNNER_TEMP/qp-wheel.txt"
+          "$RUNNER_TEMP/qp05/bin/python" -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: --no-deps -r "$RUNNER_TEMP/qp-wheel.txt"
+          PYTHONPATH=.:tests "$RUNNER_TEMP/qp05/bin/python" -B tests/quality05_bulk_bench.py
