@@ -1,0 +1,47 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
+  "bomFormat": "CycloneDX",
+  "components": [],
+  "metadata": {
+    "properties": [
+      {
+        "name": "qryptpath:tenant",
+        "value": "lab"
+      },
+      {
+        "name": "qryptpath:coverage",
+        "value": "partial-reported-observations"
+      },
+      {
+        "name": "qryptpath:evidence-verified",
+        "value": "false"
+      },
+      {
+        "name": "qryptpath:migration-authorized",
+        "value": "false"
+      },
+      {
+        "name": "qryptpath:non-asset-observations",
+        "value": "[]"
+      },
+      {
+        "name": "qryptpath:ssh-evidence-v1",
+        "value": "{\"as_of\":\"2026-12-13T07:01:00Z\",\"assurance\":\"none\",\"contexts\":[{\"asset\":\"gateway\",\"authentication_assessed\":false,\"context\":\"session-01\",\"evidence\":[\"09fe993d24271fb7cef4f323675554a8b5aaa047540e276a99206867128c626a\",\"22003e94f7f3552232ef929b8763fac3ea2450485b875c3c3ff5fa1968f8128c\",\"6eae124cbf33186d79a019c292ca9948e63f3eb6f26cca20695cb142b011cae1\"],\"flags\":[],\"negotiated_kex_reported\":\"mlkem768x25519-sha256\",\"recommendation\":\"manual-review-only\",\"status\":\"consistent-reported\"}],\"evidence\":[{\"algorithms\":[{\"algorithm\":\"mlkem768x25519-sha256\",\"classification\":\"hybrid-pqc-reported\"},{\"algorithm\":\"curve25519-sha256\",\"classification\":\"classical-kex-reported\"}],\"asset\":\"gateway\",\"collector\":\"fixture\",\"context\":\"session-01\",\"freshness\":\"current-by-policy\",\"method\":\"ssh-G-kexalgorithms\",\"observed_at\":\"2026-12-13T07:00:00Z\",\"provenance\":\"caller-supplied-unverified\",\"schema\":\"qryptpath-ssh-evidence-v1\",\"sha256\":\"09fe993d24271fb7cef4f323675554a8b5aaa047540e276a99206867128c626a\",\"source\":\"configuration\",\"tenant\":\"lab\"},{\"algorithms\":[{\"algorithm\":\"mlkem768x25519-sha256\",\"classification\":\"hybrid-pqc-reported\"}],\"asset\":\"gateway\",\"collector\":\"fixture\",\"context\":\"session-01\",\"freshness\":\"current-by-policy\",\"method\":\"openssh-client-kex-debug-extract\",\"observed_at\":\"2026-12-13T07:00:00Z\",\"provenance\":\"caller-supplied-unverified\",\"schema\":\"qryptpath-ssh-evidence-v1\",\"sha256\":\"22003e94f7f3552232ef929b8763fac3ea2450485b875c3c3ff5fa1968f8128c\",\"source\":\"negotiation\",\"tenant\":\"lab\"},{\"algorithms\":[{\"algorithm\":\"curve25519-sha256\",\"classification\":\"classical-kex-reported\"},{\"algorithm\":\"mlkem768x25519-sha256\",\"classification\":\"hybrid-pqc-reported\"}],\"asset\":\"gateway\",\"collector\":\"fixture\",\"context\":\"session-01\",\"freshness\":\"current-by-policy\",\"method\":\"ssh-Q-kex\",\"observed_at\":\"2026-12-13T07:00:00Z\",\"provenance\":\"caller-supplied-unverified\",\"schema\":\"qryptpath-ssh-evidence-v1\",\"sha256\":\"6eae124cbf33186d79a019c292ca9948e63f3eb6f26cca20695cb142b011cae1\",\"source\":\"capability\",\"tenant\":\"lab\"}],\"max_age_seconds\":86400,\"migration_authorized\":false,\"schema\":\"qryptpath-ssh-evidence-v1\",\"tenant\":\"lab\"}"
+      },
+      {
+        "name": "qryptpath:ssh-inventory-sha256",
+        "value": "90623a275b247c11c923fd818e3f9a9f5ac3cb4a3f831c502750970e5992bfca"
+      }
+    ],
+    "tools": {
+      "components": [
+        {
+          "name": "QryptPath",
+          "type": "application"
+        }
+      ]
+    }
+  },
+  "specVersion": "1.6",
+  "version": 1
+}
