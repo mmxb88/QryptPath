@@ -39,6 +39,7 @@ QryptPath helps IT teams and MSPs identify cryptographic mechanisms, understand 
 
 - [Qualification and limits](docs/release-candidate-01/QUALIFICATION.md) · [Source packet checksums](docs/release-candidate-01/SHA256SUMS.txt)
 - [Native TLS evidence](docs/TLS-EVIDENCE-05.md) · [Offline certificate revocation](docs/PKI-EVIDENCE-02-CRL.md) · [Signed offline AD CS import](docs/ADCS-SIGNED-IMPORT-01.md) · [Migration priorities](docs/PQC-MIGRATION-01.md)
+- Advanced lab scope / Périmètres de laboratoire : [TLS session comparison](docs/TLS-EVIDENCE-06.md) · [PKI revocation coverage](docs/PKI-EVIDENCE-03.md) · [AD CS signed continuity](docs/ADCS-EVIDENCE-02.md) · [Migration scenario comparison](docs/PQC-MIGRATION-SCENARIOS.md)
 - [Version history](docs/QRYPTPATH-HISTORY-REVIEW.md) · [Security disclosure](SECURITY.md)
 
 Founded by Maher Daoud-Brikci. Source code is under the [MIT License](LICENSE); dependency licenses and redistribution are assessed separately.

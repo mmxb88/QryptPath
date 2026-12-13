@@ -36,8 +36,20 @@ def _date(obj, attribute):
 
 
 def check_leaf_crl(raw, now, workspace, call, verify_args, issuer_sha256):
-    """Run native validation again with a single explicit, full direct leaf CRL."""
-    record = {"scope": "server-leaf-only", "source": "explicit-offline-lab-crl",
+    return _check_crl(raw, now, workspace, call, verify_args, issuer_sha256, intermediate=False)
+
+
+def check_intermediate_crl(raw, now, workspace, call, verify_args, issuer_sha256):
+    return _check_crl(raw, now, workspace, call, verify_args, issuer_sha256, intermediate=True)
+
+
+def _check_crl(raw, now, workspace, call, verify_args, issuer_sha256, *, intermediate):
+    """Run OpenSSL leaf-style revocation validation against exactly one target."""
+    target = "candidate-1.pem" if intermediate else "candidate-0.pem"
+    crl_name = "candidate-intermediate.crl" if intermediate else "candidate-leaf.crl"
+    depths = [b"0", b"1"] if intermediate else [b"0", b"1", b"2"]
+    scope = "intermediate-only" if intermediate else "server-leaf-only"
+    record = {"scope": scope, "source": "explicit-offline-lab-crl",
               "issuer_candidate_sha256": issuer_sha256, "crl_sha256": None,
               "signature_verified": False, "status": "unknown", "reason": None}
     if raw is None:
@@ -76,11 +88,11 @@ def check_leaf_crl(raw, now, workspace, call, verify_args, issuer_sha256):
     record["crl_sha256"] = hashlib.sha256(der).hexdigest()
     if not last <= now < nxt:
         return record | {"reason": "crl-freshness-refused"}
-    (workspace / "candidate-leaf.crl").write_bytes(_pem_crl(der))
-    checked = call([*verify_args, "-crl_check", "-CRLfile", "candidate-leaf.crl",
-                    "-show_chain", "candidate-0.pem"], workspace)
+    (workspace / crl_name).write_bytes(_pem_crl(der))
+    checked = call([*verify_args, "-crl_check", "-CRLfile", crl_name,
+                    "-show_chain", target], workspace)
     native_error = VERIFY_ERROR.search(checked.stderr)
-    if checked.returncode == 0 and re.findall(rb"(?m)^depth=([0-9]+):", checked.stdout) == [b"0", b"1", b"2"]:
+    if checked.returncode == 0 and re.findall(rb"(?m)^depth=([0-9]+):", checked.stdout) == depths:
         status = "not-listed-in-verified-lab-crl"
     elif checked.returncode != 0 and native_error and native_error.groups() == (b"23", b"0"):
         status = "revoked-in-verified-lab-crl"

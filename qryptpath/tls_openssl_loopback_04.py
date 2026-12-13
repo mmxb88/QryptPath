@@ -9,6 +9,7 @@ import sys
 import tempfile
 import time
 from datetime import datetime, timezone
+from uuid import uuid4
 
 from .ssh_evidence_v1 import identifier
 from .tls_loopback_evidence_03 import PEM, SHA
@@ -36,7 +37,9 @@ SIGNATURES = {
     0x080a: "rsa_pss_pss_sha384", 0x080b: "rsa_pss_pss_sha512",
 }
 MLDSA44 = 0x0904  # IANA TLS SignatureScheme registry, separate from certificate OID
-MLDSA44_BYTES = 2420
+MLDSA65 = 0x0905
+MLDSA_LENGTHS = {MLDSA44: 2420, MLDSA65: 3309}
+SIGNATURES.update({MLDSA44: "mldsa44", MLDSA65: "mldsa65"})
 CIPHERS = {0x1301: "TLS_AES_128_GCM_SHA256", 0x1302: "TLS_AES_256_GCM_SHA384",
            0x1303: "TLS_CHACHA20_POLY1305_SHA256", 0x1304: "TLS_AES_128_CCM_SHA256",
            0x1305: "TLS_AES_128_CCM_8_SHA256"}
@@ -95,17 +98,27 @@ def _hello(body):
 def _certificates(body):
     if len(body) < 8 or body[0] != 0 or _number(body[1:4]) != len(body)-4:
         raise ValueError("invalid TLS certificate list")
-    size = _number(body[4:7])
-    if size <= 0 or 7 + size + 2 > len(body):
-        raise ValueError("invalid TLS leaf certificate")
-    leaf = body[7:7+size]
+    certs, n = [], 4
+    while n < len(body):
+        if len(certs) >= 8 or n+3 > len(body):
+            raise ValueError("oversize or truncated TLS certificate list")
+        size = _number(body[n:n+3])
+        n += 3
+        end = n + size
+        if size <= 0 or end + 2 > len(body):
+            raise ValueError("invalid presented TLS certificate")
+        certs.append(body[n:end])
+        n = end + 2 + _number(body[end:end+2])
+        if n > len(body):
+            raise ValueError("truncated TLS certificate extensions")
+    leaf = certs[0]
     oid = None
     try:
         from cryptography import x509
         oid = x509.load_der_x509_certificate(leaf).signature_algorithm_oid.dotted_string
     except (ImportError, ValueError):
         pass
-    return hashlib.sha256(leaf).hexdigest(), oid
+    return [hashlib.sha256(cert).hexdigest() for cert in certs], oid
 
 
 def _certificate_verify(message):
@@ -114,10 +127,9 @@ def _certificate_verify(message):
     signature_id = _number(message[:2])
     name = SIGNATURES.get(signature_id)
     classification = "classical-signature-observed" if name is not None else "unknown"
-    if signature_id == MLDSA44:
-        if len(message)-4 != MLDSA44_BYTES:
-            raise ValueError("invalid ML-DSA-44 signature length")
-        name = "mldsa44"
+    if signature_id in MLDSA_LENGTHS:
+        if len(message)-4 != MLDSA_LENGTHS[signature_id]:
+            raise ValueError("invalid ML-DSA signature length")
         classification = "post-quantum-signature-observed"
     return {"handshake_signature_id": signature_id, "handshake_signature": name,
             "handshake_signature_classification": classification}
@@ -136,12 +148,13 @@ def _parse(trace):
     signature = _certificate_verify(_message(trace, "CertificateVerify", 15))
     if len(_message(trace, "Finished", 20)) not in (32, 48):
         raise ValueError("invalid server Finished")
-    leaf_sha, leaf_oid = _certificates(_message(trace, "Certificate", 11))
+    presented_chain, leaf_oid = _certificates(_message(trace, "Certificate", 11))
     group, classification = GROUPS.get(group_id, (None, "unknown"))
     return {"protocol": "TLSv1.3", "cipher_suite": cipher, "group_id": group_id,
             "group": group, "group_classification": classification,
             **signature,
-            "leaf_sha256": leaf_sha, "leaf_certificate_signature_oid": leaf_oid}
+            "leaf_sha256": presented_chain[0], "leaf_certificate_signature_oid": leaf_oid,
+            "peer_presented_certificate_sha256": presented_chain}
 
 
 def _command(args, *, timeout):
@@ -204,10 +217,22 @@ def observe_openssl(tenant, asset, context, host, port, ca_pem, expected_ca_sha2
                           "-no-CApath", "-no-CAstore", "-brief",
                           "-msg", "-no_ign_eof", "-no-interactive"], timeout=5)
         parsed = _parse(trace)
-    return {"schema": SCHEMA, "tenant": tenant, "asset": asset, "context": context,
+    report = {"schema": SCHEMA, "tenant": tenant, "asset": asset, "context": context,
             "source": "same-connection-openssl-handshake", "runtime": version,
             "endpoint": {"host": host, "port": port},
             "observed_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "ca_sha256": anchor, "validation": "runtime-chain-ip-and-validity",
             "verified_chain_sha256": None, **parsed, "revocation_assessed": False,
             "pqc_assurance": False, "migration_authorized": False}
+    report["capture_id"] = uuid4().hex
+    report["witness_coverage"] = {
+        "group": "serverhello-key-share",
+        "handshake_signature": "certificateverify",
+        "certificate_signature": ("presented-leaf-der" if parsed["leaf_certificate_signature_oid"]
+                                  else "not-observed"),
+        "certificate_issuer_identity": "not-exported-by-provider",
+        "presented_certificate_list": "wire-only-not-verified-path-membership",
+        "verification": "pinned-ca-ip-time-of-local-connection",
+    }
+    from .tls_session_comparison_06 import content_digest
+    return report | {"capture_sha256": content_digest(report)}

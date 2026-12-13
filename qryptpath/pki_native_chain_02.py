@@ -110,7 +110,7 @@ def _cert_metadata(der):
         return None, None, None
 
 
-def verify(leaf, intermediate, root, *, root_sha256, hostname, leaf_crl=None, authorized=False):
+def verify(leaf, intermediate, root, *, root_sha256, hostname, leaf_crl=None, intermediate_crl=None, authorized=False):
     """Verify one exact three-certificate HTTPS server path, without network or system roots."""
     if authorized is not True:
         raise PermissionError("explicit offline verification consent required")
@@ -143,8 +143,31 @@ def verify(leaf, intermediate, root, *, root_sha256, hostname, leaf_crl=None, au
         depth = re.findall(rb"(?m)^depth=([0-9]+):", attempt.stdout)
         if depth != [b"0", b"1", b"2"]:
             raise ChainRefused()
-        from .pki_leaf_crl import check_leaf_crl
+        from .pki_leaf_crl import check_intermediate_crl, check_leaf_crl
         revocation = check_leaf_crl(leaf_crl, now, tmp, _call, verify_args, hashes[1])
+        # The server path was already verified for TLS server usage above. Now
+        # target the exact intermediate as the end certificate for its own
+        # revocation check, under the same pinned root, not the default store.
+        intermediate_args = ["verify", "-no-CAfile", "-no-CApath", "-no-CAstore",
+                             "-trusted", "candidate-2.pem", "-x509_strict", "-check_ss_sig",
+                             "-auth_level", "2", "-attime", str(int(now.timestamp()))]
+        issuer_revocation = check_intermediate_crl(intermediate_crl, now, tmp, _call,
+                                                     intermediate_args, hashes[2])
+    covered = sum(check["signature_verified"] for check in (revocation, issuer_revocation))
+    leaf_digest = revocation["crl_sha256"]
+    intermediate_digest = issuer_revocation["crl_sha256"]
+    distinct_sources = bool(leaf_digest and intermediate_digest and leaf_digest != intermediate_digest)
+    if covered == 2 and not distinct_sources:
+        covered = 1
+    if any(check["status"] == "revoked-in-verified-lab-crl" for check in (revocation, issuer_revocation)):
+        path_status = "revoked-certificate-present"
+    elif covered == 2:
+        path_status = "both-unlisted-in-verified-lab-crls"
+    else:
+        path_status = "unknown"
+    path_revocation = {"status": path_status, "checked_certificates": covered,
+                       "scope": "leaf-and-intermediate-only", "pinned_root": "not-assessed-as-trust-anchor",
+                       "intermediate": issuer_revocation, "distinct_sources": distinct_sources}
     result = []
     for role, der, fp in zip(("leaf", "intermediate", "pinned-root"), certs, hashes):
         sig, start, end = _cert_metadata(der)
@@ -154,5 +177,5 @@ def verify(leaf, intermediate, root, *, root_sha256, hostname, leaf_crl=None, au
             "purpose": "sslserver", "provider": f"OpenSSL {match[1]}", "hostname": hostname,
             "verified_at": now.isoformat(), "chain_verified": True,
             "trust_scope": "only-explicit-lab-root", "revocation": "not-checked" if leaf_crl is None else revocation["status"],
-            "revocation_check": revocation,
+            "revocation_check": revocation, "path_revocation": path_revocation,
             "negotiated_tls_signature": None, "migration_authorized": False}

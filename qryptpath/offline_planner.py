@@ -157,7 +157,7 @@ class PlanningSession:
         self._source = (raw, fmt, tenant, tuple(horizon), delimiter)
         return copy.deepcopy(report)
 
-    def verify_pki_lab(self, asset_ids, certificates, *, root_sha256, hostname, leaf_crl=None, authorized=False):
+    def verify_pki_lab(self, asset_ids, certificates, *, root_sha256, hostname, leaf_crl=None, intermediate_crl=None, authorized=False):
         """Verify one scoped lab path without rewriting inventory dependencies."""
         self._pki_lab = None
         if authorized is not True:
@@ -175,7 +175,8 @@ class PlanningSession:
                        for subject, issuer in zip(asset_ids, asset_ids[1:]))):
             raise ValueError("certificate path outside declared inventory dependencies")
         from .pki_native_chain_02 import verify
-        proof = verify(*certificates, root_sha256=root_sha256, hostname=hostname, leaf_crl=leaf_crl, authorized=True)
+        proof = verify(*certificates, root_sha256=root_sha256, hostname=hostname,
+                       leaf_crl=leaf_crl, intermediate_crl=intermediate_crl, authorized=True)
         evidence = {
             "tenant": analysis["tenant"], "inventory_sha256": self._report["source_sha256"],
             "declared_asset_bindings": [
@@ -203,11 +204,13 @@ class PlanningSession:
         from .offline_cbom import build_cbom, prop
         from .offline_observation_register import ObservationRegister
         evidence = self._pki_lab[1]
-        revocation = evidence["native_verification"]["revocation_check"]
-        if revocation["signature_verified"]:
-            from datetime import datetime, timezone
-            now = datetime.now(timezone.utc)
-            if not datetime.fromisoformat(revocation["checked_at"]) <= now < datetime.fromisoformat(revocation["next_update"]):
+        native = evidence["native_verification"]
+        from datetime import datetime, timezone
+        now = datetime.now(timezone.utc)
+        for revocation in (native["revocation_check"], native["path_revocation"]["intermediate"]):
+            if revocation["signature_verified"] and not (
+                    datetime.fromisoformat(revocation["checked_at"]) <= now
+                    < datetime.fromisoformat(revocation["next_update"])):
                 raise ValueError("CRL evidence is no longer current")
         bom = build_cbom(ObservationRegister(evidence["tenant"]))
         bom["metadata"]["properties"].append(prop("pki-lab-verified-path-02", evidence))
@@ -225,6 +228,17 @@ class PlanningSession:
             raise ValueError("fresh analysis required")
         from .pki_evidence_01 import review
         return review(self._report, snapshot, mapping, as_of=as_of, warning_days=warning_days)
+
+    def compare_signed_adcs(self, baseline, candidate, public_key, expected_key_sha256,
+                            expected_baseline_sha256, *, as_of, max_age_seconds=86400, authorized=False):
+        """Compare declared AD CS evidence against an explicitly pinned baseline."""
+        if authorized is not True:
+            raise PermissionError("explicit authorization required")
+        if self._report is None:
+            raise ValueError("fresh analysis required")
+        from .adcs_continuity_02 import compare
+        return compare(self._report, baseline, candidate, public_key, expected_key_sha256,
+                       expected_baseline_sha256, as_of=as_of, max_age_seconds=max_age_seconds)
 
     def review_signed_adcs(self, publications, policies, manifest, signature, public_key,
                            expected_key_sha256, *, as_of, max_age_seconds=86400, authorized=False):
@@ -285,6 +299,16 @@ class PlanningSession:
         from .pqc_migration_01 import session_review
         return session_review(self, assumptions, **options)
 
+
+    def compare_pqc_migration(self, baseline, candidate, **options):
+        """Compare two scoped assumptions against one offline evidence review."""
+        from .pqc_scenario_01 import compare
+        return compare(self, baseline, candidate, **options)
+
+    def export_pqc_migration_comparison(self, baseline, candidate, **options):
+        """Return a canonical JSON export without writing it to disk."""
+        from .pqc_scenario_01 import export_comparison
+        return export_comparison(self, baseline, candidate, **options)
 
     def tls_lab_scope(self):
         if self._report is None:

@@ -53,13 +53,21 @@ def _estimates(report, assumptions, assets):
 def session_review(session, assumptions, *, as_of, tls=(), ssh=(), pki=None, adcs=None,
                    max_age_seconds=86400, authorized=False):
     """Validate raw evidence through the existing session review entry points."""
+    return _scenario_reviews(session, (assumptions,), as_of=as_of, tls=tls, ssh=ssh,
+                             pki=pki, adcs=adcs, max_age_seconds=max_age_seconds,
+                             authorized=authorized)[0]
+
+
+def _scenario_reviews(session, scenarios, *, as_of, tls=(), ssh=(), pki=None, adcs=None,
+                      max_age_seconds=86400, authorized=False):
     if authorized is not True:
         raise PermissionError("explicit migration review consent required")
     if session._report is None:
         raise ValueError("fresh analysis required")
     report = session._report
     assets = {r["id"]: r for r in report["analysis"]["assets"]}
-    estimates = _estimates(report, assumptions, assets)
+    validated = [(_estimates(report, assumptions, assets), _digest(assumptions))
+                 for assumptions in scenarios]
     now = timestamp(as_of)
     scoped = defaultdict(list)
     coverage = {}
@@ -127,6 +135,13 @@ def session_review(session, assumptions, *, as_of, tls=(), ssh=(), pki=None, adc
         for asset in ids:
             add(asset, kind, _digest(proof), "local-lab-only")
 
+    if session._report is not report:
+        raise ValueError("inventory analysis changed during migration review")
+    return [_build_review(report, assets, estimates, digest, scoped, coverage, as_of, now)
+            for estimates, digest in validated]
+
+
+def _build_review(report, assets, estimates, assumptions_digest, scoped, coverage, as_of, now):
     # The inventory parser provides topological order and rejects cycles. Only
     # approved inventory dependencies determine precedence; evidence adds no edges.
     rows, waves, deadlines = {}, defaultdict(list), {}
@@ -189,7 +204,7 @@ def session_review(session, assumptions, *, as_of, tls=(), ssh=(), pki=None, adc
         return (deadline is None, deadline or "", review_sort_key(assets[key]))
 
     return {"schema": SCHEMA, "tenant": report["analysis"]["tenant"],
-            "inventory_sha256": report["source_sha256"], "assumptions_sha256": _digest(assumptions),
+            "inventory_sha256": report["source_sha256"], "assumptions_sha256": assumptions_digest,
             "as_of": as_of, "coverage": coverage,
             "waves": [[rows[k] for k in sorted(waves[n], key=priority)] for n in sorted(waves)],
             "assurance": "offline-advisory-only", "migration_authorized": False,
