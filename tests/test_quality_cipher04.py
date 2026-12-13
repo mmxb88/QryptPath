@@ -85,6 +85,62 @@ class Cipher04(unittest.TestCase):
         self.assertEqual(self.ix.db.execute("PRAGMA user_version").fetchone(),(2,))
         self.assertTrue(self.ix.verify_integrity())
 
+    def test_encrypted_adapter_search_and_revocation(self):
+        from qryptpath.desktop_review_04 import Grant,ReviewModel
+        from qryptpath.desktop_cipher_backend_04 import CipherReviewBackend
+        self.ingest()
+        session=[Grant("scope","reviewer","session-1")]
+        backend=CipherReviewBackend(self.ix,lambda:session[0])
+        model=ReviewModel(backend,lambda:session[0])
+        rows=model.search("a"*64)
+        self.assertEqual(len(rows),1)
+        actions=model.decisions(rows[0]["oid"],"2026-12-13T20:00:00Z")
+        self.assertEqual(len(actions),1)
+        self.assertTrue(model.evidence(rows[0]["oid"],"2026-12-13T20:00:00Z",actions[0]["evidence"][0]["source"]))
+        session[0]=Grant("scope","reviewer","session-2")
+        with self.assertRaises(PermissionError):
+            model.more()
+        self.assertEqual(model.rows,[])
+        other=Grant("other","reviewer","session-3")
+        with self.assertRaises(PermissionError):
+            CipherReviewBackend(self.ix,lambda:other).search(other,"a"*64,"",0,10)
+
+    def test_live_tk_widget_with_encrypted_index(self):
+        if not os.environ.get("QRYPTPATH_TEST_TK"):
+            self.skipTest("real test display not configured")
+        import tkinter as tk
+        from tkinter import ttk
+        from qryptpath.desktop_review_04 import Grant,ReviewModel,attach_review
+        from qryptpath.desktop_cipher_backend_04 import CipherReviewBackend
+        self.ingest()
+        session=[Grant("scope","reviewer","session-1")]
+        root=tk.Tk()
+        self.addCleanup(root.destroy)
+        model=ReviewModel(CipherReviewBackend(self.ix,lambda:session[0]),lambda:session[0])
+        frame=attach_review(root,model,clock=lambda:"2026-12-13T20:00:00Z")
+        frame.pack()
+        root.update()
+        next(x for x in frame.winfo_children() if isinstance(x,ttk.Entry)).insert(0,"a"*64)
+        search=next(x for x in frame.winfo_children() if isinstance(x,ttk.Button) and x.cget("text")=="Rechercher")
+        search.invoke()
+        root.update()
+        views=[x for x in frame.winfo_children() if isinstance(x,ttk.Treeview)]
+        row=views[0].get_children()[0]
+        views[0].selection_set(row)
+        views[0].event_generate("<<TreeviewSelect>>")
+        root.update()
+        action=views[1].get_children()[0]
+        views[1].selection_set(action)
+        views[1].event_generate("<<TreeviewSelect>>")
+        root.update()
+        self.assertTrue(views[2].get_children())
+        self.assertEqual(views[0].item(row,"values")[1],"a"*64)
+        session[0]=Grant("other","reviewer","session-2")
+        search.invoke()
+        root.update()
+        self.assertFalse(views[0].get_children())
+        self.assertFalse(views[2].get_children())
+
     def test_scrypt_existing_kdf_domain_and_fresh_salt(self):
         a,b=secrets.token_bytes(16),secrets.token_bytes(16)
         p="synthetic quality test passphrase"

@@ -10,20 +10,34 @@ jobs:
   linux:
     if: github.repository == 'mmxb88/QryptPath' && github.ref == 'refs/heads/review/product-quality-linux'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 22
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
       - name: Isolated pinned SQLCipher driver
+        id: driver
         run: |
           set -euo pipefail
           python3.12 -V
           python3.12 -m venv --system-site-packages "$RUNNER_TEMP/qpcipher"
           printf '%s\n' 'sqlcipher3==0.6.5 --hash=sha256:fc60aa16b9fe676797cdfcb9988f0b7cc0fda1fe1b2d7fc31a8648c7c786ebf1' > "$RUNNER_TEMP/qp-wheel.txt"
           "$RUNNER_TEMP/qpcipher/bin/python" -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: --no-deps -r "$RUNNER_TEMP/qp-wheel.txt"
-      - name: Run native encrypted database and backup checks
-        run: PYTHONPATH=.:tests "$RUNNER_TEMP/qpcipher/bin/python" -B -m unittest -v test_quality_cipher04
+      - name: Prepare a real Tk display on the disposable runner
+        run: |
+          if ! command -v xvfb-run || ! python3.12 -c 'import tkinter'; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends xvfb xauth python3-tk
+          fi
+      - name: Run native encrypted database, backup and Tk checks
+        run: QRYPTPATH_TEST_TK=1 PYTHONPATH=.:tests xvfb-run -a "$RUNNER_TEMP/qpcipher/bin/python" -B -m unittest -v test_quality_cipher04
+      - name: Compare identical synthetic input on the same Linux runner
+        if: always() && steps.driver.outcome == 'success'
+        run: |
+          set -euo pipefail
+          export PYTHONPATH=.:tests
+          "$RUNNER_TEMP/qpcipher/bin/python" -B tests/mixed_index_04.py --temp-root "$RUNNER_TEMP" --records 1000000 --backend sqlite --seconds 60
+          "$RUNNER_TEMP/qpcipher/bin/python" -B tests/mixed_index_04.py --temp-root "$RUNNER_TEMP" --records 1000000 --backend cipher --factory quality04_factory:open_index --seconds 60
   windows-dpapi:
     if: github.repository == 'mmxb88/QryptPath' && github.ref == 'refs/heads/review/product-quality-linux'
     runs-on: windows-2022
