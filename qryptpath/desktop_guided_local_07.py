@@ -9,6 +9,17 @@ from .local_crypto_plan_ux02 import proposals
 
 LABEL = {
     "fr": dict(
+        save="Enregistrer le bilan", history="Historique",
+        confirm_save="Confirmer", discard_save="Ne pas enregistrer",
+        consent_save="Enregistrer la date et les totaux par source dans l’index chiffré de cette organisation ? Aucun détail d’actif ni export.",
+        persisted="Bilan enregistré dans l’index chiffré de cette organisation.",
+        previous="Précédent", latest="Dernier", no_history="Aucun bilan enregistré.",
+        one_history="Un seul bilan enregistré : aucune comparaison pour l’instant.",
+        no_counts="Inconnu", no_known_change="Inchangé", increased="Hausse",
+        decreased="Baisse", unchanged="Inchangé", change_unknown="Comparaison non établie",
+        history_note="Ces écarts décrivent la couverture du relevé. Ils ne mesurent pas la sécurité ni l’avancement d’une migration.",
+        save_error="L’enregistrement n’a pas été confirmé. Vérifiez l’historique avant de réessayer.",
+        history_error="L’historique chiffré n’est pas disponible pour cette session.",
         title="QryptPath | Analyse locale", bound="Lecture seule : Windows CurrentUser CA et LocalMachine Root ; sept fichiers système connus ; nombre d’entrées de désinstallation utilisateur et machine ; modules cryptographiques connus chargés dans QryptPath ; réglage Windows FIPS. Aucun nom d’application, autre processus, réseau, changement ni remédiation.",
         consent="Autoriser la lecture locale", analyze="Analyser", understand="Comprendre", plan="Planifier",
         cancel="Annuler", report="Voir le rapport", language="English", ready="Prêt. Autorisez la lecture, puis choisissez Analyser.",
@@ -45,6 +56,17 @@ LABEL = {
         packages="Paquets", libraries="Bibliothèques", processes="Processus", start="Démarrage",
         complete="Finalisation", finish="Finalisation", finished="Finalisation", inventory="Inventaire", progress="Progression"),
     "en": dict(
+        save="Save summary", history="History",
+        confirm_save="Confirm", discard_save="Do not save",
+        consent_save="Save the date and source totals in this organization's encrypted index? No asset details or export.",
+        persisted="Summary saved in this organization's encrypted index.",
+        previous="Previous", latest="Latest", no_history="No saved summaries.",
+        one_history="One saved summary: no comparison yet.",
+        no_counts="Unknown", no_known_change="No change", increased="Increase",
+        decreased="Decrease", unchanged="No change", change_unknown="Comparison unknown",
+        history_note="These differences describe inventory coverage, not security or migration progress.",
+        save_error="Saving was not confirmed. Check history before trying again.",
+        history_error="Encrypted history is unavailable for this session.",
         title="QryptPath | Local analysis", bound="Read-only: Windows CurrentUser CA and LocalMachine Root; seven known system files; user and machine uninstall-entry counts; known cryptographic modules loaded in QryptPath; Windows FIPS setting. No app names, other processes, network access, changes, or remediation.",
         consent="Authorize local reading", analyze="Analyze", understand="Understand", plan="Plan",
         cancel="Cancel", report="View report", language="Français", ready="Ready. Authorize local reading, then choose Analyze.",
@@ -174,11 +196,78 @@ def _extra_observations(document):
     return tuple((group, detail, value) for (group, detail), value in found.items())[:10]
 
 
+_HISTORY_KINDS = {
+    "current_user_ca": "certificate", "local_machine_root": "certificate",
+    "windows_system_files": "library", "windows_installed_apps": "application",
+    "qryptpath_process_modules": "loaded_library", "windows_runtime_configuration": "configuration",
+}
+
+
+def _history_payload(document):
+    """Keep aggregate provenance only, not observations, values, labels or scan identifiers."""
+    if document.get("schema") != "qryptpath-local-crypto-inventory-ux02":
+        raise ValueError("unsupported inventory summary")
+    coverage = document.get("coverage")
+    if type(coverage) is not list or not 1 <= len(coverage) <= len(_HISTORY_KINDS):
+        raise ValueError("invalid inventory aggregate count")
+    safe, seen = [], set()
+    for item in coverage:
+        if type(item) is not dict:
+            raise ValueError("invalid coverage record")
+        scope, kind, status, count = (item.get(k) for k in ("scope", "kind", "status", "count"))
+        if (type(scope) is not str or scope in seen or scope not in _HISTORY_KINDS or _HISTORY_KINDS[scope] != kind
+                or type(status) is not str or status not in STATES
+                or (count is not None and (type(count) is not int or not 0 <= count <= 65536))
+                or (status == "observed" and count is None)):
+            raise ValueError("invalid coverage aggregate")
+        seen.add(scope)
+        safe.append(dict(kind=kind, scope=scope, status=status,
+                         count=count if status == "observed" else None))
+    if seen not in ({"current_user_ca", "local_machine_root", "windows_system_files"}, _HISTORY_KINDS.keys()):
+        raise ValueError("incomplete history coverage")
+    return {"schema": "qryptpath-local-crypto-inventory-ux02", "coverage": safe}
+
+
+def _history_view(data, tr):
+    """Do not display labels or strings not constrained by the storage contract."""
+    items, changes = data["snapshots"], data["changes"]
+    if type(items) is not list or len(items) > 2 or type(changes) is not list or len(changes) > len(_HISTORY_KINDS):
+        raise ValueError("history outside view bounds")
+    lines = [tr("history"), "", tr("history_note")]
+    if not items:
+        return "\n".join((*lines, "", tr("no_history")))
+    if len(items) == 1:
+        lines.extend(("", tr("one_history")))
+    for i, item in enumerate(items):
+        at = item["created_utc"]
+        if type(at) is not str or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{8,18}Z", at):
+            raise ValueError("invalid history timestamp")
+        title = tr("latest" if i == 0 else "previous")
+        lines.extend(("", f"{title} : {at}"))
+        safe = _history_payload({"schema": "qryptpath-local-crypto-inventory-ux02",
+                                 "coverage": item["coverage"]})
+        for row in safe["coverage"]:
+            count = row["count"]
+            tail = f" ({count})" if count is not None else ""
+            lines.append(f'• {tr(row["scope"])} : {tr(row["status"])}{tail}')
+    for row in changes:
+        key, status, before, after = (row[k] for k in ("scope", "status", "before", "after"))
+        if key not in _HISTORY_KINDS or status not in ("increased", "decreased", "unchanged", "unknown"):
+            raise ValueError("invalid history comparison")
+        for value in before, after:
+            if value is not None and (type(value) is not int or not 0 <= value <= 65536):
+                raise ValueError("invalid compared count")
+        status = "change_unknown" if status == "unknown" or before is None or after is None else status
+        count = "" if status == "change_unknown" else f" ({before} → {after})"
+        lines.append(f"• {tr(key)} : {tr(status)}{count}")
+    return "\n".join(lines)
+
+
 def attach_guided_windows_local(parent, index, current_grant, *, language="fr"):
     """Application-provided trusted session and existing Windows encrypted index."""
     backend = WindowsRevocableReview(index, current_grant)
     try:
-        return _attach(parent, backend.scope, backend.close, language=language)
+        return _attach(parent, backend.scope, backend.close, language=language, history_backend=backend)
     except BaseException:
         backend.close()
         raise
@@ -189,7 +278,7 @@ def attach_guided_local(parent, *, current_grant, language="fr"):
     return _attach(parent, current_grant, lambda: None, language=language)
 
 
-def _attach(parent, current_grant, close_scope, *, language):
+def _attach(parent, current_grant, close_scope, *, language, history_backend=None):
     import tkinter as tk
     from tkinter import ttk
     from . import local_crypto_inventory_ux02 as collector
@@ -205,12 +294,13 @@ def _attach(parent, current_grant, close_scope, *, language):
     frame.columnconfigure(0, weight=1, uniform="control")
     frame.columnconfigure(1, weight=1, uniform="control")
     frame.columnconfigure(2, weight=1, uniform="control")
-    frame.rowconfigure(7, weight=1)
+    frame.rowconfigure(9, weight=1)
     textvar = tk.StringVar(frame)
     phase, locale = "ready", language
     approved, closed, destroyed = False, False, False
     token, queue, counts, details, timer, stage = None, None, None, None, None, None
     view = "understand"
+    snapshot, history, confirming = None, None, False
 
     def tr(key):
         return LABEL[locale][key]
@@ -223,6 +313,9 @@ def _attach(parent, current_grant, close_scope, *, language):
         out.configure(state="disabled")
 
     def render():
+        if view == "history":
+            display(_history_view(history, tr) if history is not None else "")
+            return
         if counts is None:
             display("")
             return
@@ -262,12 +355,21 @@ def _attach(parent, current_grant, close_scope, *, language):
         title.configure(text=tr("title"))
         bound.configure(text=tr("bound"))
         help_keys.configure(text=tr("keyboard"))
+        if history_backend is not None:
+            confirm_label.configure(text=tr("consent_save"))
+            for w in (confirm_label, controls["confirm_save"], controls["discard_save"]):
+                if confirming:
+                    w.grid()
+                else:
+                    w.grid_remove()
         for key, w in controls.items():
             label_key = "consent" if key == "authorize" else key
             w.configure(text=tr(label_key))
         enabled = ("language",)
         if not closed:
-            if not approved:
+            if confirming:
+                enabled += ("confirm_save", "discard_save")
+            elif not approved:
                 enabled += ("authorize",)
             elif token is not None:
                 if phase != "cancelling":
@@ -276,14 +378,19 @@ def _attach(parent, current_grant, close_scope, *, language):
                 enabled += ("analyze",)
                 if counts is not None:
                     enabled += ("report", "understand", "plan")
+                if history_backend is not None:
+                    enabled += ("history",)
+                    if snapshot is not None and first.role == "admin":
+                        enabled += ("save",)
         for key, w in controls.items():
             w.configure(state="normal" if key in enabled else "disabled", takefocus=key in enabled)
         render()
 
     def revoke():
-        nonlocal closed, phase, counts, details, approved
+        nonlocal closed, phase, counts, details, approved, snapshot, history, confirming
         if not closed:
             closed, approved, counts, details, phase = True, False, None, None, "denied"
+            snapshot, history, confirming = None, None, False
             if token is not None:
                 token.set()
             progress.stop()
@@ -319,18 +426,25 @@ def _attach(parent, current_grant, close_scope, *, language):
         try:
             doc = collector.collect_local(authorized=True, extended=True, cancel=cancel_event, progress=step)
             plans = {lang: proposals(doc, language=lang)[:8] for lang in LABEL}
-            channel.put(("done", (_summary(doc), (_scopes(doc), _examples(doc), plans, _extra_observations(doc)))))
+            summary = None
+            if history_backend is not None and first.role == "admin":
+                try:
+                    summary = _history_payload(doc)
+                except ValueError:
+                    pass  # A malformed aggregate is not saved; read-only analysis still available.
+            channel.put(("done", (_summary(doc), (_scopes(doc), _examples(doc), plans, _extra_observations(doc)), summary)))
         except collector.InventoryCancelled:
             channel.put(("cancelled", None))
         except Exception:
             channel.put(("error", None))
 
     def analyze():
-        nonlocal token, queue, counts, details, phase, stage, view
+        nonlocal token, queue, counts, details, phase, stage, view, snapshot, history, confirming
         if token is not None or not approved or not valid():
             return
         token, queue = Event(), SimpleQueue()
         counts, details, view = None, None, "understand"
+        snapshot, history, confirming = None, None, False
         phase, stage = "running", None
         progress.start(70)
         redraw()
@@ -343,10 +457,11 @@ def _attach(parent, current_grant, close_scope, *, language):
             redraw()
 
     def cancel():
-        nonlocal phase, counts, details
+        nonlocal phase, counts, details, snapshot, history
         if token is not None and valid():
             token.set()
             phase, counts, details = "cancelling", None, None
+            snapshot, history = None, None
             redraw()
 
     def pick(mode):
@@ -354,6 +469,60 @@ def _attach(parent, current_grant, close_scope, *, language):
         if counts is not None and valid():
             view = mode
             render()
+            out.focus_set()
+
+    def open_confirmation():
+        nonlocal confirming
+        if history_backend is not None and first.role == "admin" and snapshot is not None and token is None and valid():
+            confirming = True
+            redraw()
+            controls["confirm_save"].focus_set()
+
+    def dismiss_confirmation():
+        nonlocal confirming
+        if confirming and valid():
+            confirming = False
+            redraw()
+            if snapshot is not None:
+                controls["save"].focus_set()
+
+    def show_history():
+        nonlocal history, view, phase
+        if history_backend is None or confirming or not approved or token is not None or not valid():
+            return
+        try:
+            data = history_backend.scan_summary_history(first)
+            _history_view(data, tr)  # Validate before placing it in UI state.
+        except Exception:
+            if valid():
+                history, view, phase = None, "history", "history_error"
+                redraw()
+            return
+        if valid():
+            history, view = data, "history"
+            phase = "done" if counts is not None else "armed"
+            redraw()
+            out.focus_set()
+
+    def confirm_save():
+        nonlocal confirming, snapshot, history, view, phase
+        if history_backend is None or first.role != "admin" or not confirming or snapshot is None or not valid():
+            return
+        payload, snapshot, confirming = snapshot, None, False
+        try:
+            history_backend.initialize_scan_history(first, consent=True)
+            if not valid():
+                return
+            data = history_backend.save_scan_summary(first, payload, consent=True)
+            _history_view(data, tr)
+        except Exception:
+            if valid():
+                history, view, phase = None, "report", "save_error"
+                redraw()
+            return
+        if valid():
+            history, view, phase = data, "history", "persisted"
+            redraw()
             out.focus_set()
 
     def language_click():
@@ -364,7 +533,7 @@ def _attach(parent, current_grant, close_scope, *, language):
         redraw()
 
     def poll():
-        nonlocal timer, token, queue, counts, details, phase, stage
+        nonlocal timer, token, queue, counts, details, phase, stage, snapshot
         if destroyed:
             return
         live = valid()
@@ -385,7 +554,7 @@ def _attach(parent, current_grant, close_scope, *, language):
                 if live and valid():
                     phase = ("cancelled" if was_cancelled or kind == "cancelled" else
                              ("done" if kind == "done" else "error"))
-                    counts, details = value if phase == "done" else (None, None)
+                    counts, details, snapshot = value if phase == "done" else (None, None, None)
                     redraw()
                     controls["report" if counts is not None else "analyze"].focus_set()
                 break
@@ -412,7 +581,10 @@ def _attach(parent, current_grant, close_scope, *, language):
     bound = ttk.Label(frame, name="bound", wraplength=660)
     bound.grid(row=1, column=0, columnspan=3, padx=3, pady=(5, 7), sticky="w")
     def escape(_):
-        cancel()
+        if confirming:
+            dismiss_confirmation()
+        else:
+            cancel()
         return "break"
 
     def next_focus(event):
@@ -428,12 +600,16 @@ def _attach(parent, current_grant, close_scope, *, language):
         return "break"
 
     controls = {}
-    for key, row, col, command in (
+    commands = (
         ("language", 0, 2, language_click), ("authorize", 2, 0, authorize),
         ("analyze", 2, 1, analyze), ("cancel", 2, 2, cancel),
         ("understand", 3, 0, lambda: pick("understand")),
         ("plan", 3, 1, lambda: pick("plan")), ("report", 3, 2, lambda: pick("report")),
-    ):
+    )
+    if history_backend is not None:
+        commands += (("save", 7, 0, open_confirmation), ("history", 7, 1, show_history),
+                     ("confirm_save", 10, 0, confirm_save), ("discard_save", 10, 1, dismiss_confirmation))
+    for key, row, col, command in commands:
         button = ttk.Button(frame, name=key, command=command, takefocus=True)
         button.grid(row=row, column=col, padx=3, pady=3, sticky="ew")
         def activate(_, w=button):
@@ -453,14 +629,18 @@ def _attach(parent, current_grant, close_scope, *, language):
     help_keys = ttk.Label(frame, name="help_keys", wraplength=660)
     help_keys.grid(row=6, column=0, columnspan=3, padx=3, sticky="w")
     out = tk.Text(frame, name="result", height=12, width=48, wrap="word", state="disabled", takefocus=1)
-    out.grid(row=7, column=0, columnspan=3, padx=3, sticky="nsew")
+    out.grid(row=9, column=0, columnspan=3, padx=3, sticky="nsew")
     scroll = ttk.Scrollbar(frame, command=out.yview, takefocus=False)
-    scroll.grid(row=7, column=3, sticky="ns")
+    scroll.grid(row=9, column=3, sticky="ns")
     out.configure(yscrollcommand=scroll.set)
     out.bind("<Escape>", escape)
     out.bind("<Tab>", next_focus)
     out.bind("<Shift-Tab>", prev_focus)
     out.bind("<ISO_Left_Tab>", prev_focus)
+
+    if history_backend is not None:
+        confirm_label = ttk.Label(frame, name="save_consent", wraplength=660)
+        confirm_label.grid(row=8, column=0, columnspan=3, padx=3, pady=4, sticky="w")
 
     def reflow(event):
         if event.widget is frame:
@@ -468,6 +648,8 @@ def _attach(parent, current_grant, close_scope, *, language):
             bound.configure(wraplength=width)
             status.configure(wraplength=width)
             help_keys.configure(wraplength=width)
+            if history_backend is not None:
+                confirm_label.configure(wraplength=width)
     frame.bind("<Configure>", reflow)
     frame.bind("<Escape>", escape)
     frame.bind("<Destroy>", dispose)

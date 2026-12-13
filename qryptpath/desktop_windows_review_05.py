@@ -3,9 +3,10 @@ from .desktop_cipher_backend_04 import CipherReviewBackend
 from .desktop_review_04 import ReviewModel
 from .quality_dashboard_03 import render
 from .quality_windows_index_05 import WindowsEncryptedQualityIndex
+from .scan_history_ux04 import ScanSummaryReview
 
-class WindowsRevocableReview(CipherReviewBackend):
-    """An externally-authenticated scope is checked before and after every read."""
+class WindowsRevocableReview(ScanSummaryReview, CipherReviewBackend):
+    """An externally-authenticated scope is checked before and after review operations."""
     def __init__(self, index, current_grant):
         if type(index) is not WindowsEncryptedQualityIndex or not callable(current_grant):
             raise PermissionError("Windows encrypted index and trusted session callback required")
