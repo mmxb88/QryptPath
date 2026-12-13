@@ -132,11 +132,13 @@ class PlanningSession:
         self._report = None
         self._source = None
         self._tls_lab = None
+        self._pki_lab = None
 
     def clear(self):
         self._report = None
         self._source = None
         self._tls_lab = None
+        self._pki_lab = None
 
     def analyze(self, path, horizon, tenant=None, *, authorized=False):
         self.clear()
@@ -155,6 +157,57 @@ class PlanningSession:
         self._source = (raw, fmt, tenant, tuple(horizon), delimiter)
         return copy.deepcopy(report)
 
+    def verify_pki_lab(self, asset_ids, certificates, *, root_sha256, hostname, authorized=False):
+        """Verify one scoped lab path without rewriting inventory dependencies."""
+        self._pki_lab = None
+        if authorized is not True:
+            raise PermissionError("explicit offline verification consent required")
+        if self._report is None:
+            raise ValueError("fresh analysis required")
+        if (type(asset_ids) not in (list, tuple) or len(asset_ids) != 3
+                or any(type(asset) is not str for asset in asset_ids) or len(set(asset_ids)) != 3
+                or type(certificates) not in (list, tuple) or len(certificates) != 3):
+            raise ValueError("three explicit ordered assets and certificates required")
+        analysis = self._report["analysis"]
+        assets = {row["id"]: row for row in analysis["assets"]}
+        if (any(asset not in assets for asset in asset_ids)
+                or any(issuer not in assets[subject]["depends_on"]
+                       for subject, issuer in zip(asset_ids, asset_ids[1:]))):
+            raise ValueError("certificate path outside declared inventory dependencies")
+        from .pki_native_chain_02 import verify
+        proof = verify(*certificates, root_sha256=root_sha256, hostname=hostname, authorized=True)
+        evidence = {
+            "tenant": analysis["tenant"], "inventory_sha256": self._report["source_sha256"],
+            "declared_asset_bindings": [
+                {"asset": asset, "certificate_sha256": cert["sha256"]}
+                for asset, cert in zip(asset_ids, proof["chain"])
+            ],
+            "declared_inventory_edges": [
+                {"asset": subject, "depends_on": issuer}
+                for subject, issuer in zip(asset_ids, asset_ids[1:])
+            ],
+            "deployed_binding_verified": False, "native_verification": proof,
+        }
+        self._pki_lab = (self._report, evidence, time.monotonic() + 300)
+        return copy.deepcopy(evidence)
+
+    def export_pki_lab(self, path, *, plaintext_confirmed=False):
+        if plaintext_confirmed is not True:
+            raise PermissionError("explicit plaintext export confirmation required")
+        if (self._pki_lab is None or self._pki_lab[0] is not self._report
+                or time.monotonic() > self._pki_lab[2]):
+            raise ValueError("current scoped PKI verification required")
+        from .offline_cbom import build_cbom, prop
+        from .offline_observation_register import ObservationRegister
+        evidence = self._pki_lab[1]
+        bom = build_cbom(ObservationRegister(evidence["tenant"]))
+        bom["metadata"]["properties"].append(prop("pki-lab-verified-path-02", evidence))
+        path = Path(path)
+        if path.suffix.lower() != ".json":
+            raise ValueError("JSON output required")
+        publish_report(path, (json.dumps(bom, ensure_ascii=True, sort_keys=True, indent=2)+"\n").encode())
+
+
     def review_pki(self, snapshot, mapping, *, as_of, warning_days=30, authorized=False):
         """Review certificate evidence separately from migration decisions."""
         if authorized is not True:
@@ -163,6 +216,16 @@ class PlanningSession:
             raise ValueError("fresh analysis required")
         from .pki_evidence_01 import review
         return review(self._report, snapshot, mapping, as_of=as_of, warning_days=warning_days)
+
+    def review_adcs(self, publications, policies, scope, *, as_of, max_age_seconds=86400, authorized=False):
+        """Review declared CA/template publications without changing the plan."""
+        if authorized is not True:
+            raise PermissionError("explicit authorization required")
+        if self._report is None:
+            raise ValueError("fresh analysis required")
+        from .adcs_evidence_01 import review
+        return review(self._report, publications, policies, scope, as_of=as_of,
+                      max_age_seconds=max_age_seconds)
 
     def review_ssh(self, records, *, as_of, max_age_seconds, authorized=False):
         """Return a companion review without changing the plan or saved project."""
