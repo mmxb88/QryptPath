@@ -142,7 +142,7 @@ def fixture(admin_secret, client_secret, password):
     for cid in (SOURCE, SHORT, "qp-wrong-aud"):
         clients.append({"clientId":cid, "protocol":"openid-connect", "enabled":True,
                         "publicClient":True, "standardFlowEnabled":False,"directAccessGrantsEnabled":True,
-                        "fullScopeAllowed":True,"defaultClientScopes":["roles"],
+                        "fullScopeAllowed":True,"defaultClientScopes":["basic","roles"],
                         "attributes":{"access.token.lifespan":"8"} if cid == SHORT else {},
                         "protocolMappers":[org,roles] if cid == "qp-wrong-aud" else [org,roles,mapper]})
     ids = {"alice":"eeeeeeee-0000-4000-8000-000000000001", "bob":"eeeeeeee-0000-4000-8000-000000000002"}
