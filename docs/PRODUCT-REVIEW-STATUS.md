@@ -12,3 +12,9 @@ La provenance Git identifie des sources. Un SHA-256 vérifie des octets. Seule u
 La [revue des preuves SSH](https://github.com/mmxb88/QryptPath/blob/af3ca152cc8eb01f7e1c69bd726691cf3d02935c/docs/SSH-DESKTOP-01.md) est accessible dans le Desktop de la branche de revue. Elle n’est pas incluse dans le ZIP pilote ni dans le Setup basé sur `672318b`. Le banc graphique utilise un fichier local de démonstration : il ne lance pas SSH et n’atteste aucune négociation distante.
 
 [Offline SSH evidence review](https://github.com/mmxb88/QryptPath/blob/af3ca152cc8eb01f7e1c69bd726691cf3d02935c/docs/SSH-DESKTOP-01.md) is in the Desktop review branch. It is not part of the pilot ZIP or the installer built from `672318b`. The native GUI test uses a local sample and does not attest to a remote negotiation.
+
+## Dernier assemblage privé / Latest private assembly
+
+Le candidat [af3ca15](https://github.com/mmxb88/QryptPath/commit/af3ca152cc8eb01f7e1c69bd726691cf3d02935c) inclut les preuves SSH hors ligne. Sur Windows de laboratoire, l’application réellement installée a réussi les suites de 116 régressions, 32 contrôles ciblés et 20 contrôles SSH. Le Setup embarque Python 3.14.11 et Tk 9.0.5. Il reste non signé et non proposé au téléchargement; Windows vierge et redistribution à qualifier.
+
+The af3ca15 candidate includes offline SSH evidence review. The installed Windows lab app passed the 116-test regression suite, 32 focused checks and 20 SSH checks. The new installer is unsigned and not available for download. Clean Windows and redistribution remain open. [Source build scope](https://github.com/mmxb88/QryptPath/blob/763b1f2bf72584c9230032a5e6f3c613a6ab5c18/packaging/windows/desktop-setup-01/README.md).
