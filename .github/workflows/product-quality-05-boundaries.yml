@@ -1,0 +1,33 @@
+name: QryptPath native identity and interoperability boundaries 05
+on:
+  push:
+    branches: [review/product-quality-05]
+    paths: [.github/workflows/product-quality-05-boundaries.yml, tests/keycloak_lab_05.py, 'tests/quality05_cbom/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  keycloak:
+    if: github.repository == 'mmxb88/QryptPath' && github.ref == 'refs/heads/review/product-quality-05'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Two isolated organizations with actual Keycloak on loopback
+        run: python3 -B tests/keycloak_lab_05.py
+  cbomkit:
+    if: github.repository == 'mmxb88/QryptPath' && github.ref == 'refs/heads/review/product-quality-05'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check native import and updates on private CBOMkit only
+        run: |
+          set -euo pipefail
+          testdir="$(mktemp -d "$RUNNER_TEMP/qp05-cbom.XXXXXX")"
+          PYTHONPATH=. python3 -B tests/quality05_cbom/generate.py "$testdir"
+          bash tests/quality05_cbom/import.sh "$testdir"
