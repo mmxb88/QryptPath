@@ -1,6 +1,7 @@
 """Native Windows Tk + OpenSSL PKI desktop qualification with disposable lab certs."""
 import hashlib
 import json
+import sys
 import tempfile
 import tkinter as tk
 from pathlib import Path
@@ -27,7 +28,7 @@ def set_field(root, form, name, value):
     root.setvar(str(variable), value)
 
 
-def run():
+def run(*, with_crl=False):
     refusing("relative.pem")
     refusing(r"\\server\share\certificate.pem")
     refusing(r"\\?\C:\file.pem")
@@ -94,6 +95,25 @@ def run():
             assert evidence["tenant"] == "local-lab" and evidence["native_verification"]["chain_verified"] is True
             assert evidence["native_verification"]["revocation"] == "not-checked"
             assert evidence["deployed_binding_verified"] is False
+            if with_crl:
+                from test_pki_leaf_crl import make_crl
+                crl_path = work / "listed.crl"
+                crl_path.write_bytes(make_crl(work, "gui", listed=True))
+                with patch.object(filedialog, "askopenfilename", return_value=str(crl_path)):
+                    form.nametowidget("crl_actions.choose_crl").invoke()
+                assert export.instate(["disabled"])
+                set_field(root, form, "consent", True)
+                verify.invoke()
+                assert not export.instate(["disabled"]), root.getvar(status_var)
+                assert "r\u00e9voqu\u00e9 dans la CRL locale" in root.getvar(status_var)
+                out = work / "revoked-annex.json"
+                with patch.object(messagebox, "askyesno", return_value=True), patch.object(
+                        filedialog, "asksaveasfilename", return_value=str(out)):
+                    export.invoke()
+                props = {p["name"]: p["value"] for p in json.loads(out.read_bytes())["metadata"]["properties"]}
+                crl_proof = json.loads(props["qryptpath:pki-lab-verified-path-02"])["native_verification"]
+                assert crl_proof["revocation"] == "revoked-in-verified-lab-crl"
+                print("PKI02_CRL_DESKTOP_OK selected_offline_crl=true signed_revocation=true cbom=true")
             set_field(root, form, "hostname", "other.test")
             assert export.instate(["disabled"]) and desktop.session._pki_lab is None
             set_field(root, form, "hostname", "service.test")
@@ -114,4 +134,4 @@ def run():
 
 
 if __name__ == "__main__":
-    run()
+    run(with_crl="--with-crl" in sys.argv[1:])

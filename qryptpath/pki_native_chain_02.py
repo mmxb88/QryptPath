@@ -110,7 +110,7 @@ def _cert_metadata(der):
         return None, None, None
 
 
-def verify(leaf, intermediate, root, *, root_sha256, hostname, authorized=False):
+def verify(leaf, intermediate, root, *, root_sha256, hostname, leaf_crl=None, authorized=False):
     """Verify one exact three-certificate HTTPS server path, without network or system roots."""
     if authorized is not True:
         raise PermissionError("explicit offline verification consent required")
@@ -131,17 +131,20 @@ def verify(leaf, intermediate, root, *, root_sha256, hostname, authorized=False)
             raise OSError("OpenSSL 3 required")
         for i, der in enumerate(certs):
             (tmp / f"candidate-{i}.pem").write_bytes(_pem(der))
-        attempt = _call(["verify", "-no-CAfile", "-no-CApath", "-no-CAstore",
+        verify_args = ["verify", "-no-CAfile", "-no-CApath", "-no-CAstore",
                          "-trusted", "candidate-2.pem", "-untrusted", "candidate-1.pem",
                          "-x509_strict", "-check_ss_sig", "-purpose", "sslserver", "-auth_level", "2",
                          "-verify_hostname", hostname, "-attime", str(int(now.timestamp())),
-                         "-show_chain", "candidate-0.pem"], tmp)
+                         ]
+        attempt = _call([*verify_args, "-show_chain", "candidate-0.pem"], tmp)
         if attempt.returncode != 0:
             error = ERROR.search(attempt.stderr)
             raise ChainRefused(*(int(i) for i in error.groups())) if error else ChainRefused()
         depth = re.findall(rb"(?m)^depth=([0-9]+):", attempt.stdout)
         if depth != [b"0", b"1", b"2"]:
             raise ChainRefused()
+        from .pki_leaf_crl import check_leaf_crl
+        revocation = check_leaf_crl(leaf_crl, now, tmp, _call, verify_args, hashes[1])
     result = []
     for role, der, fp in zip(("leaf", "intermediate", "pinned-root"), certs, hashes):
         sig, start, end = _cert_metadata(der)
@@ -150,5 +153,6 @@ def verify(leaf, intermediate, root, *, root_sha256, hostname, authorized=False)
     return {"schema": "qryptpath-pki-native-chain-02", "chain": result,
             "purpose": "sslserver", "provider": f"OpenSSL {match[1]}", "hostname": hostname,
             "verified_at": now.isoformat(), "chain_verified": True,
-            "trust_scope": "only-explicit-lab-root", "revocation": "not-checked",
+            "trust_scope": "only-explicit-lab-root", "revocation": "not-checked" if leaf_crl is None else revocation["status"],
+            "revocation_check": revocation,
             "negotiated_tls_signature": None, "migration_authorized": False}

@@ -157,7 +157,7 @@ class PlanningSession:
         self._source = (raw, fmt, tenant, tuple(horizon), delimiter)
         return copy.deepcopy(report)
 
-    def verify_pki_lab(self, asset_ids, certificates, *, root_sha256, hostname, authorized=False):
+    def verify_pki_lab(self, asset_ids, certificates, *, root_sha256, hostname, leaf_crl=None, authorized=False):
         """Verify one scoped lab path without rewriting inventory dependencies."""
         self._pki_lab = None
         if authorized is not True:
@@ -175,7 +175,7 @@ class PlanningSession:
                        for subject, issuer in zip(asset_ids, asset_ids[1:]))):
             raise ValueError("certificate path outside declared inventory dependencies")
         from .pki_native_chain_02 import verify
-        proof = verify(*certificates, root_sha256=root_sha256, hostname=hostname, authorized=True)
+        proof = verify(*certificates, root_sha256=root_sha256, hostname=hostname, leaf_crl=leaf_crl, authorized=True)
         evidence = {
             "tenant": analysis["tenant"], "inventory_sha256": self._report["source_sha256"],
             "declared_asset_bindings": [
@@ -203,6 +203,12 @@ class PlanningSession:
         from .offline_cbom import build_cbom, prop
         from .offline_observation_register import ObservationRegister
         evidence = self._pki_lab[1]
+        revocation = evidence["native_verification"]["revocation_check"]
+        if revocation["signature_verified"]:
+            from datetime import datetime, timezone
+            now = datetime.now(timezone.utc)
+            if not datetime.fromisoformat(revocation["checked_at"]) <= now < datetime.fromisoformat(revocation["next_update"]):
+                raise ValueError("CRL evidence is no longer current")
         bom = build_cbom(ObservationRegister(evidence["tenant"]))
         bom["metadata"]["properties"].append(prop("pki-lab-verified-path-02", evidence))
         path = Path(path)
@@ -272,6 +278,12 @@ class PlanningSession:
         return result | {"inventory_sha256": self._report["source_sha256"],
                          "linked_contexts": linked,
                          "unlinked_contexts": [c for c in contexts if c["asset"] not in assets]}
+
+
+    def plan_pqc_migration(self, assumptions, **options):
+        """Build dependency-first advisory waves without changing plan or inventory."""
+        from .pqc_migration_01 import session_review
+        return session_review(self, assumptions, **options)
 
 
     def tls_lab_scope(self):
