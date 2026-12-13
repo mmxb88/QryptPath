@@ -277,7 +277,7 @@ def _attach(parent, current_grant, close_scope, *, language):
                 if counts is not None:
                     enabled += ("report", "understand", "plan")
         for key, w in controls.items():
-            w.configure(state="normal" if key in enabled else "disabled")
+            w.configure(state="normal" if key in enabled else "disabled", takefocus=key in enabled)
         render()
 
     def revoke():
@@ -415,6 +415,18 @@ def _attach(parent, current_grant, close_scope, *, language):
         cancel()
         return "break"
 
+    def next_focus(event):
+        next_widget = event.widget.tk_focusNext()
+        if next_widget is not None:
+            next_widget.focus_set()
+        return "break"
+
+    def prev_focus(event):
+        prev_widget = event.widget.tk_focusPrev()
+        if prev_widget is not None:
+            prev_widget.focus_set()
+        return "break"
+
     controls = {}
     for key, row, col, command in (
         ("language", 0, 2, language_click), ("authorize", 2, 0, authorize),
@@ -430,6 +442,9 @@ def _attach(parent, current_grant, close_scope, *, language):
         for sequence in ("<Return>", "<KP_Enter>", "<space>"):
             button.bind(sequence, activate)
         button.bind("<Escape>", escape)
+        button.bind("<Tab>", next_focus)
+        button.bind("<Shift-Tab>", prev_focus)
+        button.bind("<ISO_Left_Tab>", prev_focus)
         controls[key] = button
     progress = ttk.Progressbar(frame, name="progress", mode="indeterminate", takefocus=False)
     progress.grid(row=4, column=0, columnspan=3, padx=3, pady=(5, 2), sticky="ew")
@@ -443,6 +458,9 @@ def _attach(parent, current_grant, close_scope, *, language):
     scroll.grid(row=7, column=3, sticky="ns")
     out.configure(yscrollcommand=scroll.set)
     out.bind("<Escape>", escape)
+    out.bind("<Tab>", next_focus)
+    out.bind("<Shift-Tab>", prev_focus)
+    out.bind("<ISO_Left_Tab>", prev_focus)
 
     def reflow(event):
         if event.widget is frame:
