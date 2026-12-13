@@ -42,13 +42,30 @@ def _free_target(path):
             raise FileExistsError("recovery destination or sidecar already exists")
 
 
+def _pragma_integer(row):
+    if row is None or len(row) != 1:
+        raise ValueError("missing recovery pragma")
+    value = row[0]
+    if type(value) is int and 0 <= value <= 2**31-1:
+        return value
+    # SQLCipher's Windows page-size pragma can return canonical decimal text.
+    if type(value) is str and re.fullmatch(r"0|[1-9][0-9]{0,9}", value):
+        number = int(value)
+        if number <= 2**31-1:
+            return number
+    raise ValueError("invalid recovery pragma")
+
+
 def _inventory(db):
-    if db.execute("PRAGMA main.page_size").fetchone()[0] * db.execute(
-        "PRAGMA main.page_count"
-    ).fetchone()[0] > _MAX_BYTES:
-        raise ValueError("recovery copy size exceeds laboratory limit")
+    page = _pragma_integer(db.execute("PRAGMA main.page_size").fetchone())
+    count = _pragma_integer(db.execute("PRAGMA main.page_count").fetchone())
+    version = _pragma_integer(db.execute("PRAGMA main.user_version").fetchone())
+    if page not in (512, 1024, 2048, 4096, 8192, 16384, 32768, 65536) or not count or page * count > _MAX_BYTES:
+        raise ValueError("invalid page size or recovery copy exceeds laboratory limit")
+    if version not in (1, 2):
+        raise ValueError("unsupported recovery schema")
     return (
-        db.execute("PRAGMA main.user_version").fetchone()[0],
+        version,
         tuple(db.execute("SELECT type,name,tbl_name,sql FROM main.sqlite_master "
                          "ORDER BY type,name")),
         tuple(db.execute("SELECT count(*) FROM main." + name).fetchone()[0] for name in _TABLES),
