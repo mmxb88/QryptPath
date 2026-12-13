@@ -1,0 +1,6 @@
+id,role,algorithm,duration_months,confidentiality_months,criticality,depends_on,evidence
+demo-root,signature,ECDSA-P256,8,,5,,fictional-certificate-authority
+demo-gateway,key-establishment,ECDH,4,120,5,demo-root,fictional-tls-gateway
+demo-archive,symmetric,AES-256,0,120,4,,fictional-archive
+demo-legacy,unknown,unknown,6,,4,demo-gateway,fictional-unknown-remote-interface
+demo-pqc-lab,key-establishment,ML-KEM-768,0,12,1,,fictional-pqc-lab

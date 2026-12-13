@@ -1,0 +1,13 @@
+{
+  "schema": "qryptpath-review-components-1",
+  "scope": "source evaluation packet only",
+  "setup_included": false,
+  "publisher_signature": "not assessed",
+  "items": [
+    {"name":"QryptPath source evaluation material","license":"MIT","evidence":"LICENSE","included":true},
+    {"name":"Fictional MSP inventory","license":"MIT","evidence":"examples/release-candidate-01/msp-fictional.csv","included":true},
+    {"name":"Windows CPython runtime","license":null,"status":"verify exact build and upstream notices before distribution","included":false},
+    {"name":"Tcl/Tk runtime","license":null,"status":"verify exact build and upstream notices before distribution","included":false},
+    {"name":"Python cryptographic dependencies and transitive binaries","license":null,"status":"verify each exact file/package and redistribution grant","included":false}
+  ]
+}
