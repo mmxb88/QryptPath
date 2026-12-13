@@ -22,7 +22,7 @@ def prop(name,value):
 def props_for(rows):
     return [prop("provenance","reported-unverified"),prop("observations",rows)]
 
-def build_cbom(register):
+def build_cbom(register, *, ssh_records=None, ssh_as_of=None, ssh_max_age_seconds=None, tls_records=None, tls_as_of=None, tls_max_age_seconds=None):
     if not isinstance(register,ObservationRegister):raise ValueError("validated register required")
     snapshot=register.snapshot()
     groups=correlate(register)["groups"]
@@ -78,15 +78,25 @@ def build_cbom(register):
         # Failed observations and AD CS policy declarations are metadata, not
         # cryptographic assets; retain in metadata, not fabricated components.
     declarations=[r for r in snapshot["rows"] if r["kind"] in ("adcs-template","tls-refused","application-unavailable")]
+    ssh_properties=[]
+    if ssh_records is not None:
+        from .ssh_evidence_v1 import review
+        ssh_properties.append(prop("ssh-evidence-v1",review(register.tenant,ssh_records,
+                                  as_of=ssh_as_of,max_age_seconds=ssh_max_age_seconds)))
+    tls_properties=[]
+    if tls_records is not None:
+        from .tls_evidence_v2 import review
+        tls_properties.append(prop("tls-evidence-v2",review(register.tenant,tls_records,
+                                  as_of=tls_as_of,max_age_seconds=tls_max_age_seconds)))
     return {"$schema":SCHEMA,"bomFormat":"CycloneDX","specVersion":"1.6","version":1,
             "metadata":{"tools":{"components":[{"type":"application","name":"QryptPath"}]},
                         "properties":[prop("tenant",register.tenant),prop("coverage","partial-reported-observations"),
                                       prop("evidence-verified","false"),prop("migration-authorized","false"),
-                                      prop("non-asset-observations",declarations)]},
+                                      prop("non-asset-observations",declarations)]+ssh_properties+tls_properties},
             "components":[out[k] for k in sorted(out)]}
 
-def export_cbom(register,path,*,plaintext_confirmed=False):
+def export_cbom(register,path,*,plaintext_confirmed=False,ssh_records=None,ssh_as_of=None,ssh_max_age_seconds=None,tls_records=None,tls_as_of=None,tls_max_age_seconds=None):
     if plaintext_confirmed is not True:raise PermissionError("explicit plaintext export consent required")
     path=Path(path)
     if path.suffix.lower()!=".json":raise ValueError("JSON output required")
-    publish_report(path,(json.dumps(build_cbom(register),ensure_ascii=True,sort_keys=True,indent=2)+"\n").encode())
+    publish_report(path,(json.dumps(build_cbom(register,ssh_records=ssh_records,ssh_as_of=ssh_as_of,ssh_max_age_seconds=ssh_max_age_seconds,tls_records=tls_records,tls_as_of=tls_as_of,tls_max_age_seconds=tls_max_age_seconds),ensure_ascii=True,sort_keys=True,indent=2)+"\n").encode())

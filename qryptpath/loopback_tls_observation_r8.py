@@ -14,6 +14,11 @@ def _refusal(reason):
 
 
 def observe_tls(host, port, ca_pem, *, protocol="TLSv1.3", authorized=False):
+    """Preserve the R8 report format and default lab policy."""
+    return _observe_tls(host, port, ca_pem, protocol=protocol, authorized=authorized, capture=None)
+
+
+def _observe_tls(host, port, ca_pem, *, protocol, authorized, capture):
     """Negotiate one verified TLS handshake without DNS or application data.
 
     Lab trust is explicit (never the system store), and identity is checked
@@ -55,9 +60,11 @@ def observe_tls(host, port, ca_pem, *, protocol="TLSv1.3", authorized=False):
                 leaf = conn.getpeercert(binary_form=True)
                 if not chain or not leaf or chain[0] != leaf or conn.version() != protocol:
                     return _refusal("negotiation_evidence_incomplete")
+                detail = {} if capture is None else {"observed_detail": capture(conn, leaf)}
                 return {
                     "schema": SCHEMA,
                     "state": "observed",
+                    **detail,
                     "protocol": conn.version(),
                     "cipher_suite": conn.cipher()[0],
                     "leaf_sha256": hashlib.sha256(leaf).hexdigest(),

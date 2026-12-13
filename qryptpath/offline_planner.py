@@ -131,10 +131,12 @@ class PlanningSession:
     def __init__(self):
         self._report = None
         self._source = None
+        self._tls_lab = None
 
     def clear(self):
         self._report = None
         self._source = None
+        self._tls_lab = None
 
     def analyze(self, path, horizon, tenant=None, *, authorized=False):
         self.clear()
@@ -152,6 +154,82 @@ class PlanningSession:
         self._report = report
         self._source = (raw, fmt, tenant, tuple(horizon), delimiter)
         return copy.deepcopy(report)
+
+    def review_ssh(self, records, *, as_of, max_age_seconds, authorized=False):
+        """Return a companion review without changing the plan or saved project."""
+        if authorized is not True:
+            raise PermissionError("explicit authorization required")
+        if self._report is None:
+            raise ValueError("fresh analysis required")
+        from .ssh_evidence_v1 import review
+        analysis = self._report["analysis"]
+        result = review(analysis["tenant"], records, as_of=as_of, max_age_seconds=max_age_seconds)
+        assets = {row["id"] for row in analysis["assets"]}
+        contexts = result.pop("contexts")
+        return result | {"inventory_sha256": self._report["source_sha256"],
+                         "linked_contexts": [c for c in contexts if c["asset"] in assets],
+                         "unlinked_contexts": [c for c in contexts if c["asset"] not in assets]}
+
+    def review_tls(self, records, *, as_of, max_age_seconds, authorized=False):
+        """Link TLS claims to inventory IDs without changing migration decisions."""
+        if authorized is not True:
+            raise PermissionError("explicit authorization required")
+        if self._report is None:
+            raise ValueError("fresh analysis required")
+        from .tls_evidence_v2 import review
+        analysis = self._report["analysis"]
+        result = review(analysis["tenant"], records, as_of=as_of, max_age_seconds=max_age_seconds)
+        assets = {row["id"]: row for row in analysis["assets"]}
+        contexts = result.pop("contexts")
+        linked = [c | {"inventory_dependencies": sorted(assets[c["asset"]]["depends_on"])}
+                  for c in contexts if c["asset"] in assets]
+        return result | {"inventory_sha256": self._report["source_sha256"],
+                         "linked_contexts": linked,
+                         "unlinked_contexts": [c for c in contexts if c["asset"] not in assets]}
+
+
+    def tls_lab_scope(self):
+        if self._report is None:
+            raise ValueError("fresh analysis required")
+        return (self._report["analysis"]["tenant"],
+                tuple(row["id"] for row in self._report["analysis"]["assets"]))
+
+    def observe_tls_lab(self, asset, context, host, port, ca_pem, ca_sha256, *, authorized=False):
+        self._tls_lab = None
+        tenant, assets = self.tls_lab_scope()
+        if asset not in assets:
+            raise ValueError("asset outside current inventory")
+        from .tls_loopback_evidence_03 import observe
+        result = observe(tenant, asset, context, host, port, ca_pem, ca_sha256, authorized=authorized)
+        self._tls_lab = (self._report, result, time.monotonic() + 300)
+        return copy.deepcopy(result)
+
+    def export_tls_lab(self, path, *, plaintext_confirmed=False):
+        if plaintext_confirmed is not True:
+            raise PermissionError("explicit plaintext export confirmation required")
+        if (self._tls_lab is None or self._tls_lab[0] is not self._report
+                or time.monotonic() > self._tls_lab[2]):
+            raise ValueError("current TLS observation required")
+        from .offline_cbom import build_cbom, prop
+        from .offline_observation_register import ObservationRegister
+        from .tls_loopback_evidence_03 import graph_claims
+        from datetime import datetime, timezone
+        report = self._tls_lab[1]
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        claims = graph_claims(report)
+        review = self.review_tls(claims, as_of=now, max_age_seconds=300, authorized=True)
+        if not review["linked_contexts"] or any(x["freshness"] != "current-by-policy" for x in review["manifest"]):
+            raise ValueError("current linked TLS observation required")
+        bom = build_cbom(ObservationRegister(report["tenant"]), tls_records=claims,
+                         tls_as_of=now, tls_max_age_seconds=300)
+        bom["metadata"]["properties"].extend([
+            prop("tls-local-runtime-observation-03", report),
+            prop("tls-inventory-review-03", review),
+        ])
+        path = Path(path)
+        if path.suffix.lower() != ".json":
+            raise ValueError("JSON output required")
+        publish_report(path, (json.dumps(bom, ensure_ascii=True, sort_keys=True, indent=2)+"\n").encode())
 
     def save_project(self, path, password):
         if self._source is None or self._report is None:
@@ -363,6 +441,7 @@ def build_desktop(root):
             x.grid(row=1,column=0,sticky="ew")
             for var in (self.file,self.tenant,self.low,self.high,self.authorized):
                 var.trace_add("write",self.invalidate)
+            self.tls_lab_window=None
             self.menu=tk.Menu(root)
             automation=tk.Menu(self.menu,tearoff=False)
             automation.add_command(label="Créer un espace d’inventaire sécurisé…",command=self.create_inventory_workspace,
@@ -390,6 +469,7 @@ def build_desktop(root):
             automation.add_command(label="Tableau de surveillance…",command=self.open_inventory_monitor,
                                    state="normal" if os.name=="nt" else "disabled")
             self.menu.add_cascade(label="Inventaire automatique",menu=automation)
+            self.menu.add_command(label="TLS loopback…", command=self.open_tls_lab)
             root.configure(menu=self.menu)
             root.protocol("WM_DELETE_WINDOW",self.close)
             # This standalone application owns the Tk interpreter.
@@ -399,6 +479,19 @@ def build_desktop(root):
                 self.activity_bindings.append((event,binding))
             root.bind("<Destroy>",self.on_destroy,add="+")
             self.timer=root.after(1000,self.tick)
+
+        def open_tls_lab(self):
+            if self.tls_lab_window is not None and self.tls_lab_window.winfo_exists():
+                self.tls_lab_window.lift()
+                return
+            try:
+                tenant, assets = self.session.tls_lab_scope()
+            except ValueError:
+                self.status.set("Analysez d’abord un inventaire.")
+                return
+            from .tls_loopback_desktop_03 import open_dialog
+            self.tls_lab_window = open_dialog(self.root, self.session, tenant, assets, self.generation,
+                        lambda: self.generation)
 
         def touch(self,event=None):
             self.last_activity=time.monotonic()
@@ -438,6 +531,9 @@ def build_desktop(root):
         def invalidate(self,*_):
             if self.restoring:return
             self.generation += 1
+            if self.tls_lab_window is not None and self.tls_lab_window.winfo_exists():
+                self.tls_lab_window.destroy()
+            self.tls_lab_window=None
             if self.monitor_window is not None:self.monitor_window.destroy()
             self.session.clear()
             if self.resource_window is not None:
