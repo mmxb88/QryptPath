@@ -19,9 +19,9 @@ STRINGS = {
         "Estimation : aucun coût ni délai estimé dans cette vue.",
         "Aucune recommandation dans ce périmètre. Cela ne confirme pas une migration.",
         "Rapport local, sans export. Aucun changement appliqué.",
-        "Identifier", "Preuves signalées, non réattestées par cette ouverture.",
+        "Identifiant", "Preuves signalées, non réattestées par cette ouverture.",
         "Analyse de l’index existant uniquement. Aucun nouveau relevé.",
-        "Page suivante",
+        "Page suivante", "Organisation autorisée",
     ),
     "en": (
         "Analyze", "Understand", "Plan", "Report", "Expert details",
@@ -40,7 +40,7 @@ STRINGS = {
         "Local report, no export. No change applied.",
         "Identifier", "Reported evidence, not independently re-attested by this review.",
         "Analysis of the existing index only. No new collection.",
-        "Next page",
+        "Next page", "Authorized organization",
     ),
 }
 
@@ -103,7 +103,12 @@ def attach_guided_review(parent, model, *, clock, language="fr"):
     status = tk.StringVar(frame, L[7])
     term = tk.StringVar(frame)
     state = {"authorized": False, "oid": None, "mode": None, "time": None, "poll": None}
-    intro = ttk.Label(frame, text=L[27], wraplength=740)
+    def scope_intro():
+        if model.closed:
+            return L[27]
+        return f"{L[29]} : {model.scope.tenant}\n{L[27]}"
+
+    intro = ttk.Label(frame, name="scope_info", text=scope_intro(), wraplength=740)
     intro.grid(row=0, column=0, sticky="w", pady=(0, 5))
     consent = ttk.Label(frame, text=L[7], wraplength=720)
     consent.grid(row=1, column=0, sticky="w")
@@ -142,6 +147,7 @@ def attach_guided_review(parent, model, *, clock, language="fr"):
         wipe()
         term.set("")
         status.set(L[12])
+        intro.configure(text=L[27])
         state["authorized"] = False
         scope.configure(state="disabled")
         entry.configure(state="disabled")
@@ -249,7 +255,7 @@ def attach_guided_review(parent, model, *, clock, language="fr"):
         nonlocal language, L
         language = "en" if language == "fr" else "fr"
         L = STRINGS[language]
-        intro.configure(text=L[27])
+        intro.configure(text=scope_intro())
         consent.configure(text=L[7])
         entry_label.configure(text=L[6])
         scope.configure(text=L[5])
