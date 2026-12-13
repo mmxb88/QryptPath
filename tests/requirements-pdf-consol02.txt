@@ -1,0 +1,7 @@
+# Review runner only: CPython 3.12 x86-64 on Windows or glibc Linux.
+# python -m pip install --only-binary=:all: --require-hashes -r tests/requirements-pdf-consol02.txt
+# Registry hashes checked against the exact wheel filenames on PyPI.
+reportlab==4.4.9 --hash=sha256:68e2d103ae8041a37714e8896ec9b79a1c1e911d68c3bd2ea17546568cf17bfd
+Pillow==13.0.0 --hash=sha256:ff3fe9eb621fbb9db4c4be33ab946f6bac5f98ab50ca8d3260503653656c961b --hash=sha256:42d63be3af4f9b951b199b0a9d23365d37ab14687e6d77b74940432c8515c4ca
+charset-normalizer @ https://files.pythonhosted.org/packages/d2/0d/07ab8eb9b7015274353eac2add4067bde1ab1b51912bbae505392905eedd/charset_normalizer-3.5.3-py3-none-any.whl --hash=sha256:96e268b0cbda016ac519513294fcd17032264085b600abaac58b93049477e132
+pypdf==6.21.4 --hash=sha256:33e4fb41ca352810eb4e9838aa0d82d6888a5f8bf682f43e99cce5faa666255c

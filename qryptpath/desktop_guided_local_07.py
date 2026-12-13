@@ -4,13 +4,31 @@ from queue import Empty, SimpleQueue
 from threading import Event, Thread
 
 from .desktop_review_04 import Grant, ROLES
+from .windows_guided_recovery_ux06 import WindowsRecoveryRuntime, recover
 from .windows_guided_report_export_ux05 import GeneratedReport, prepare_report_path, publish_private_html
+from .guided_report_pdf_consol02 import pdf_available
+from .windows_guided_report_pdf_consol02 import GeneratedPdfReport, prepare_pdf_path, publish_private_pdf
 from .desktop_windows_review_05 import WindowsRevocableReview
 from .local_crypto_plan_ux02 import proposals
 
 LABEL = {
     "fr": dict(
+        recovery="Sauvegarde et reprise", backup_copy="Sauvegarder", verify_copy="Vérifier la copie",
+        restore_copy="Restaurer une copie", confirm_recovery="Confirmer l’action", discard_recovery="Annuler",
+        recovery_intro="Reprise locale, réservée au même compte Windows. Une restauration crée une nouvelle copie chiffrée, sans remplacer votre index actif.",
+        recovery_locked="Reprise sur une autre machine : non disponible.",
+        recovery_limit="Ce parcours de laboratoire traite uniquement les petits index (jusqu’à 16 Mio).",
+        recovery_choose="Choisissez une action. Rien ne se fait automatiquement.",
+        recovery_prompt="Confirmez l’action pour le profil Windows actuel. Votre index actif ne sera pas remplacé.",
+        recovery_backup_done="Copie chiffrée créée et vérifiée. Index actif inchangé.",
+        recovery_verify_done="Intégrité de la copie chiffrée vérifiée. Index actif inchangé.",
+        recovery_restore_done="Nouvelle copie chiffrée restaurée et vérifiée. Index actif inchangé.",
+        recovery_error="Action non confirmée. L’index actif n’a pas été remplacé. Vérifiez les copies privées avant de réessayer.",
+        close_recovery="Fermer la reprise", recovery_source="Source", recovery_destination="Nouvelle copie",
         export="Exporter en HTML", confirm_export="Confirmer l’export HTML", discard_export="Annuler l’export",
+        export_pdf="Exporter en PDF", confirm_pdf="Confirmer l’export PDF",
+        pdf_prompt="Aperçu du contenu ci-dessus. Ce PDF sera écrit en clair dans le dossier Windows privé indiqué, sans ouverture ni partage.",
+        pdf_done="Rapport PDF enregistré dans le dossier privé. Aucun fichier n’a été ouvert ni partagé.",
         export_technical="Inclure l’annexe technique (facultatif)",
         export_prompt="Ce rapport HTML sera écrit en clair dans ce dossier Windows privé. Il ne sera ni ouvert ni partagé. Vérifiez la destination :",
         export_done="Rapport HTML enregistré dans le dossier privé. Aucun fichier n’a été ouvert ni partagé.",
@@ -62,7 +80,22 @@ LABEL = {
         packages="Paquets", libraries="Bibliothèques", processes="Processus", start="Démarrage",
         complete="Finalisation", finish="Finalisation", finished="Finalisation", inventory="Inventaire", progress="Progression"),
     "en": dict(
+        recovery="Backup and recovery", backup_copy="Create backup", verify_copy="Verify copy",
+        restore_copy="Restore a copy", confirm_recovery="Confirm action", discard_recovery="Cancel",
+        recovery_intro="Local recovery for the same Windows account only. Restore creates a new encrypted copy without replacing your active index.",
+        recovery_locked="Recovery on another machine is unavailable.",
+        recovery_limit="This laboratory workflow supports small indexes only (up to 16 MiB).",
+        recovery_choose="Choose an action. Nothing runs automatically.",
+        recovery_prompt="Confirm the action for the current Windows profile. Your active index will not be replaced.",
+        recovery_backup_done="Encrypted backup created and verified. Active index unchanged.",
+        recovery_verify_done="Encrypted copy integrity verified. Active index unchanged.",
+        recovery_restore_done="New encrypted copy restored and verified. Active index unchanged.",
+        recovery_error="Action not confirmed. The active index was not replaced. Check private copies before retrying.",
+        close_recovery="Close recovery", recovery_source="Source", recovery_destination="New copy",
         export="Export HTML", confirm_export="Confirm HTML export", discard_export="Cancel export",
+        export_pdf="Export PDF", confirm_pdf="Confirm PDF export",
+        pdf_prompt="Content preview above. This PDF will be written as plaintext in the private Windows folder shown, without being opened or shared.",
+        pdf_done="PDF report saved in the private folder. No file was opened or shared.",
         export_technical="Include technical appendix (optional)",
         export_prompt="This HTML report will be written as plaintext in this private Windows folder. It will not be opened or shared. Check the destination:",
         export_done="HTML report saved in the private folder. No file was opened or shared.",
@@ -274,12 +307,14 @@ def _history_view(data, tr):
     return "\n".join(lines)
 
 
-def attach_guided_windows_local(parent, index, current_grant, *, language="fr", report_directory=None):
+def attach_guided_windows_local(parent, index, current_grant, *, language="fr", report_directory=None,
+                                recovery_runtime=None):
     """Authenticated Windows index with an optional app-supplied private report folder."""
     backend = WindowsRevocableReview(index, current_grant)
     try:
         return _attach(parent, backend.scope, backend.close, language=language,
-                       history_backend=backend, report_directory=report_directory)
+                       history_backend=backend, report_directory=report_directory,
+                       recovery_runtime=recovery_runtime)
     except BaseException:
         backend.close()
         raise
@@ -290,7 +325,8 @@ def attach_guided_local(parent, *, current_grant, language="fr"):
     return _attach(parent, current_grant, lambda: None, language=language)
 
 
-def _attach(parent, current_grant, close_scope, *, language, history_backend=None, report_directory=None):
+def _attach(parent, current_grant, close_scope, *, language, history_backend=None, report_directory=None,
+            recovery_runtime=None):
     import tkinter as tk
     from tkinter import ttk
     from . import local_crypto_inventory_ux02 as collector
@@ -316,6 +352,13 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
     snapshot, history, confirming = None, None, False
     html, export_target, last_export = None, None, None
     export_allowed = history_backend is not None and first.role == "admin" and report_directory is not None
+    pdf_allowed = export_allowed and pdf_available()
+
+    def pdf_key(lang):
+        return ("pdf", lang)
+    recovery_allowed = (history_backend is not None and first.role == "admin" and
+                        type(recovery_runtime) is WindowsRecoveryRuntime)
+    recovery_open, recovery_intent, backup_ready = False, None, False
 
     def tr(key):
         return LABEL[locale][key]
@@ -328,6 +371,19 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
         out.configure(state="disabled")
 
     def render():
+        if recovery_open and not closed:
+            parts = [tr("recovery"), "", tr("recovery_intro"), tr("recovery_locked"),
+                     tr("recovery_limit"), "", tr(phase)]
+            if recovery_intent is not None:
+                parts.extend(("", tr(recovery_intent + "_copy"), tr("recovery_prompt")))
+                source = recovery_runtime.backup_name if backup_ready else recovery_runtime.source_name
+                if recovery_intent in ("verify", "restore"):
+                    parts.append(f'{tr("recovery_source")} : {source.rsplit(".", 1)[0]}')
+                if recovery_intent in ("backup", "restore"):
+                    target = recovery_runtime.backup_name if recovery_intent == "backup" else recovery_runtime.restore_name
+                    parts.append(f'{tr("recovery_destination")} : {target.rsplit(".", 1)[0]}')
+            display("\n".join(parts))
+            return
         if view == "history":
             display(_history_view(history, tr) if history is not None else "")
             return
@@ -367,6 +423,8 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
         if phase == "running" and stage in STAGES:
             p += " : " + tr(stage)
         if phase == "export_done" and last_export is not None:
+            if last_export.suffix == ".pdf":
+                p = tr("pdf_done")
             p += "\n" + str(last_export)
         textvar.set(p)
         title.configure(text=tr("title"))
@@ -380,7 +438,7 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
                 else:
                     w.grid_remove()
         if export_allowed:
-            prompt = tr("export_prompt")
+            prompt = tr("pdf_prompt" if export_target is not None and export_target.suffix == ".pdf" else "export_prompt")
             if export_target is not None:
                 prompt += "\n" + str(export_target)
             export_label.configure(text=prompt)
@@ -389,8 +447,24 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
                     w.grid()
                 else:
                     w.grid_remove()
+        if recovery_allowed:
+            if confirming or export_target is not None or closed:
+                controls["recovery"].grid_remove()
+            else:
+                controls["recovery"].grid()
+            for key in ("backup_copy", "verify_copy", "restore_copy",
+                        "confirm_recovery", "discard_recovery"):
+                needs_confirm = key in ("confirm_recovery", "discard_recovery")
+                if recovery_open and not closed and (needs_confirm == (recovery_intent is not None)):
+                    controls[key].grid()
+                else:
+                    controls[key].grid_remove()
         for key, w in controls.items():
             label_key = "consent" if key == "authorize" else key
+            if key == "confirm_export" and export_target is not None and export_target.suffix == ".pdf":
+                label_key = "confirm_pdf"
+            if key == "recovery" and recovery_open:
+                label_key = "close_recovery"
             w.configure(text=tr(label_key))
         enabled = ("language",)
         if not closed:
@@ -398,6 +472,14 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
                 enabled += ("confirm_save", "discard_save")
             elif export_target is not None:
                 enabled += ("export_technical", "confirm_export", "discard_export")
+            elif recovery_open:
+                enabled += ("recovery",)
+                if recovery_intent is not None:
+                    enabled += ("confirm_recovery", "discard_recovery")
+                else:
+                    enabled += ("backup_copy",)
+                    if backup_ready or recovery_runtime.source_name is not None:
+                        enabled += ("verify_copy", "restore_copy")
             elif not approved:
                 enabled += ("authorize",)
             elif token is not None:
@@ -409,21 +491,32 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
                     enabled += ("report", "understand", "plan")
                 if export_allowed and html is not None and locale in html:
                     enabled += ("export",)
+                if pdf_allowed and html is not None and pdf_key(locale) in html:
+                    enabled += ("export_pdf",)
                 if history_backend is not None:
                     enabled += ("history",)
                     if snapshot is not None and first.role == "admin":
                         enabled += ("save",)
+        if recovery_allowed and not closed and token is None and not confirming and export_target is None:
+            enabled += ("recovery",)
         for key, w in controls.items():
             w.configure(state="normal" if key in enabled else "disabled", takefocus=key in enabled)
+        if pdf_allowed:
+            if "export_pdf" in enabled:
+                controls["export_pdf"].grid()
+            else:
+                controls["export_pdf"].grid_remove()
         render()
 
     def revoke():
         nonlocal closed, phase, counts, details, approved, snapshot, history, confirming, html, export_target, last_export
+        nonlocal recovery_open, recovery_intent, backup_ready
         if not closed:
             closed, approved, counts, details, phase = True, False, None, None, "denied"
             snapshot, history, confirming = None, None, False
             html, export_target, last_export = None, None, None
             technical_opt.set(False)
+            recovery_open, recovery_intent, backup_ready = False, None, False
             if token is not None:
                 token.set()
             progress.stop()
@@ -472,6 +565,14 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
                                            for technical in (False, True)} for lang in LABEL}
                 except ValueError:
                     pass  # Preserve the existing in-app read-only report.
+                if pdf_allowed:
+                    try:
+                        generated_pdf = {pdf_key(lang): {technical: GeneratedPdfReport(doc, language=lang, technical=technical)
+                                                        for technical in (False, True)} for lang in LABEL}
+                    except (ValueError, RuntimeError, ImportError):
+                        pass  # Remain offline; PDF failure never blocks HTML or the preview.
+                    else:
+                        report_bytes = {**(report_bytes or {}), **generated_pdf}
             channel.put(("done", (_summary(doc), (_scopes(doc), _examples(doc), plans, _extra_observations(doc)),
                                   summary, report_bytes)))
         except collector.InventoryCancelled:
@@ -569,12 +670,14 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
             redraw()
             out.focus_set()
 
-    def offer_export():
-        nonlocal export_target, phase
-        if not export_allowed or html is None or locale not in html or confirming or not valid():
+    def offer_export(pdf=False):
+        nonlocal export_target, phase, view
+        key = pdf_key(locale) if pdf else locale
+        if not export_allowed or html is None or key not in html or confirming or not valid():
             return
         try:
-            target = prepare_report_path(history_backend, first, report_directory, language=locale)
+            prepare = prepare_pdf_path if pdf else prepare_report_path
+            target = prepare(history_backend, first, report_directory, language=locale)
         except Exception:
             if valid():
                 phase = "export_error"
@@ -582,6 +685,7 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
             return
         if valid():
             export_target = target
+            view = "report"
             technical_opt.set(False)
             redraw()
             controls["export_technical"].focus_set()
@@ -596,13 +700,19 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
 
     def confirm_export():
         nonlocal export_target, phase, last_export
-        if not export_allowed or export_target is None or html is None or locale not in html or not valid():
+        if not export_allowed or export_target is None or html is None or not valid():
             return
         target, export_target = export_target, None
-        report = html[locale][technical_opt.get()]
+        is_pdf = target.suffix == ".pdf"
+        key = pdf_key(locale) if is_pdf else locale
+        if key not in html:
+            redraw()
+            return
+        report = html[key][technical_opt.get()]
         technical_opt.set(False)
+        publish = publish_private_pdf if is_pdf else publish_private_html
         try:
-            published = publish_private_html(
+            published = publish(
                 history_backend, first, report_directory, target, report, consent=True
             )
         except Exception:
@@ -614,6 +724,54 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
             phase, last_export = "export_done", published
             redraw()
             controls["export"].focus_set()
+
+    def toggle_recovery():
+        nonlocal recovery_open, recovery_intent, phase
+        if not recovery_allowed or token is not None or confirming or export_target is not None or not valid():
+            return
+        recovery_open, recovery_intent = not recovery_open, None
+        if recovery_open:
+            phase = "recovery_choose"
+        else:
+            phase = "done" if counts is not None else "armed" if approved else "ready"
+        redraw()
+        controls["backup_copy" if recovery_open else "recovery"].focus_set()
+
+    def request_recovery(operation):
+        nonlocal recovery_intent
+        if not recovery_allowed or not recovery_open or recovery_intent is not None or not valid():
+            return
+        if operation != "backup" and not (backup_ready or recovery_runtime.source_name is not None):
+            return
+        recovery_intent = operation
+        redraw()
+        controls["confirm_recovery"].focus_set()
+
+    def dismiss_recovery():
+        nonlocal recovery_intent, phase
+        if recovery_intent is not None and valid():
+            recovery_intent, phase = None, "recovery_choose"
+            redraw()
+            controls["backup_copy"].focus_set()
+
+    def confirm_recovery():
+        nonlocal recovery_intent, backup_ready, phase
+        if not recovery_allowed or not recovery_open or recovery_intent is None or not valid():
+            return
+        operation, recovery_intent = recovery_intent, None
+        try:
+            recover(history_backend, first, recovery_runtime, operation, from_session=backup_ready, consent=True)
+        except Exception:
+            if valid():
+                phase = "recovery_error"
+                redraw()
+                controls["recovery"].focus_set()
+            return
+        if valid():
+            backup_ready = backup_ready or operation == "backup"
+            phase = "recovery_" + operation + "_done"
+            redraw()
+            controls["recovery"].focus_set()
 
     def language_click():
         nonlocal locale, export_target
@@ -677,6 +835,10 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
             dismiss_confirmation()
         elif export_target is not None:
             cancel_export()
+        elif recovery_intent is not None:
+            dismiss_recovery()
+        elif recovery_open:
+            toggle_recovery()
         else:
             cancel()
         return "break"
@@ -706,6 +868,14 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
     if export_allowed:
         commands += (("export", 7, 2, offer_export), ("export_technical", 10, 0, None),
                      ("confirm_export", 11, 0, confirm_export), ("discard_export", 11, 1, cancel_export))
+    if pdf_allowed:
+        commands += (("export_pdf", 12, 2, lambda: offer_export(True)),)
+    if recovery_allowed:
+        commands += (("recovery", 12, 0, toggle_recovery), ("backup_copy", 13, 0, lambda: request_recovery("backup")),
+                     ("verify_copy", 13, 1, lambda: request_recovery("verify")),
+                     ("restore_copy", 13, 2, lambda: request_recovery("restore")),
+                     ("confirm_recovery", 13, 0, confirm_recovery),
+                     ("discard_recovery", 13, 1, dismiss_recovery))
     for key, row, col, command in commands:
         if key == "export_technical":
             button = ttk.Checkbutton(frame, name=key, variable=technical_opt, takefocus=True)
