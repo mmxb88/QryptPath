@@ -142,6 +142,10 @@ def rpm_inventory(raw,*,authorized=False):
         parts=line.split("\t")
         if len(parts)!=3:raise ValueError("invalid RPM inventory record")
         name,version,arch=parts
+        # RPM database key records are not installed application packages.
+        # Some RPM versions expose the pseudo-package with no architecture.
+        if name=="gpg-pubkey" and arch=="(none)" and re.fullmatch(r"0:[0-9a-f]{8}-[0-9a-f]{8}",version):
+            continue
         if any(not 1<=len(v)<=128 for v in parts) or not NAME.fullmatch(name) or not RPM_VERSION.fullmatch(version) or not NAME.fullmatch(arch):
             raise ValueError("invalid RPM inventory metadata")
         if RPM_NAMES.fullmatch(name):rows.append(row("rpm-query",name,version,arch))

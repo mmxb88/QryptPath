@@ -22,7 +22,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          image=docker.io/library/fedora:43
+          image=docker.io/library/fedora@sha256:f01112b9a1f1d0504ad962d9adfa401425033f8ab067e0a821904ebdde5b8ca5
           docker pull "$image"
           pinned="$(docker image inspect "$image" --format '{{index .RepoDigests 0}}')"
           [[ "$pinned" =~ @sha256:[0-9a-f]{64}$ ]]
