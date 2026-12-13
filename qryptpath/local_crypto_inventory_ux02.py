@@ -13,6 +13,17 @@ import sys
 
 STORES = (("current_user_ca", "CurrentUser", "CA"),
           ("local_machine_root", "LocalMachine", "Root"))
+EXTENDED_SCOPES = (
+    ("application", "windows_installed_apps"),
+    ("loaded_library", "qryptpath_process_modules"),
+    ("configuration", "windows_runtime_configuration"),
+)
+STAGES = {"certificate": "certificates", "library": "libraries",
+          "application": "applications", "loaded_library": "loaded_libraries",
+          "configuration": "configuration"}
+UNINSTALL_KEY = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"
+FIPS_KEY = r"SYSTEM\CurrentControlSet\Control\Lsa\FipsAlgorithmPolicy"
+UNINSTALL_COUNT_LIMIT = 16384
 STATUSES = ("observed", "unknown", "missing", "unsupported", "refused")
 LIBRARIES = frozenset(("bcrypt.dll", "ncrypt.dll", "crypt32.dll", "cryptbase.dll",
                        "bcryptprimitives.dll", "schannel.dll", "rsaenh.dll"))
@@ -101,16 +112,111 @@ def _library_rows(snapshot, scope):
     return result, len(versions)
 
 
-def collect_local(*, cancel, progress, authorized=False):
-    """Return only grouped algorithm metadata and fixed system DLL names.
+def _native_app_counts():
+    """Read aggregate registry key counts; never enumerate or read entries."""
+    import winreg
+
+    result = {}
+    # One registry view per hive: the running process's normal view. Some
+    # providers share or redirect WoW64 views; do not sum ambiguous aliases.
+    for label, hive in (("machine_uninstall_entries", winreg.HKEY_LOCAL_MACHINE),
+                        ("user_uninstall_entries", winreg.HKEY_CURRENT_USER)):
+        try:
+            with winreg.OpenKey(hive, UNINSTALL_KEY, 0, winreg.KEY_QUERY_VALUE) as key:
+                count = winreg.QueryInfoKey(key)[0]
+            if type(count) is not int or not 0 <= count <= UNINSTALL_COUNT_LIMIT:
+                result[label] = ("unknown", None)
+            else:
+                result[label] = ("observed", count)
+        except FileNotFoundError:
+            result[label] = ("unknown", None)
+        except OSError:
+            result[label] = ("refused", None)
+    return result
+
+
+def _native_loaded_libraries():
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    get_module = kernel.GetModuleHandleW
+    get_module.argtypes = [wintypes.LPCWSTR]
+    get_module.restype = wintypes.HMODULE
+    result = {}
+    # This API probes this process only. Do not load the candidate libraries,
+    # return handles/PIDs, or infer version, origin or actual usage.
+    for name in sorted(LIBRARIES):
+        ctypes.set_last_error(0)
+        if get_module(name):
+            result[name] = "observed"
+        elif ctypes.get_last_error() == 126:  # ERROR_MOD_NOT_FOUND
+            result[name] = "missing"
+        else:
+            result[name] = "unknown"
+    return result
+
+
+def _native_fips_policy():
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, FIPS_KEY, 0, winreg.KEY_QUERY_VALUE) as key:
+            value, kind = winreg.QueryValueEx(key, "Enabled")
+    except FileNotFoundError:
+        return None
+    if kind == winreg.REG_DWORD and type(value) is int and value in (0, 1):
+        return "enabled" if value else "disabled"
+    return None
+
+
+def _extended_rows(kind, scope):
+    if kind == "application":
+        values = _native_app_counts()
+        labels = {"machine_uninstall_entries", "user_uninstall_entries"}
+        if type(values) is not dict or set(values) != labels:
+            raise ValueError("invalid application counters")
+        rows = []
+        for label, (status, count) in sorted(values.items()):
+            if status == "observed":
+                if type(count) is not int or not 0 <= count <= UNINSTALL_COUNT_LIMIT:
+                    raise ValueError("invalid application count")
+            elif status in ("unknown", "refused") and count is None:
+                count = 1  # failed source check, not an application
+            else:
+                raise ValueError("invalid application status")
+            rows.append(dict(kind=kind, scope=scope, label=label, status=status, count=count))
+        return rows, sum(row["count"] for row in rows if row["status"] == "observed")
+    if kind == "loaded_library":
+        values = _native_loaded_libraries()
+        if type(values) is not dict or set(values) != LIBRARIES or any(
+                status not in ("observed", "missing", "unknown") for status in values.values()):
+            raise ValueError("invalid process module counters")
+        rows = [dict(kind=kind, scope=scope, label=name, status=status, count=1)
+                for name, status in sorted(values.items())]
+        return rows, sum(row["status"] == "observed" for row in rows)
+    if kind == "configuration":
+        value = _native_fips_policy()
+        if value not in ("enabled", "disabled", None):
+            raise ValueError("invalid Windows policy result")
+        return [dict(kind=kind, scope=scope, label="windows_fips_policy",
+                     status="unknown" if value is None else "observed", count=1,
+                     value=value)], int(value is not None)
+    raise ValueError("invalid extended source")
+
+
+def collect_local(*, cancel, progress, authorized=False, extended=False):
+    """Return a bounded, sanitized Windows inventory without identifiers.
 
     An explicit GUI action must pass authorized=True. Cancellation is checked
     between sources, not by interrupting the existing 25-second-bound native
     store readers. No files, diagnostics from the OS, or raw certificate
-    identifiers are written or returned.
+    identifiers are written or returned. UX03 explicitly opts in to the
+    additional fixed sources; existing UX02 consent does not cover them.
     """
     if authorized is not True:
         raise PermissionError("explicit read-only authorization required")
+    if type(extended) is not bool:
+        raise TypeError("extended scope must be a boolean")
     if not callable(progress) or not callable(getattr(cancel, "is_set", None)):
         raise TypeError("cancel event and progress callback required")
 
@@ -129,13 +235,15 @@ def collect_local(*, cancel, progress, authorized=False):
 
     actions = [("certificate", scope, loc, store) for scope, loc, store in STORES]
     actions.append(("library", "windows_system_files", None, None))
+    if extended:
+        actions.extend((kind, scope, None, None) for kind, scope in EXTENDED_SCOPES)
     observations, coverage = [], []
     summary = {s: 0 for s in STATUSES}
     guard()
     platform_supported = _windows_supported()
     prior_stage = None
     for kind, scope, location, store in actions:
-        stage = "certificates" if kind == "certificate" else "libraries"
+        stage = STAGES[kind]
         if stage != prior_stage:
             signal(stage)
             prior_stage = stage
@@ -146,8 +254,10 @@ def collect_local(*, cancel, progress, authorized=False):
         try:
             if kind == "certificate":
                 rows, count = _cert_rows(_native_certs(location, store), location, store, scope)
-            else:
+            elif kind == "library":
                 rows, count = _library_rows(_native_libraries(), scope)
+            else:
+                rows, count = _extended_rows(kind, scope)
         except (TimeoutError, subprocess.TimeoutExpired, ImportError):
             failed(kind, scope, "unknown")
         except (OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.SubprocessError):
@@ -159,8 +269,18 @@ def collect_local(*, cancel, progress, authorized=False):
             for row in rows:
                 counts[row["status"]] += row["count"]
                 summary[row["status"]] += row["count"]
-            coverage.append(dict(kind=kind, scope=scope,
-                                 status="unknown" if counts["unknown"] else "observed", count=count))
+            # Partial data must not look like a completely readable scope.
+            if counts["refused"]:
+                state = "refused"
+            elif counts["unknown"]:
+                state = "unknown"
+            else:
+                state = "observed"
+            # No known total for a fully unobservable scope. Zero is still a
+            # meaningful result when at least one distinct selector succeeded.
+            total = (count if kind in ("certificate", "library") or state == "observed"
+                     or any(row["status"] == "observed" for row in rows) else None)
+            coverage.append(dict(kind=kind, scope=scope, status=state, count=total))
         guard()
     signal("finish")
     return dict(schema="qryptpath-local-crypto-inventory-ux02", summary=summary,

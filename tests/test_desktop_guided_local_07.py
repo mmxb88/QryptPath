@@ -38,7 +38,8 @@ class GuidedCancellation(unittest.TestCase):
         started, released, completed = threading.Event(), threading.Event(), threading.Event()
         captured = []
 
-        def collector(*, authorized, cancel, progress):
+        def collector(*, authorized, extended, cancel, progress):
+            assert extended is True
             captured.append((authorized, cancel))
             started.set()
             progress("certificates")

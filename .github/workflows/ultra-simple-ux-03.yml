@@ -1,0 +1,36 @@
+name: QryptPath native Windows integrated guided scan UX03
+on:
+  push:
+    branches: [review/ultra-simple-ux-03]
+    paths: [.github/workflows/ultra-simple-ux-03.yml, qryptpath/desktop_guided_local_07.py, qryptpath/local_crypto_inventory_ux02.py, qryptpath/local_crypto_plan_ux02.py, tests/test_native_ux03_sqlcipher.py, tests/test_desktop_guided_workflow_08.py, tests/test_local_crypto_plan_ux02.py, tests/test_desktop_guided_local_07.py, tests/test_local_crypto_inventory_ux02.py]
+permissions:
+  contents: read
+jobs:
+  win:
+    if: github.repository == 'mmxb88/QryptPath' && github.ref == 'refs/heads/review/ultra-simple-ux-03'
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install the pinned x64 driver on the disposable native runner
+        shell: pwsh
+        run: |
+          py -3.12 -m venv "$env:RUNNER_TEMP\qp05"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $python="$env:RUNNER_TEMP\qp05\Scripts\python.exe"
+          & $python -c 'import platform; assert platform.machine().upper() in ("AMD64","X86_64"); print(platform.platform(),platform.python_version())'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          'sqlcipher3==0.6.5 --hash=sha256:51a0aa43147bdc8b7d429564bfdf8efaebc3a616b221f704dfd507645767490d' | Set-Content -Encoding ascii "$env:RUNNER_TEMP\qp05-wheel.txt"
+          & $python -m pip install --require-hashes --only-binary=:all: --no-deps -r "$env:RUNNER_TEMP\qp05-wheel.txt"
+          exit $LASTEXITCODE
+      - name: Qualify guided scan, encrypted index, and boundaries in native Windows
+        env:
+          QRYPTPATH_UX02_EPHEMERAL_WINDOWS: "yes"
+          QRYPTPATH_UX03_EPHEMERAL_WINDOWS: "yes"
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH = ".;tests"
+          & "$env:RUNNER_TEMP\qp05\Scripts\python.exe" -B -m unittest -v test_native_ux03_sqlcipher test_desktop_guided_local_07 test_local_crypto_inventory_ux02 test_local_crypto_plan_ux02 test_native_ux02_cross_layer test_desktop_guided_workflow_08
+          exit $LASTEXITCODE

@@ -9,7 +9,7 @@ from .local_crypto_plan_ux02 import proposals
 
 LABEL = {
     "fr": dict(
-        title="QryptPath | Analyse locale", bound="Périmètre : magasins Windows CurrentUser CA et LocalMachine Root, et métadonnées de sept fichiers système prédéfinis. Lecture seule, sans réseau, modification, remédiation ni export.",
+        title="QryptPath | Analyse locale", bound="Lecture seule : Windows CurrentUser CA et LocalMachine Root ; sept fichiers système connus ; nombre d’entrées de désinstallation utilisateur et machine ; modules cryptographiques connus chargés dans QryptPath ; réglage Windows FIPS. Aucun nom d’application, autre processus, réseau, changement ni remédiation.",
         consent="Autoriser la lecture locale", analyze="Analyser", understand="Comprendre", plan="Planifier",
         cancel="Annuler", report="Voir le rapport", language="English", ready="Prêt. Autorisez la lecture, puis choisissez Analyser.",
         armed="Lecture autorisée pour cette session. L’analyse n’a pas encore démarré.",
@@ -29,11 +29,23 @@ LABEL = {
         examples="Exemples de métadonnées (limités)", estimate_note="Les totaux comptent les observations par source, pas des actifs uniques.",
         no_plan="Aucune action n’est déduite de ce relevé ; vérifiez son périmètre.",
         issue_label="Problème", reason_label="Importance", action_label="Action", verify_label="Vérification",
+        keyboard="Clavier : Tab ou Maj+Tab pour naviguer, Entrée ou Espace pour choisir, Échap pour annuler.",
+        next_step="Prochaine étape : ouvrez Planifier pour voir les vérifications proposées.",
+        heading="Ordre conseillé : contrôles proposés, jamais exécutés automatiquement.",
+        caution="Une entrée de désinstallation ou un fichier présent ne prouve pas son usage. Un module chargé ne prouve pas qu’un algorithme a été utilisé.",
+        fips="Réglage Windows FIPS (ne prouve pas la conformité)",
+        enabled="activé", disabled="désactivé", acquired_loaded="Chargé dans QryptPath",
+        machine_entries="Entrées de désinstallation machine", user_entries="Entrées de désinstallation utilisateur",
+        windows_installed_apps="Registres de désinstallation utilisateur et machine",
+        qryptpath_process_modules="Modules chargés dans le processus QryptPath",
+        windows_runtime_configuration="Configuration Windows FIPS",
+        applications="Registre local des applications", loaded_libraries="Modules chargés dans QryptPath",
+        configuration="Configuration système autorisée",
         sources="Périmètres examinés", current_user_ca="Autorités intermédiaires de l’utilisateur", local_machine_root="Racines de confiance de la machine", windows_system_files="Fichiers système Windows prédéfinis", certificate="Certificats", certificates="Certificats",
         packages="Paquets", libraries="Bibliothèques", processes="Processus", start="Démarrage",
         complete="Finalisation", finish="Finalisation", finished="Finalisation", inventory="Inventaire", progress="Progression"),
     "en": dict(
-        title="QryptPath | Local analysis", bound="Scope: Windows CurrentUser CA and LocalMachine Root stores, and metadata from seven predefined system files. Read-only; no network access, changes, remediation, or export.",
+        title="QryptPath | Local analysis", bound="Read-only: Windows CurrentUser CA and LocalMachine Root; seven known system files; user and machine uninstall-entry counts; known cryptographic modules loaded in QryptPath; Windows FIPS setting. No app names, other processes, network access, changes, or remediation.",
         consent="Authorize local reading", analyze="Analyze", understand="Understand", plan="Plan",
         cancel="Cancel", report="View report", language="Français", ready="Ready. Authorize local reading, then choose Analyze.",
         armed="Reading authorized for this session. Analysis has not started.",
@@ -53,14 +65,28 @@ LABEL = {
         examples="Metadata examples (limited)", estimate_note="Totals count source observations, not unique assets.",
         no_plan="This inventory does not support any action. Check its scope.",
         issue_label="Problem", reason_label="Importance", action_label="Action", verify_label="Verification",
+        keyboard="Keyboard: Tab or Shift+Tab to move, Enter or Space to choose, Escape to cancel.",
+        next_step="Next step: open Plan to review the suggested checks.",
+        heading="Suggested order: these checks are never run automatically.",
+        caution="An uninstall entry or file does not prove use. A loaded module does not prove an algorithm was used.",
+        fips="Windows FIPS setting (does not prove compliance)",
+        enabled="enabled", disabled="disabled", acquired_loaded="Loaded in QryptPath",
+        machine_entries="Machine uninstall entries", user_entries="User uninstall entries",
+        windows_installed_apps="User and machine uninstall registries",
+        qryptpath_process_modules="Modules loaded in the QryptPath process",
+        windows_runtime_configuration="Windows FIPS configuration",
+        applications="Local application registry", loaded_libraries="Modules loaded in QryptPath",
+        configuration="Authorized system configuration",
         sources="Scopes reviewed", current_user_ca="Current user intermediate authorities", local_machine_root="Local machine trust roots", windows_system_files="Predefined Windows system files", certificate="Certificates", certificates="Certificates",
         packages="Packages", libraries="Libraries", processes="Processes", start="Starting",
         complete="Finalizing", finish="Finalizing", finished="Finalizing", inventory="Inventory", progress="Progress"),
 }
 STATES = ("observed", "unknown", "missing", "unsupported", "refused")
 STAGES = frozenset(("certificates", "certificate", "packages", "libraries", "processes", "start",
-                    "complete", "finish", "finished", "inventory"))
-SCOPES = frozenset(("current_user_ca", "local_machine_root", "windows_system_files"))
+                    "complete", "finish", "finished", "inventory",
+                    "applications", "loaded_libraries", "configuration"))
+SCOPES = frozenset(("current_user_ca", "local_machine_root", "windows_system_files",
+                    "windows_installed_apps", "qryptpath_process_modules", "windows_runtime_configuration"))
 _DLL = frozenset(("bcrypt.dll", "ncrypt.dll", "crypt32.dll", "cryptbase.dll", "bcryptprimitives.dll", "schannel.dll", "rsaenh.dll"))
 _ALGORITHM = frozenset(("RSA", "RSA-PSS", "EC", "Ed25519", "Ed448", "RSA-SHA256", "RSA-SHA384",
                         "RSA-SHA512", "ECDSA-SHA256", "ECDSA-SHA384", "ECDSA-SHA512", "ML-DSA-44",
@@ -121,6 +147,33 @@ def _examples(document):
     return tuple(items)
 
 
+def _extra_observations(document):
+    """Bounded typed projection; no application names, PIDs, paths, nor raw text."""
+    rows = document.get("observations")
+    found = {}
+    if type(rows) is list:
+        for row in rows[:160]:
+            if type(row) is not dict or row.get("status") != "observed":
+                continue
+            key = (row.get("kind"), row.get("scope"))
+            label = row.get("label")
+            if type(label) is not str:
+                continue
+            if key == ("application", "windows_installed_apps"):
+                group = {"machine_uninstall_entries": "machine_entries",
+                         "user_uninstall_entries": "user_entries"}.get(label)
+                count = row.get("count")
+                if group and type(count) is int and 0 <= count <= 100_000:
+                    found.setdefault((group, ""), count)
+            elif key == ("loaded_library", "qryptpath_process_modules") and label in _DLL:
+                found.setdefault(("acquired_loaded", label), None)
+            elif key == ("configuration", "windows_runtime_configuration") and label == "windows_fips_policy":
+                value = row.get("value")
+                if value in ("enabled", "disabled"):
+                    found.setdefault(("fips", ""), value)
+    return tuple((group, detail, value) for (group, detail), value in found.items())[:10]
+
+
 def attach_guided_windows_local(parent, index, current_grant, *, language="fr"):
     """Application-provided trusted session and existing Windows encrypted index."""
     backend = WindowsRevocableReview(index, current_grant)
@@ -173,10 +226,13 @@ def _attach(parent, current_grant, close_scope, *, language):
         if counts is None:
             display("")
             return
-        coverage, examples, plans = details
+        coverage, examples, plans, extra = details
         parts = [tr(view), "", *(f'{tr(k)} : {counts[k]}' for k in STATES), "",
-                 tr("estimate_note"), tr("gap")]
+                 tr("estimate_note"), tr("gap"), tr("caution")]
+        if view == "understand":
+            parts.extend(("", tr("next_step")))
         if view in ("plan", "report"):
+            parts.extend(("", tr("heading")))
             if plans[locale]:
                 for row in plans[locale]:
                     parts.extend(("", f'{row["priority"]}. {row["title"]}'))
@@ -190,8 +246,12 @@ def _attach(parent, current_grant, close_scope, *, language):
             parts.extend(("", tr("readme")))
             if coverage:
                 parts.extend(("", tr("sources"), *(f"• {tr(k)} : {tr(s)}" for k, s in coverage)))
-            if examples:
+            if examples or extra:
                 parts.extend(("", tr("examples"), *examples))
+                for group, detail, value in extra:
+                    if group == "fips":
+                        value = tr(value)
+                    parts.append(f"• {tr(group)} : {detail if value is None else value}")
         display("\n".join(parts))
 
     def redraw():
@@ -201,6 +261,7 @@ def _attach(parent, current_grant, close_scope, *, language):
         textvar.set(p)
         title.configure(text=tr("title"))
         bound.configure(text=tr("bound"))
+        help_keys.configure(text=tr("keyboard"))
         for key, w in controls.items():
             label_key = "consent" if key == "authorize" else key
             w.configure(text=tr(label_key))
@@ -256,9 +317,9 @@ def _attach(parent, current_grant, close_scope, *, language):
             # Never return raw source/host text from the worker to the UI.
             channel.put(("stage", value if isinstance(value, str) and value in STAGES else None))
         try:
-            doc = collector.collect_local(authorized=True, cancel=cancel_event, progress=step)
+            doc = collector.collect_local(authorized=True, extended=True, cancel=cancel_event, progress=step)
             plans = {lang: proposals(doc, language=lang)[:8] for lang in LABEL}
-            channel.put(("done", (_summary(doc), (_scopes(doc), _examples(doc), plans))))
+            channel.put(("done", (_summary(doc), (_scopes(doc), _examples(doc), plans, _extra_observations(doc)))))
         except collector.InventoryCancelled:
             channel.put(("cancelled", None))
         except Exception:
@@ -350,6 +411,10 @@ def _attach(parent, current_grant, close_scope, *, language):
     title.grid(row=0, column=0, columnspan=2, sticky="w")
     bound = ttk.Label(frame, name="bound", wraplength=660)
     bound.grid(row=1, column=0, columnspan=3, padx=3, pady=(5, 7), sticky="w")
+    def escape(_):
+        cancel()
+        return "break"
+
     controls = {}
     for key, row, col, command in (
         ("language", 0, 2, language_click), ("authorize", 2, 0, authorize),
@@ -359,25 +424,34 @@ def _attach(parent, current_grant, close_scope, *, language):
     ):
         button = ttk.Button(frame, name=key, command=command, takefocus=True)
         button.grid(row=row, column=col, padx=3, pady=3, sticky="ew")
-        button.bind("<Return>", lambda _, w=button: w.invoke())
+        def activate(_, w=button):
+            w.invoke()
+            return "break"
+        for sequence in ("<Return>", "<KP_Enter>", "<space>"):
+            button.bind(sequence, activate)
+        button.bind("<Escape>", escape)
         controls[key] = button
     progress = ttk.Progressbar(frame, name="progress", mode="indeterminate", takefocus=False)
     progress.grid(row=4, column=0, columnspan=3, padx=3, pady=(5, 2), sticky="ew")
     status = ttk.Label(frame, name="status", textvariable=textvar, wraplength=660)
     status.grid(row=5, column=0, columnspan=3, padx=3, pady=(2, 5), sticky="w")
+    help_keys = ttk.Label(frame, name="help_keys", wraplength=660)
+    help_keys.grid(row=6, column=0, columnspan=3, padx=3, sticky="w")
     out = tk.Text(frame, name="result", height=12, width=48, wrap="word", state="disabled", takefocus=1)
     out.grid(row=7, column=0, columnspan=3, padx=3, sticky="nsew")
     scroll = ttk.Scrollbar(frame, command=out.yview, takefocus=False)
     scroll.grid(row=7, column=3, sticky="ns")
     out.configure(yscrollcommand=scroll.set)
+    out.bind("<Escape>", escape)
 
     def reflow(event):
         if event.widget is frame:
             width = max(150, event.width - 32)
             bound.configure(wraplength=width)
             status.configure(wraplength=width)
+            help_keys.configure(wraplength=width)
     frame.bind("<Configure>", reflow)
-    frame.bind("<Escape>", lambda _: cancel())
+    frame.bind("<Escape>", escape)
     frame.bind("<Destroy>", dispose)
     redraw()
     controls["authorize"].focus_set()

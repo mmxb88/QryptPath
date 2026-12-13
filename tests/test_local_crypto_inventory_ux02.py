@@ -1,9 +1,10 @@
 import json
 import os
 import subprocess
+import sys
 import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from qryptpath import local_crypto_inventory_ux02 as inventory
 
@@ -126,6 +127,146 @@ class LocalInventoryContracts(unittest.TestCase):
         self.assertEqual([(p["status"],p["count"]) for p in result["coverage"][:2]],
                          [("observed",0),("observed",0)])
         self.assertEqual(0, result["summary"]["refused"])
+
+
+class ExtendedInventoryContracts(unittest.TestCase):
+    def setUp(self):
+        self.cancel = threading.Event()
+        self.stages = []
+        self.mocks = [
+            patch.object(inventory, "_windows_supported", return_value=True),
+            patch.object(inventory, "_native_certs", side_effect=_certificate),
+            patch.object(inventory, "_native_libraries", return_value=_library()),
+            patch.object(inventory, "_native_app_counts", return_value={
+                "machine_uninstall_entries": ("observed", 12),
+                "user_uninstall_entries": ("observed", 1)}),
+            patch.object(inventory, "_native_loaded_libraries", return_value={
+                name: "observed" if name == "crypt32.dll" else "missing" for name in inventory.LIBRARIES}),
+            patch.object(inventory, "_native_fips_policy", return_value="disabled"),
+        ]
+        self.mock_platform, self.mock_certs, self.mock_files, self.mock_apps, self.mock_modules, self.mock_fips = (
+            patcher.start() for patcher in self.mocks)
+        for patcher in self.mocks:
+            self.addCleanup(patcher.stop)
+
+    def collect(self, **kwargs):
+        return inventory.collect_local(cancel=self.cancel, progress=self.stages.append,
+                                       authorized=True, **kwargs)
+
+    def test_legacy_consent_does_not_enable_extended_scope(self):
+        self.assertEqual(3, len(self.collect()["coverage"]))
+        self.mock_apps.assert_not_called()
+        self.mock_modules.assert_not_called()
+        self.mock_fips.assert_not_called()
+
+    def test_observed_extended_source_shapes(self):
+        result = self.collect(extended=True)
+        self.assertEqual(["certificates", "libraries", "applications", "loaded_libraries",
+                          "configuration", "finish"], self.stages)
+        self.assertEqual(6, len(result["coverage"]))
+        self.assertEqual(16, result["summary"]["observed"])
+        rows = {(r["kind"], r["label"]):r for r in result["observations"]}
+        app = rows["application", "machine_uninstall_entries"]
+        module = rows["loaded_library", "crypt32.dll"]
+        cfg = rows["configuration", "windows_fips_policy"]
+        self.assertEqual((app["count"], app["scope"]), (12, "windows_installed_apps"))
+        self.assertEqual((module["status"], module["scope"]), ("observed", "qryptpath_process_modules"))
+        self.assertNotIn("version", module)
+        self.assertEqual((cfg["value"], cfg["status"]), ("disabled", "observed"))
+        self.assertIs(result["active_usage_verified"], False)
+
+    def test_unknown_fips_and_partial_registry_scope_are_marked(self):
+        self.mock_apps.return_value["user_uninstall_entries"] = ("refused", None)
+        self.mock_fips.return_value = None
+        result = self.collect(extended=True)
+        coverage = {r["scope"]:r for r in result["coverage"]}
+        self.assertEqual((coverage["windows_installed_apps"]["status"],
+                          coverage["windows_installed_apps"]["count"]), ("refused", 12))
+        self.assertEqual((coverage["windows_runtime_configuration"]["status"],
+                          coverage["windows_runtime_configuration"]["count"]), ("unknown", None))
+        config = next(r for r in result["observations"] if r["kind"] == "configuration")
+        self.assertIsNone(config["value"])
+
+    def test_module_source_rejects_unlisted_identifiers_and_app_limit(self):
+        self.mock_modules.return_value["secret-process-name"] = "observed"
+        self.mock_apps.return_value["user_uninstall_entries"] = ("observed", inventory.UNINSTALL_COUNT_LIMIT+1)
+        result = self.collect(extended=True)
+        coverage = {r["scope"]:r for r in result["coverage"]}
+        self.assertEqual(coverage["qryptpath_process_modules"]["status"], "refused")
+        self.assertEqual(coverage["windows_installed_apps"]["status"], "refused")
+        self.assertNotIn("secret-process-name", json.dumps(result))
+
+    def test_extended_cancel_ignores_subsequent_sources(self):
+        def end_scope():
+            self.cancel.set()
+            return {"machine_uninstall_entries": ("observed", 1),
+                    "user_uninstall_entries": ("observed", 0)}
+        self.mock_apps.side_effect = end_scope
+        with self.assertRaises(inventory.InventoryCancelled):
+            self.collect(extended=True)
+        self.mock_modules.assert_not_called()
+        self.mock_fips.assert_not_called()
+
+    def test_extended_non_windows_does_not_touch_native_adapters(self):
+        self.mock_platform.return_value = False
+        result = self.collect(extended=True)
+        self.assertEqual(result["summary"]["unsupported"], 6)
+        self.mock_apps.assert_not_called()
+        self.mock_modules.assert_not_called()
+        self.mock_fips.assert_not_called()
+
+    def test_registry_api_queries_only_fixed_subkey_counts_no_names(self):
+        self.mocks[3].stop()
+        winreg = MagicMock()
+        winreg.QueryInfoKey.side_effect = [(12,2,0), (0,0,0)]
+        with patch.dict(sys.modules, {"winreg": winreg}):
+            result = inventory._native_app_counts()
+        self.assertEqual(result, {"machine_uninstall_entries": ("observed",12),
+                                  "user_uninstall_entries": ("observed",0)})
+        self.assertEqual([c.args for c in winreg.OpenKey.call_args_list], [
+            (winreg.HKEY_LOCAL_MACHINE, inventory.UNINSTALL_KEY, 0, winreg.KEY_QUERY_VALUE),
+            (winreg.HKEY_CURRENT_USER, inventory.UNINSTALL_KEY, 0, winreg.KEY_QUERY_VALUE)])
+        winreg.EnumKey.assert_not_called()
+        winreg.EnumValue.assert_not_called()
+        winreg.QueryValueEx.assert_not_called()
+        winreg.SetValueEx.assert_not_called()
+        winreg.CreateKey.assert_not_called()
+
+    def test_fips_requires_dword_binary_and_fixed_read_only_value(self):
+        self.mocks[5].stop()
+        winreg = MagicMock()
+        winreg.QueryValueEx.side_effect = [(1,winreg.REG_DWORD),(0,winreg.REG_DWORD),
+                                          ("1",winreg.REG_DWORD),(2,winreg.REG_DWORD),
+                                          (1,winreg.REG_SZ),FileNotFoundError()]
+        with patch.dict(sys.modules, {"winreg": winreg}):
+            self.assertEqual([inventory._native_fips_policy() for _ in range(6)],
+                             ["enabled","disabled",None,None,None,None])
+        self.assertTrue(all(c.args==(winreg.HKEY_LOCAL_MACHINE,inventory.FIPS_KEY,0,winreg.KEY_QUERY_VALUE)
+                            for c in winreg.OpenKey.call_args_list))
+        self.assertTrue(all(c.args[1]=="Enabled" for c in winreg.QueryValueEx.call_args_list))
+        winreg.SetValueEx.assert_not_called()
+
+
+@unittest.skipUnless(os.name == "nt" and os.environ.get("QRYPTPATH_UX03_EPHEMERAL_WINDOWS") == "yes",
+                     "requires explicit opt-in on disposable authorized native Windows")
+class WindowsExtendedSmoke(unittest.TestCase):
+    def test_actual_read_only_extended_sources(self):
+        stages = []
+        result = inventory.collect_local(cancel=threading.Event(), progress=stages.append,
+                                         authorized=True, extended=True)
+        coverage = {row["scope"]:row for row in result["coverage"]}
+        self.assertEqual(6, len(coverage))
+        self.assertTrue(any(row["kind"] == "application" and row["status"] == "observed"
+                            for row in result["observations"]))
+        self.assertIn(coverage["qryptpath_process_modules"]["status"], ("observed","unknown"))
+        self.assertEqual(len([row for row in result["observations"] if row["kind"]=="loaded_library"]),
+                         len(inventory.LIBRARIES))
+        self.assertIn(coverage["windows_runtime_configuration"]["status"], ("observed","unknown"))
+        self.assertIn(next(row["value"] for row in result["observations"]
+                           if row["kind"]=="configuration"), ("enabled","disabled",None))
+        self.assertFalse(result["active_usage_verified"])
+        print("UX03_NATIVE " + json.dumps({"summary":result["summary"],"coverage":result["coverage"]},
+                                          sort_keys=True), flush=True)
 
 
 @unittest.skipUnless(os.name == "nt" and os.environ.get("QRYPTPATH_UX02_EPHEMERAL_WINDOWS") == "yes",

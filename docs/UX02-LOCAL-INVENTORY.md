@@ -15,3 +15,19 @@ Counts describe source occurrences and failed scope checks, not unique assets or
 ## Qualification
 
 Run `python -m unittest discover -s tests -p test_local_crypto_inventory_ux02.py -v`. The portable suite checks explicit consent, cancellation, platform refusal, confidentiality, successful empty sources, aggregation, failures, timeouts, expected scope and allowlist. The native smoke test is intentionally gated: enable `QRYPTPATH_UX02_EPHEMERAL_WINDOWS=yes` only on an explicitly authorized disposable Windows runner, with packaged collector present and no personal data. The smoke test verifies that native public certificates and allowlisted system components are observed; it does not establish inventory completeness, active usage or trust.
+
+## Ultra-simple UX03: explicit additional local sources
+
+Existing UX02 callers keep their original collection. The UX03 screen shows the expanded scope before asking for consent, then alone sets `extended=True`. Three new progress stages are `applications`, `loaded_libraries` and `configuration`. They perform only read operations; the backend still writes no report, starts no application, contacts no host over a network, and requests no elevated rights.
+
+| Scope | Mechanism | What the result means |
+| --- | --- | --- |
+| `windows_installed_apps` | QueryInfoKey aggregate subkey counts of the fixed HKLM/HKCU Uninstall paths, using KEY_QUERY_VALUE in the process's existing registry view. It does not enumerate subkeys or open application entries. Cap 16,384 entries per hive. | Registry entry counts, not proven installed software, unique apps, or cryptographic capability. Registry aliases/views are not combined. Permission and missing keys are explicit, with any readable hive count retained. |
+| `qryptpath_process_modules` | GetModuleHandleW by each of the seven fixed DLL basenames, within this process only. | Whether that basename was found in this process during the sample. No load, attribution of actual usage, version, path or publisher, other-process inspection, or full host coverage. Missing module is not missing installation. |
+| `windows_runtime_configuration` | Read only the exact HKLM FipsAlgorithmPolicy Enabled value; recognize DWORD 1/0. | Configured flag only, not the actual running crypto mode and not a FIPS compliance finding. Missing/invalid is unknown, rather than default disabled. |
+
+The summary combines in-scope observations and source-status checks; counts for failed or unsupported sources are not applications or modules. The process snapshot and system-directory versions must not be combined to infer which version is loaded. No Runtime TLS/SSH, remote host, registry version changes, certificate writes, or identity values are accessed.
+
+Primary references: Microsoft's [Uninstall registry key](https://learn.microsoft.com/en-us/windows/win32/msi/uninstall-registry-key), [RegQueryInfoKeyW](https://learn.microsoft.com/en-us/windows/win32/api/winreg/nf-winreg-regqueryinfokeyw), [GetModuleHandleW](https://learn.microsoft.com/en-us/windows/win32/api/libloaderapi/nf-libloaderapi-getmodulehandlew), and [Windows guest baseline FIPS registry setting](https://learn.microsoft.com/en-us/azure/governance/policy/samples/guest-configuration-baseline-windows).
+
+On an authorized disposable Windows runner set `QRYPTPATH_UX02_EPHEMERAL_WINDOWS=yes` and `QRYPTPATH_UX03_EPHEMERAL_WINDOWS=yes` to execute both native smoke tests. The portable test suite never reads real registries and covers old consent, source transitions, refusals, aggregation bounds, no registry enumeration, fixed numeric policy values, and cancellation.
