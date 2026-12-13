@@ -55,6 +55,14 @@ Inventory → classification → dependencies → timeline → scenarios → rep
 
 [Exemple de migration / Worked migration assessment](docs/FIRST-MIGRATION-ASSESSMENT.md) · [Détails des collecteurs et de la planification / Collection and planning details](docs/PRODUCT-CAPABILITIES.md#fonctionnement-concret--practical-workflow).
 
+## Ingénierie avancée / Advanced engineering
+
+Les profils de recherche distincts ont exercé la planification sous contraintes, l'interopérabilité ML-DSA entre OpenSSL et Java, le TLS mutuel hybride, la restauration SQLCipher et les cycles natifs du service Windows.
+
+Separate research profiles exercise constraint-aware planning, OpenSSL/Java ML-DSA interoperability, hybrid mutual TLS, SQLCipher restoration and native Windows service lifecycles.
+
+[Résultats et périmètres / Engineering evidence](docs/PRODUCT-ENGINEERING-EVIDENCE.md) — résultats de laboratoire, non inclus automatiquement dans les distributions / lab results, not automatically included in distributions.
+
 ## Windows Desktop
 
 | Distribution | Availability / Disponibilité |
