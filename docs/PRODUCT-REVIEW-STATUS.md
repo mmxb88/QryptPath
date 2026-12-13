@@ -18,3 +18,9 @@ La [revue des preuves SSH](https://github.com/mmxb88/QryptPath/blob/af3ca152cc8e
 Le candidat [af3ca15](https://github.com/mmxb88/QryptPath/commit/af3ca152cc8eb01f7e1c69bd726691cf3d02935c) inclut les preuves SSH hors ligne. Sur Windows de laboratoire, l’application réellement installée a réussi les suites de 116 régressions, 32 contrôles ciblés et 20 contrôles SSH. Le Setup embarque Python 3.14.11 et Tk 9.0.5. Il reste non signé et non proposé au téléchargement; Windows vierge et redistribution à qualifier.
 
 The af3ca15 candidate includes offline SSH evidence review. The installed Windows lab app passed the 116-test regression suite, 32 focused checks and 20 SSH checks. The new installer is unsigned and not available for download. Clean Windows and redistribution remain open. [Source build scope](https://github.com/mmxb88/QryptPath/blob/763b1f2bf72584c9230032a5e6f3c613a6ab5c18/packaging/windows/desktop-setup-01/README.md).
+
+## Candidat de distribution en laboratoire / Distribution candidate in the lab
+
+**RELEASE-CANDIDATE-02 : non disponible au telechargement.** Les composants Desktop du candidat ont ete testes sur Windows avant installation. Le Setup reste non signe. Le cycle d'installation sur Windows x64 vierge et la verification d'editeur restent a qualifier. Le pilote public reste distinct et inchange.
+
+**RELEASE-CANDIDATE-02: not available for download.** The Desktop payload was tested on Windows before installation. The Setup is unsigned. The clean Windows x64 installer lifecycle and publisher verification are not yet qualified. The existing public pilot stays separate and unchanged.
