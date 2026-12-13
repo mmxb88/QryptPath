@@ -1,0 +1,14 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:968a94b4-01ce-4dc2-a9e7-9012e6a0c125",
+  "version": 1,
+  "metadata": {"component": {"name": "qryptpath-pq04-synthetic", "type": "application", "bom-ref": "fixture"}, "properties": [{"name": "qryptpath:evidence-verified", "value": "false"}]},
+  "components": [
+    {"type": "cryptographic-asset", "name": "ECDSA", "bom-ref": "signature", "cryptoProperties": {"assetType": "algorithm", "oid": "1.2.840.10045.4.3.2", "algorithmProperties": {"primitive": "signature"}}},
+    {"type": "cryptographic-asset", "name": "synthetic parsed certificate", "bom-ref": "parsed", "hashes": [{"alg": "SHA-256", "content": "1111111111111111111111111111111111111111111111111111111111111111"}], "cryptoProperties": {"assetType": "certificate", "certificateProperties": {"certificateFormat": "X.509", "signatureAlgorithmRef": "signature"}}},
+    {"type": "cryptographic-asset", "name": "synthetic historical fingerprint only", "bom-ref": "legacy", "hashes": [{"alg": "SHA-256", "content": "2222222222222222222222222222222222222222222222222222222222222222"}], "cryptoProperties": {"assetType": "certificate", "certificateProperties": {"certificateFormat": "X.509"}}, "properties": [{"name": "qryptpath:certificate-metadata", "value": "nonpositive-serial-fingerprint-only"}]}
+  ],
+  "dependencies": [{"ref": "parsed", "dependsOn": ["signature"]}]
+}

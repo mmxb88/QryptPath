@@ -2,7 +2,7 @@ name: QryptPath SQLCipher and native DPAPI review
 on:
   push:
     branches: [review/product-quality-linux]
-    paths: [.github/workflows/product-quality-cipher.yml, qryptpath/quality_cipher_index_04.py, tests/test_quality_cipher04.py]
+    paths: [.github/workflows/product-quality-cipher.yml, qryptpath/quality_cipher_index_04.py, tests/test_quality_cipher04.py, tests/quality04_factory.py, tests/mixed_index_04.py]
   workflow_dispatch:
 permissions:
   contents: read

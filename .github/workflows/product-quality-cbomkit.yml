@@ -1,0 +1,22 @@
+name: QryptPath local CBOMkit interchange review
+on:
+  push:
+    branches: [review/product-quality-linux]
+    paths: [.github/workflows/product-quality-cbomkit.yml, 'tests/quality04_cbomkit/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  import:
+    if: github.repository == 'mmxb88/QryptPath' && github.ref == 'refs/heads/review/product-quality-linux'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Import and retrieve a fictional CBOM on disposable loopback only
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. python3 -B tests/quality04_cbomkit/generate.py "$RUNNER_TEMP/qryptpath.cdx.json"
+          bash tests/quality04_cbomkit/import.sh "$RUNNER_TEMP/qryptpath.cdx.json"
