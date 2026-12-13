@@ -149,6 +149,10 @@ class SandboxAdapter:
         return result
 
     def fetch(self,binding):
+        return self.fetch_with_references(binding)[0]
+
+    def fetch_with_references(self,binding):
+        """Return object identities verified on both reads."""
         if type(binding) is not Binding or binding.account!=self.account or binding.price not in self._amounts:
             raise ValueError("sandbox binding refused")
         sub_id=identifier(binding.subscription,"sub_")
@@ -196,6 +200,9 @@ class SandboxAdapter:
                 require(first[field]["id"]==second[field]["id"])
             require(one(first["payments"])["id"]==one(second["payments"])["id"])
             require(one(first["subscription"]["items"])["id"]==one(second["subscription"]["items"])["id"])
-            return b
+            refs=(identifier(second["invoice"]["id"],"in_"),
+                  identifier(second["intent"]["id"],"pi_"),
+                  identifier(second["charge"]["id"],"ch_"))
+            return b,refs
         except (KeyError,TypeError,AttributeError,IndexError) as exc:
             raise ValueError("incomplete sandbox response") from None

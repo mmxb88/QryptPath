@@ -20,6 +20,8 @@ EVENTS = {
     "customer.subscription.deleted": ("subscription", "sub_"),
     "invoice.paid": ("invoice", "in_"),
     "invoice.payment_failed": ("invoice", "in_"),
+    "payment_intent.succeeded": ("payment_intent", "pi_"),
+    "payment_intent.payment_failed": ("payment_intent", "pi_"),
     "charge.refunded": ("charge", "ch_"),
     "charge.dispute.created": ("dispute", "dp_"),
     "charge.dispute.closed": ("dispute", "dp_"),

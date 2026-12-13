@@ -81,7 +81,7 @@ class ScopedFenceTest(unittest.TestCase):
     def test_historical_inbox_record_stays_account_scope_at_upgrade(self):
         self.grant(A);self.grant(B)
         with closing(sqlite3.connect(self.db)) as db, db:
-            db.execute("DROP TRIGGER msp_inbox_invalidate_r24")
+            db.execute("DROP TRIGGER msp_inbox_invalidate_r26")
             db.execute("DROP TABLE inbox_scope_r24")
             db.execute("CREATE TRIGGER msp_inbox_invalidate_r22 AFTER INSERT ON inbox "
                        "BEGIN UPDATE reconciliation SET generation=generation+1,evidence=NULL WHERE account=NEW.account; END")

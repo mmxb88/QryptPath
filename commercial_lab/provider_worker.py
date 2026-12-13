@@ -26,8 +26,13 @@ def reconcile(database, binding, *, adapter, expected_account, clock):
         raise ValueError("test provider scope refused")
     started = clock()
     generation = begin(database, binding, now=started)
+    refs=None
     try:
-        evidence = adapter.fetch(binding)
+        from .stripe_reader import SandboxAdapter
+        if type(adapter) is SandboxAdapter:
+            evidence,refs=adapter.fetch_with_references(binding)
+        else:
+            evidence=adapter.fetch(binding)
     except (OSError, ValueError, TimeoutError):
         return {"committed": False, "reason": "provider-unavailable",
                 "laboratory_only": True}
@@ -39,7 +44,9 @@ def reconcile(database, binding, *, adapter, expected_account, clock):
         return {"committed": False, "reason": "invalid-provider-observation",
                 "laboratory_only": True}
     try:
-        finish(database, binding, generation, evidence, now=completed)
+        stored=finish(database,binding,generation,evidence,now=completed,provider_refs=refs)
+        if stored["committed"] is not True:
+            return {"committed":False,"reason":"ambiguous-provider-reference","laboratory_only":True}
     except ValueError:
         return {"committed": False, "reason": "reconciliation-refused",
                 "laboratory_only": True}

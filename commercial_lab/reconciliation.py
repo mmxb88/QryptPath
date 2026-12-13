@@ -74,7 +74,38 @@ def begin(database,binding,*,now):
                        (generation,now,count,*key))
     return generation
 
-def finish(database,binding,generation,evidence,*,now):
+def ensure_references(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS stripe_reference_r26 (
+        account TEXT NOT NULL, object_id TEXT NOT NULL, tenant TEXT,
+        customer TEXT NOT NULL, subscription TEXT NOT NULL, verified_at INTEGER NOT NULL,
+        PRIMARY KEY(account,object_id))""")
+
+
+def record_references(db,binding,refs,now):
+    if type(refs) is not tuple or len(refs)!=3 or any(
+            not token(v) or not v.startswith(prefix) for v,prefix in zip(refs,("in_","pi_","ch_"))):
+        raise ValueError("invalid authenticated provider references")
+    ensure_references(db)
+    current=(binding.tenant,binding.customer,binding.subscription)
+    conflicts=False
+    for ident in refs:
+        old=db.execute("SELECT tenant,customer,subscription FROM stripe_reference_r26 WHERE account=? AND object_id=?",
+                       (binding.account,ident)).fetchone()
+        if old is not None and old!=current:
+            conflicts=True
+            db.execute("UPDATE stripe_reference_r26 SET tenant=NULL WHERE account=? AND object_id=?",
+                       (binding.account,ident))
+            db.execute("UPDATE reconciliation SET evidence=NULL,generation=generation+1 WHERE account=? AND tenant IN (?,?)",
+                       (binding.account,binding.tenant,old[0]))
+    if conflicts:
+        return False
+    db.executemany("INSERT INTO stripe_reference_r26 VALUES(?,?,?,?,?,?) ON CONFLICT(account,object_id) "
+                   "DO UPDATE SET verified_at=excluded.verified_at",
+                   [(binding.account,ident,*current,now) for ident in refs])
+    return True
+
+
+def finish(database,binding,generation,evidence,*,now,provider_refs=None):
     """Commit one observation only to the generation that initiated it."""
     key=scope(binding,now)
     if type(generation) is not int or generation<1 or type(evidence) is not Evidence:
@@ -93,6 +124,8 @@ def finish(database,binding,generation,evidence,*,now):
                 or not row[4]<=evidence.reconciled_at<=now
                 or count_inbox(db,binding.account,binding.tenant)!=row[5]):
             raise ValueError("stale or superseded reconciliation")
+        if provider_refs is not None and not record_references(db,binding,provider_refs,evidence.reconciled_at):
+            return {"committed":False,"laboratory_only":True}
         db.execute("UPDATE reconciliation SET evidence=? WHERE account=? AND tenant=?",
                    (json.dumps(asdict(evidence),sort_keys=True,separators=(",",":")),*key))
     return {"committed":True,"laboratory_only":True}
@@ -149,7 +182,7 @@ def install_colocated_fence(database):
     legacy=("CREATE TRIGGER msp_inbox_invalidate_r22 AFTER INSERT ON inbox "
             "BEGIN UPDATE reconciliation SET generation=generation+1,evidence=NULL "
             "WHERE account=NEW.account; END")
-    ddl=("CREATE TRIGGER msp_inbox_invalidate_r24 AFTER INSERT ON inbox BEGIN "
+    prior=("CREATE TRIGGER msp_inbox_invalidate_r24 AFTER INSERT ON inbox BEGIN "
          "INSERT INTO inbox_scope_r24(account,event_id,tenant) "
          "SELECT NEW.account,NEW.event_id,tenant FROM reconciliation "
          "WHERE account=NEW.account AND subscription=NEW.object_id AND "
@@ -157,8 +190,21 @@ def install_colocated_fence(database):
          "UPDATE reconciliation SET generation=generation+1,evidence=NULL WHERE account=NEW.account "
          "AND (NOT EXISTS(SELECT 1 FROM inbox_scope_r24 WHERE account=NEW.account AND event_id=NEW.event_id) "
          "OR tenant=(SELECT tenant FROM inbox_scope_r24 WHERE account=NEW.account AND event_id=NEW.event_id)); END")
+    ddl=prior.replace("msp_inbox_invalidate_r24","msp_inbox_invalidate_r26").replace(
+        "NEW.kind IN ('customer.subscription.created','customer.subscription.updated','customer.subscription.deleted'); ",
+        "NEW.kind IN ('customer.subscription.created','customer.subscription.updated','customer.subscription.deleted') "
+        "UNION ALL SELECT NEW.account,NEW.event_id,r.tenant FROM stripe_reference_r26 r "
+        "JOIN reconciliation b ON r.account=b.account AND r.tenant=b.tenant "
+        "AND r.customer=b.customer AND r.subscription=b.subscription WHERE r.account=NEW.account "
+        "AND r.object_id=NEW.object_id AND ("
+        "(NEW.kind IN ('invoice.paid','invoice.payment_failed') AND substr(r.object_id,1,3)='in_') OR "
+        "(NEW.kind IN ('payment_intent.succeeded','payment_intent.payment_failed') AND substr(r.object_id,1,3)='pi_') OR "
+        "(NEW.kind='charge.refunded' AND substr(r.object_id,1,3)='ch_')); ")
+    if ddl==prior or "UNION ALL" not in ddl:
+        raise ValueError("scope matcher unavailable")
     with transaction(database) as db:
         ensure_schema(db)
+        ensure_references(db)
         db.execute("""CREATE TABLE IF NOT EXISTS inbox_scope_r24 (
             account TEXT NOT NULL, event_id TEXT NOT NULL, tenant TEXT NOT NULL,
             PRIMARY KEY(account,event_id))""")
@@ -168,6 +214,11 @@ def install_colocated_fence(database):
                 raise ValueError("unexpected legacy invalidation trigger")
             db.execute("DROP TRIGGER msp_inbox_invalidate_r22")
         row=db.execute("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='msp_inbox_invalidate_r24'").fetchone()
+        if row is not None:
+            if row[0]!=prior:
+                raise ValueError("unexpected prior scope trigger")
+            db.execute("DROP TRIGGER msp_inbox_invalidate_r24")
+        row=db.execute("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='msp_inbox_invalidate_r26'").fetchone()
         if row is None:
             db.execute(ddl)
         elif row[0]!=ddl:
