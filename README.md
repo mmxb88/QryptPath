@@ -1,113 +1,73 @@
-<p align="center"><img src="docs/media/qryptpath-hero.svg" alt="QryptPath — cryptographic migration and assurance" width="1000"></p>
+<p align="center"><img src="docs/media/qryptpath-hero.svg" alt="QryptPath — cryptographic migration planning" width="1000"></p>
 
 # QryptPath
 
-**Map your cryptographic infrastructure. Plan your post-quantum transition.**  
-**Cartographiez votre infrastructure cryptographique. Planifiez votre transition post-quantique.**
+**Analyze. Understand. Plan.**  
+**Analyser. Comprendre. Planifier.**
 
-[Website EN](https://mmxb88.github.io/QryptPath/) · [Site FR](https://mmxb88.github.io/QryptPath/fr.html) · Aperçu Desktop [FR](https://mmxb88.github.io/QryptPath/desktop-apercu.html) / [EN](https://mmxb88.github.io/QryptPath/desktop-preview.html) · [Windows download / Téléchargement](#windows-desktop) · [Architecture](docs/PRODUCT-ARCHITECTURE.md) · [MIT](LICENSE)
+Prepare your post-quantum transition with evidence, not assumptions.  
+Préparez votre transition post-quantique à partir de preuves, pas de suppositions.
+
+[Website EN](https://mmxb88.github.io/QryptPath/) · [Site FR](https://mmxb88.github.io/QryptPath/fr.html) · [Desktop preview EN](https://mmxb88.github.io/QryptPath/desktop-preview.html) · [Aperçu Desktop FR](https://mmxb88.github.io/QryptPath/desktop-apercu.html)
 
 ## Français
 
-**QryptPath transforme l'inventaire cryptographique en décisions de migration.** Identifiez les actifs à examiner, les dépendances critiques et les options de transition post-quantique, sans modifier automatiquement vos systèmes.
+QryptPath aide les équipes TI, sécurité et MSP à savoir **quoi migrer, pourquoi et dans quel ordre**, sans modifier automatiquement leurs systèmes.
 
-| Fonction | Bénéfice | Disponibilité |
-|---|---|---|
-| Inventaire CSV/JSON et analyse | Identifier les actifs prioritaires | Pilote Windows |
-| Collecte de certificats | Examiner le magasin Windows en lecture seule | Pilote Windows |
-| SQLCipher, DPAPI, sauvegarde | Protéger et restaurer les évaluations locales | Pilote Windows |
-| Collecte périodique et reçus | Suivre les observations dans le temps | Candidat |
-| Explorateur de dépendances | Repérer les impacts directs et en chaîne | Candidat source |
-| TLS, SSH, ML-KEM et ML-DSA | Distinguer configuration, négociation et preuves manquantes | Candidat |
-| PKI et révocations | Examiner la confiance et les CRL | Candidat |
-| Comparaison AD CS signée | Identifier les changements entre exports hors ligne | Candidat |
-| Chronologie et capacité des équipes | Estimer le chemin critique et les retards liés aux ressources | Candidat source |
-| Scénarios PQC et CBOM | Comparer les hypothèses et documenter les décisions | Candidat |
-| Planification avancée et audit | Étudier contraintes, récupération et traçabilité | Recherche distincte |
+| Étape | Votre objectif |
+| --- | --- |
+| 1. Analyser | Identifier les certificats et actifs cryptographiques dans le périmètre autorisé. |
+| 2. Comprendre | Repérer les priorités, les dépendances et les preuves manquantes. |
+| 3. Planifier | Préparer une transition et partager un rapport exploitable. |
 
-[Cartographie et qualifications documentées](docs/PRODUCT-CAPABILITIES.md).
+**Commencer sans installer :** [voir les écrans et rapports](https://mmxb88.github.io/QryptPath/desktop-apercu.html) ou [suivre un exemple fictif](docs/FIRST-MIGRATION-ASSESSMENT.md).
 
 ## English
 
-**QryptPath turns cryptographic inventory into migration decisions.** Identify assets requiring review, critical dependencies and post-quantum transition options without automatically changing your systems.
+QryptPath helps IT, security and MSP teams decide **what to migrate, why and in what order**, without automatically changing their systems.
 
-| Capability | User benefit | Availability |
-|---|---|---|
-| CSV/JSON inventory and assessment | Identify priority assets | Windows pilot |
-| Certificate collection | Review the Windows store read-only | Windows pilot |
-| SQLCipher, DPAPI and backup | Protect and restore local assessments | Windows pilot |
-| Recurring collection and receipts | Track observations over time | Candidate |
-| Dependency explorer | Trace direct dependencies and downstream impact | Source candidate |
-| TLS, SSH, ML-KEM and ML-DSA | Distinguish configuration, negotiation and missing evidence | Candidate |
-| PKI and revocation | Review trust and offline CRLs | Candidate |
-| Signed AD CS comparison | Identify changes across offline exports | Candidate |
-| Timeline and team capacity | Estimate critical path and resource-related delays | Source candidate |
-| PQC scenarios and CBOM | Compare assumptions and document decisions | Candidate |
-| Advanced planning and audit | Explore constraints, recovery and traceability | Separate research |
+| Step | Your goal |
+| --- | --- |
+| 1. Analyze | Identify certificates and cryptographic assets within the authorized scope. |
+| 2. Understand | Find priorities, dependencies and missing evidence. |
+| 3. Plan | Prepare a transition and share an actionable report. |
 
-[Capability map and documented qualification](docs/PRODUCT-CAPABILITIES.md).
-
-## Fonctionnement / Workflow
-
-Inventaire → classification → dépendances → chronologie → scénarios → rapport.
-
-Inventory → classification → dependencies → timeline → scenarios → report.
-
-[Exemple de migration / Worked migration assessment](docs/FIRST-MIGRATION-ASSESSMENT.md) · [Détails des collecteurs et de la planification / Collection and planning details](docs/PRODUCT-CAPABILITIES.md#fonctionnement-concret--practical-workflow).
-
-## Ingénierie avancée / Advanced engineering
-
-Les profils de recherche distincts ont exercé la planification sous contraintes, l'interopérabilité ML-DSA entre OpenSSL et Java, le TLS mutuel hybride, la restauration SQLCipher et les cycles natifs du service Windows.
-
-Separate research profiles exercise constraint-aware planning, OpenSSL/Java ML-DSA interoperability, hybrid mutual TLS, SQLCipher restoration and native Windows service lifecycles.
-
-[Résultats et périmètres / Engineering evidence](docs/PRODUCT-ENGINEERING-EVIDENCE.md) — résultats de laboratoire, non inclus automatiquement dans les distributions / lab results, not automatically included in distributions.
-
-## Services Professional & MSP — prévus / planned
-
-- **Professional — 29 CAD/mois :** rapports gérés de l’organisation / organization-scoped managed reports.
-- **MSP — 99 CAD/mois :** rapports gérés et supervision agrégée de parc, avec délégations limitées et révocables / managed reports and aggregate fleet supervision, with scoped revocable delegations.
-
-Le laboratoire a exercé la connexion Keycloak OAuth/PKCE, la révocation des jetons et les contrôles d’accès multi-organisations. / The lab exercised Keycloak OAuth/PKCE, token revocation and organization-scoped access controls.
-
-[Architecture et résultats des services / Service architecture and evidence](docs/PRODUCT-MSP-SERVICES.md). Accès commercial non ouvert / Commercial access not open.
+**Start without installing:** [see screens and reports](https://mmxb88.github.io/QryptPath/desktop-preview.html) or [follow a fictional example](docs/FIRST-MIGRATION-ASSESSMENT.md).
 
 ## Windows Desktop
 
-| Distribution | Availability / Disponibilité |
-| --- | --- |
-| Windows x64 evaluation pilot / Pilote Windows | **[Download ZIP / Télécharger](https://github.com/mmxb88/QryptPath/releases/download/v0.1.0-msp-pilot.1-win-lts/QryptPath-MSP-pilot.1-win-lts-x64.zip)** · [SHA-256](https://github.com/mmxb88/QryptPath/releases/download/v0.1.0-msp-pilot.1-win-lts/SHA256SUMS.txt) · [Release notes](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-msp-pilot.1-win-lts) |
-| New standalone x64 setup / Nouvel installateur autonome | Candidate, not downloadable / Candidat non téléchargeable · [Exact build / Assemblage exact](https://github.com/mmxb88/QryptPath/blob/763b1f2bf72584c9230032a5e6f3c613a6ab5c18/packaging/windows/desktop-setup-01/README.md) |
-| Portable source / Source portable | [CLI quickstart](docs/QUICKSTART-CLI.md) · [MSP evaluation guide](docs/MSP-EVALUATION-PATH.md) |
+**[Pilote Windows x64 / Windows x64 evaluation pilot](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-msp-pilot.1-win-lts)** · [Guide FR/EN](docs/WINDOWS-PILOT-EVALUATION.md)
 
-The published pilot provides local inventory, dependency assessment, revision comparison and reporting. It is unsigned and intended for evaluation with fictional data; do not bypass security controls. The new Tk desktop installer is distinct and is not yet downloadable. See the [Windows guide](docs/WINDOWS-PILOT-EVALUATION.md).
-
-Le pilote publié permet l'inventaire local, l'analyse des dépendances, la comparaison des révisions et les rapports. Non signé, il est destiné à une évaluation avec des données fictives, sans contourner les protections Windows. Le nouvel installateur Desktop Tk est distinct et n'est pas encore téléchargeable. Consultez le [guide Windows](docs/WINDOWS-PILOT-EVALUATION.md).
-
-## Technology / Technologie
-
-| Observed in the review engine / Observé dans le moteur de revue | Evidence / Preuves |
-| --- | --- |
-| TLS 1.3 hybrid X25519MLKEM768; ML-DSA-44 and ML-DSA-65 handshake signatures observed in Debian/OpenSSL loopback | [TLS evidence](https://github.com/mmxb88/QryptPath/blob/1e76d9685ce58a7bb761f3155f7c6bbd7cfcd9c3/docs/TLS-EVIDENCE-06.md) · [ML-DSA-44](https://github.com/mmxb88/QryptPath/blob/1e76d9685ce58a7bb761f3155f7c6bbd7cfcd9c3/docs/TLS-EVIDENCE-05.md) |
-| Leaf and intermediate CRL coverage; incomplete coverage stays unknown | [PKI revocation](https://github.com/mmxb88/QryptPath/blob/1e76d9685ce58a7bb761f3155f7c6bbd7cfcd9c3/docs/PKI-EVIDENCE-03.md) |
-| Signed AD CS export comparison | [AD CS evidence](https://github.com/mmxb88/QryptPath/blob/1e76d9685ce58a7bb761f3155f7c6bbd7cfcd9c3/docs/ADCS-EVIDENCE-02.md) |
-| Migration scenario comparison without invented costs | [PQC scenarios](https://github.com/mmxb88/QryptPath/blob/1e76d9685ce58a7bb761f3155f7c6bbd7cfcd9c3/docs/PQC-MIGRATION-SCENARIOS.md) |
-
-These are bounded research/candidate results, not blanket certification of the distributed product or a fully post-quantum trust chain. QryptPath does not automatically modify infrastructure.
+- Available pilot / Pilote disponible: local CSV/JSON inventory, dependency assessment, read-only Windows certificate collection, revision comparison, reports and encrypted workspaces.
+- Evaluation only / Évaluation uniquement: unsigned, fictional data, authorized test machine. Do not bypass system security controls.
+- New Desktop / Nouveau Desktop: advanced workflows remain in separate review candidates. RC02 is not available for download. [Distribution status / État de distribution](docs/PRODUCT-REVIEW-STATUS.md).
 
 ## Plans / Offres prévues
 
-| Plan | Planned price / Prix prévu | Intended audience / Public cible |
+| Plan | Planned monthly price / Prix mensuel prévu | Purpose / Objectif |
 | --- | --- | --- |
-| Professional | CAD 29/month · 29 CAD/mois | IT and security teams / Équipes TI et sécurité |
-| MSP | CAD 99/month · 99 CAD/mois | Managed service providers / Prestataires informatiques |
+| Professional | 29 CAD | Organization reports / Rapports d’organisation |
+| MSP | 99 CAD | Managed reports and fleet supervision / Rapports et supervision de parc |
 
-Commercial access is not yet open; the integrated entitlement workflow requires qualification. / L'accès commercial n'est pas encore ouvert; le parcours intégré des droits reste à qualifier.
+Commercial access is not open yet. / L'accès commercial n'est pas encore ouvert.
 
-[Express interest / Manifester votre intérêt](https://github.com/mmxb88/QryptPath/issues/new?template=msp-evaluation.yml) · Public form: no customer data or personal contact details / Formulaire public : aucune donnée client ni coordonnée personnelle.
+[Express interest / Manifester votre intérêt](https://github.com/mmxb88/QryptPath/issues/new?template=msp-evaluation.yml) — public form, no customer data or personal contact details / formulaire public, sans données client ni coordonnées personnelles.
 
-## Documentation
+## Documentation & evidence / Documentation et preuves
 
-[Architecture](docs/PRODUCT-ARCHITECTURE.md) · [Capabilities / Fonctionnalités](docs/PRODUCT-CAPABILITIES.md) · [Versions and scope / Périmètres](docs/PRODUCT-REVIEW-STATUS.md) · [Review source](https://github.com/mmxb88/QryptPath/tree/review/ub-qryptpath-tls-evidence-03) · [Security / Sécurité](SECURITY.md) · [Releases](https://github.com/mmxb88/QryptPath/releases)
+<details>
+<summary>Technical details / Détails techniques</summary>
 
-Founded by **Maher Daoud-Brikci**. Source under the [MIT License](LICENSE). Third-party components have separate redistribution conditions.
+- [Capabilities and availability / Fonctionnalités et disponibilité](docs/PRODUCT-CAPABILITIES.md)
+- [Architecture](docs/PRODUCT-ARCHITECTURE.md) · [CLI quickstart](docs/QUICKSTART-CLI.md) · [MSP evaluation](docs/MSP-EVALUATION-PATH.md)
+- [Engineering evidence / Preuves techniques](docs/PRODUCT-ENGINEERING-EVIDENCE.md)
+- [Professional and MSP services](docs/PRODUCT-MSP-SERVICES.md)
+- [TLS / ML-KEM / ML-DSA](https://github.com/mmxb88/QryptPath/blob/1e76d9685ce58a7bb761f3155f7c6bbd7cfcd9c3/docs/TLS-EVIDENCE-06.md) · [PKI](https://github.com/mmxb88/QryptPath/blob/1e76d9685ce58a7bb761f3155f7c6bbd7cfcd9c3/docs/PKI-EVIDENCE-03.md) · [AD CS](https://github.com/mmxb88/QryptPath/blob/1e76d9685ce58a7bb761f3155f7c6bbd7cfcd9c3/docs/ADCS-EVIDENCE-02.md) · [PQC scenarios](https://github.com/mmxb88/QryptPath/blob/1e76d9685ce58a7bb761f3155f7c6bbd7cfcd9c3/docs/PQC-MIGRATION-SCENARIOS.md)
+- Product quality lab / Qualité produit en laboratoire: [02](https://github.com/mmxb88/QryptPath/blob/5acf0798dadf9936f7dfcc86dff58f47e5cb566f/docs/PRODUCT-QUALITY-02.md), [03](https://github.com/mmxb88/QryptPath/blob/3422853a46e90182d8d969b269152519ad2a2637/docs/PRODUCT-QUALITY-03.md), [04](https://github.com/mmxb88/QryptPath/blob/01533b3e2973c150a054829958004d516151fb30/docs/PRODUCT-QUALITY-04.md), [05](https://github.com/mmxb88/QryptPath/blob/7833472a552503239c721699653e3cec6064729d/docs/PRODUCT-QUALITY-05.md)
+- [Review source](https://github.com/mmxb88/QryptPath/tree/review/ub-qryptpath-tls-evidence-03) · [Releases](https://github.com/mmxb88/QryptPath/releases) · [Security / Sécurité](SECURITY.md)
+
+Lab evidence is not production certification or proof that the pilot includes every candidate feature. / Les preuves de laboratoire ne constituent ni une certification de production ni une qualification de toutes les fonctions dans le pilote.
+
+</details>
+
+Founded by **Maher Daoud-Brikci**. [MIT source license](LICENSE); third-party components have separate redistribution conditions.
