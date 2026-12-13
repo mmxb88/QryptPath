@@ -63,6 +63,15 @@ Separate research profiles exercise constraint-aware planning, OpenSSL/Java ML-D
 
 [Résultats et périmètres / Engineering evidence](docs/PRODUCT-ENGINEERING-EVIDENCE.md) — résultats de laboratoire, non inclus automatiquement dans les distributions / lab results, not automatically included in distributions.
 
+## Services Professional & MSP — prévus / planned
+
+- **Professional — 29 CAD/mois :** rapports gérés de l’organisation / organization-scoped managed reports.
+- **MSP — 99 CAD/mois :** rapports gérés et supervision agrégée de parc, avec délégations limitées et révocables / managed reports and aggregate fleet supervision, with scoped revocable delegations.
+
+Le laboratoire a exercé la connexion Keycloak OAuth/PKCE, la révocation des jetons et les contrôles d’accès multi-organisations. / The lab exercised Keycloak OAuth/PKCE, token revocation and organization-scoped access controls.
+
+[Architecture et résultats des services / Service architecture and evidence](docs/PRODUCT-MSP-SERVICES.md). Accès commercial non ouvert / Commercial access not open.
+
 ## Windows Desktop
 
 | Distribution | Availability / Disponibilité |
