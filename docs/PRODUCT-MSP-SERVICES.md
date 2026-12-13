@@ -1,0 +1,22 @@
+# Professional and MSP — service architecture / Architecture des services
+
+Audit documentaire du 13 décembre 2026. Les services ci-dessous appartiennent au laboratoire commercial, distinct du pilote Windows et du planificateur local. / Documentation review, 13 December 2026. These service profiles are separate from the published Windows pilot and local planner.
+
+| Fonction / Capability | Valeur / User benefit | Périmètre / Scope |
+|---|---|---|
+| Rapports gérés / Managed reports | Accéder aux rapports de son organisation / Access organization-scoped reports | Planned Professional and MSP; [policy](https://github.com/mmxb88/QryptPath/blob/9a780f2f8db4f890f73ca46e527e22444bc7c756/commercial_lab/entitlements.py) |
+| Supervision de parc / Fleet supervision | Consulter des indicateurs agrégés de machines / Review aggregate machine observations | Planned MSP; [service bridge](https://github.com/mmxb88/QryptPath/blob/9a780f2f8db4f890f73ca46e527e22444bc7c756/commercial_lab/external_services.py) |
+| Délégation MSP / MSP delegation | Limiter les vues déléguées aux organisations et machines autorisées / Restrict delegated views to approved organizations and machines | Expiring, revocable grants from trusted operator; consent itself is not independently authenticated by this module. [Source](https://github.com/mmxb88/QryptPath/blob/9a780f2f8db4f890f73ca46e527e22444bc7c756/commercial_lab/msp_portfolio.py) |
+| Authentification / Authentication | Réduire les accès non autorisés et permettre la déconnexion / Restrict unauthorized access and support logout | Keycloak OAuth authorization code + PKCE in local lab; [integrated source](https://github.com/mmxb88/QryptPath/blob/9a780f2f8db4f890f73ca46e527e22444bc7c756/commercial_lab/oauth_integrated.py) |
+| Vérification des droits / Entitlement checks | Vérifier identité et droits avant et après une lecture / Recheck identity and entitlements around reads | [Service bridge](https://github.com/mmxb88/QryptPath/blob/9a780f2f8db4f890f73ca46e527e22444bc7c756/commercial_lab/external_services.py); checks are not atomic with external delivery |
+| Réconciliation / Reconciliation | Invalider les droits obsolètes en attendant une observation vérifiée / Invalidate stale entitlements pending verified evidence | Test-only, conservative handling of refund, invoice, and payment references; [R26 source](https://github.com/mmxb88/QryptPath/blob/c4dc783f375f2ce746a036a2044ab07feb995bdc/commercial_lab/reconciliation.py), [fixture tests](https://github.com/mmxb88/QryptPath/blob/c4dc783f375f2ce746a036a2044ab07feb995bdc/commercial_lab/test_verified_payment_scope_r26.py). No new execution asserted for R26. |
+
+## Observed qualification / Qualification observée
+
+- [Policy and browser campaign, 11 Dec 2026](https://github.com/mmxb88/QryptPath/actions/runs/48710678762), job 149732896143: raw logs report 186 tests, OK; the actual local-browser step also completed successfully. Offline policy and sanitized sandbox replay, not a live payment.
+- [Native Keycloak campaign, 11 Dec 2026](https://github.com/mmxb88/QryptPath/actions/runs/48715457418), job 149748751252: raw logs confirm actual HTTPS identity provider, authorization code/PKCE, automatic local browser portal, report access, logout, token revocation, denial before source reads, organization separation and delegated fleet views. Billing used synthetic inputs and recorded sandbox replay; signed webhook notifications were generated in the lab.
+- R26 public review source provides more precise invalidation by verified payment reference; unknown or conflicting references conservatively fence the account. It does not grant access from a webhook alone. The current audit inspected the tests, not a new run.
+
+Les prix prévus restent Professional 29 CAD/mois et MSP 99 CAD/mois. La politique du laboratoire associe les rapports gérés aux deux niveaux et la supervision de parc au niveau MSP. L'accès commercial n'est pas ouvert, le parcours WinForms–Keycloak–Stripe Test complet reste à qualifier. Aucun paiement réel, hébergement public ou service multi-utilisateur disponible n'est revendiqué.
+
+Planned pricing remains CAD 29/month Professional and CAD 99/month MSP. The laboratory policy maps managed reports to both tiers and fleet supervision to MSP. Commercial access is not open; the full WinForms–Keycloak–Stripe Test journey remains unqualified. No live payment, public hosting or available multi-user service is asserted.
