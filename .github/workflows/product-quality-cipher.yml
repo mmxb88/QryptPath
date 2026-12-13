@@ -1,0 +1,41 @@
+name: QryptPath SQLCipher and native DPAPI review
+on:
+  push:
+    branches: [review/product-quality-linux]
+    paths: [.github/workflows/product-quality-cipher.yml, qryptpath/quality_cipher_index_04.py, tests/test_quality_cipher04.py]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux:
+    if: github.repository == 'mmxb88/QryptPath' && github.ref == 'refs/heads/review/product-quality-linux'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Isolated pinned SQLCipher driver
+        run: |
+          set -euo pipefail
+          python3.12 -V
+          python3.12 -m venv --system-site-packages "$RUNNER_TEMP/qpcipher"
+          printf '%s\n' 'sqlcipher3==0.6.5 --hash=sha256:fc60aa16b9fe676797cdfcb9988f0b7cc0fda1fe1b2d7fc31a8648c7c786ebf1' > "$RUNNER_TEMP/qp-wheel.txt"
+          "$RUNNER_TEMP/qpcipher/bin/python" -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: --no-deps -r "$RUNNER_TEMP/qp-wheel.txt"
+      - name: Run native encrypted database and backup checks
+        run: PYTHONPATH=.:tests "$RUNNER_TEMP/qpcipher/bin/python" -B -m unittest -v test_quality_cipher04
+  windows-dpapi:
+    if: github.repository == 'mmxb88/QryptPath' && github.ref == 'refs/heads/review/product-quality-linux'
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Run native DPAPI primitive only
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH = ".;tests"
+          python -V
+          python -B -m unittest -v test_quality_cipher04.WindowsKeyProtection
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
