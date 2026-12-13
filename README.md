@@ -21,6 +21,7 @@
 | TLS, SSH, ML-KEM et ML-DSA | Distinguer configuration, négociation et preuves manquantes | Candidat |
 | PKI et révocations | Examiner la confiance et les CRL | Candidat |
 | Comparaison AD CS signée | Identifier les changements entre exports hors ligne | Candidat |
+| Chronologie et capacité des équipes | Estimer le chemin critique et les retards liés aux ressources | Candidat source |
 | Scénarios PQC et CBOM | Comparer les hypothèses et documenter les décisions | Candidat |
 | Planification avancée et audit | Étudier contraintes, récupération et traçabilité | Recherche distincte |
 
@@ -40,10 +41,19 @@
 | TLS, SSH, ML-KEM and ML-DSA | Distinguish configuration, negotiation and missing evidence | Candidate |
 | PKI and revocation | Review trust and offline CRLs | Candidate |
 | Signed AD CS comparison | Identify changes across offline exports | Candidate |
+| Timeline and team capacity | Estimate critical path and resource-related delays | Source candidate |
 | PQC scenarios and CBOM | Compare assumptions and document decisions | Candidate |
 | Advanced planning and audit | Explore constraints, recovery and traceability | Separate research |
 
 [Capability map and documented qualification](docs/PRODUCT-CAPABILITIES.md).
+
+## Fonctionnement / Workflow
+
+Inventaire → classification → dépendances → chronologie → scénarios → rapport.
+
+Inventory → classification → dependencies → timeline → scenarios → report.
+
+[Exemple de migration / Worked migration assessment](docs/FIRST-MIGRATION-ASSESSMENT.md) · [Détails des collecteurs et de la planification / Collection and planning details](docs/PRODUCT-CAPABILITIES.md#fonctionnement-concret--practical-workflow).
 
 ## Windows Desktop
 
