@@ -35,11 +35,24 @@ def request(url, data=None, *, bearer=None, method=None):
         data = urlencode(data).encode()
     if data and method == "PUT":
         headers["Content-Type"] = "application/json"
-    with HTTP.open(Request(url, data=data, headers=headers, method=method), timeout=4) as r:
-        b = r.read(1048577)
-        if len(b) > 1048576:
-            raise Denied("payload limit")
-        return json.loads(b) if b else None
+    try:
+        with HTTP.open(Request(url, data=data, headers=headers, method=method), timeout=4) as r:
+            b = r.read(1048577)
+            if len(b) > 1048576:
+                raise Denied("payload limit")
+            return json.loads(b) if b else None
+    except HTTPError as e:
+        endpoint=url.rsplit("/",1)[-1]
+        if e.code in (400,401,403) and endpoint in ("token","introspect"):
+            try:
+                payload=json.loads(e.read(2048))
+                raw=payload.get("error")
+                kind=raw if raw in ("invalid_grant","invalid_client","invalid_request","unauthorized_client","access_denied","not_allowed") else "unspecified"
+                profile=payload.get("error_description")=="Account is not fully set up"
+            except (ValueError,TypeError,AttributeError):
+                kind,profile="other",False
+            print(f"HTTP {e.code} endpoint={endpoint} category={kind} profile_incomplete={profile}",flush=True)
+        raise
 
 def b64(s):
     return base64.b64decode(s + "=" * (-len(s) % 4), altchars=b"-_", validate=True)
@@ -121,7 +134,8 @@ def fixture(admin_secret, client_secret, password):
                         "attributes":{"access.token.lifespan":"8"} if cid == SHORT else {},
                         "protocolMappers":[org] if cid == "qp-wrong-aud" else [org, mapper]})
     ids = {"alice":"eeeeeeee-0000-4000-8000-000000000001", "bob":"eeeeeeee-0000-4000-8000-000000000002"}
-    users = [{"id":ids[name],"username":name,"enabled":True, "attributes":{"qp_org":[tenant]},
+    users = [{"id":ids[name],"username":name,"enabled":True,"firstName":"Laboratory","lastName":name.title(),
+              "email":name+"@example.invalid","emailVerified":True, "attributes":{"qp_org":[tenant]},
               "credentials":[{"type":"password","value":password,"temporary":False}],
               "realmRoles":["index-read"] + (["index-write"] if name == "alice" else [])}
              for name, tenant in (("alice","org-a"),("bob","org-b"))]
@@ -224,7 +238,7 @@ def run(image_digest=None):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
-    p.add_argument("--image-digest", type=lambda v: v if re.fullmatch(r"sha256:[a-f0-9]{64}", v) else p.error("Expected image digest"))
+    p.add_argument("--image-digest", default="sha256:9b0330756022422149aa6502eb2def8cd47c6e1b000c7c65cdb13e7c0133e992", type=lambda v: v if re.fullmatch(r"sha256:[a-f0-9]{64}", v) else p.error("Expected image digest"))
     ns = p.parse_args()
     try:
         run(ns.image_digest)

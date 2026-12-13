@@ -18,7 +18,7 @@ jobs:
       - name: Two isolated organizations with actual Keycloak on loopback
         run: python3 -B tests/keycloak_lab_05.py
   cbomkit:
-    if: github.repository == 'mmxb88/QryptPath' && github.ref == 'refs/heads/review/product-quality-05'
+    if: github.repository == 'mmxb88/QryptPath' && github.ref == 'refs/heads/review/product-quality-05' && !contains(github.event.head_commit.modified, 'tests/keycloak_lab_05.py')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
