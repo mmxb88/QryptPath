@@ -203,12 +203,17 @@ class PlanningSession:
         return (self._report["analysis"]["tenant"],
                 tuple(row["id"] for row in self._report["analysis"]["assets"]))
 
-    def observe_tls_lab(self, asset, context, host, port, ca_pem, ca_sha256, *, authorized=False):
+    def observe_tls_lab(self, asset, context, host, port, ca_pem, ca_sha256, *, authorized=False, provider="python"):
         self._tls_lab = None
         tenant, assets = self.tls_lab_scope()
         if asset not in assets:
             raise ValueError("asset outside current inventory")
-        from .tls_loopback_evidence_03 import observe
+        if provider == "python":
+            from .tls_loopback_evidence_03 import observe
+        elif provider == "openssl-3.5.6":
+            from .tls_openssl_loopback_04 import observe_openssl as observe
+        else:
+            raise ValueError("unsupported TLS provider")
         result = observe(tenant, asset, context, host, port, ca_pem, ca_sha256, authorized=authorized)
         self._tls_lab = (self._report, result, time.monotonic() + 300)
         return copy.deepcopy(result)
@@ -232,7 +237,7 @@ class PlanningSession:
         bom = build_cbom(ObservationRegister(report["tenant"]), tls_records=claims,
                          tls_as_of=now, tls_max_age_seconds=300)
         bom["metadata"]["properties"].extend([
-            prop("tls-local-runtime-observation-03", report),
+            prop("tls-local-runtime-observation-" + ("04" if report["schema"].endswith("-04") else "03"), report),
             prop("tls-inventory-review-03", review),
         ])
         path = Path(path)

@@ -70,7 +70,7 @@ def graph_claims(report):
     """Downgrade graph inputs to claims; provenance lives in the native report."""
     fields = {"cipher-suite": report["cipher_suite"], "group": report["group"]}
     return [dict(schema=CLAIMS_SCHEMA, tenant=report["tenant"], asset=report["asset"],
-                 context=report["context"], collector="local-tls-runtime",
+                 context=report["context"], collector=report["source"],
                  observed_at=report["observed_at"], source="negotiation",
                  method=METHODS["negotiation"], field=field, extract=value)
             for field, value in fields.items() if value is not None]
