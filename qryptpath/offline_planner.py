@@ -462,6 +462,7 @@ def build_desktop(root):
             self.monitor_worker = None
             self.comparison_window = None
             self.timeline_window = None
+            self.dependency_window = None
             self.timeline_view = None
             self.resource_window = None
             self.resource_view = None
@@ -517,6 +518,8 @@ def build_desktop(root):
             self.compare_button.pack(side="left",padx=(0,8))
             self.timeline_button=ttk.Button(actions,text="Chronologie…",command=self.open_timeline,state="disabled")
             self.timeline_button.pack(side="left",padx=(0,8))
+            self.dependency_button=ttk.Button(actions,text="Graphe.",command=self.open_dependencies,state="disabled")
+            self.dependency_button.pack(side="left",padx=(0,8))
             self.resource_button=ttk.Button(actions,text="Ressources…",command=self.open_resources,state="disabled")
             self.resource_button.pack(side="left",padx=(0,8))
             self.lock_button=ttk.Button(actions,text="Verrouiller",command=self.lock)
@@ -715,6 +718,7 @@ def build_desktop(root):
             if self.restoring:return
             # The companion PKI verification window follows this generation.
             self.generation += 1
+            self.close_dependencies()
             if self.adcs_window is not None and self.adcs_window.winfo_exists():
                 self.adcs_window.destroy()
             if self.pki_lab_window is not None and self.pki_lab_window.winfo_exists():
@@ -748,6 +752,7 @@ def build_desktop(root):
             self.export_button.configure(state="disabled")
             self.compare_button.configure(state="disabled")
             self.timeline_button.configure(state="disabled")
+            self.dependency_button.configure(state="disabled")
             self.resource_button.configure(state="disabled")
             self.save_project_button.configure(state="disabled")
             self.status.set("Analyse requise.")
@@ -826,6 +831,31 @@ def build_desktop(root):
             except Exception:
                 w.destroy();self.status.set("Planification des ressources indisponible.");return
             w.grab_set()
+
+        def close_dependencies(self):
+            if self.dependency_window is not None:
+                self.dependency_window.destroy()
+                self.dependency_window=None
+
+        def open_dependencies(self):
+            if (not self.authorized.get() or not self.dashboard_data
+                    or not self.dashboard_data["rows"]
+                    or self.resource_window is not None or self.timeline_window is not None
+                    or self.comparison_window is not None or self.editor_window is not None):
+                return
+            if self.dependency_window is not None:
+                self.dependency_window.lift();return
+            from .offline_dependency_desktop import build_dependency_view
+            ids=self.tree.selection()
+            selected=self.tree.item(ids[0],"values")[0] if ids else None
+            w=tk.Toplevel(self.root)
+            w.transient(self.root)
+            self.dependency_window=w
+            w.protocol("WM_DELETE_WINDOW", self.close_dependencies)
+            try:build_dependency_view(w,self.dashboard_data,selected)
+            except (ValueError, KeyError, TypeError, tk.TclError):
+                self.close_dependencies()
+                self.status.set("Graphe indisponible.")
 
         def open_timeline(self):
             if self.resource_window is not None:return
@@ -1455,6 +1485,7 @@ def build_desktop(root):
                 self.invalidate()
                 self.status.set("Résultat incohérent : analyse refusée.")
                 return
+            self.close_dependencies()
             self.dashboard_data=d
             self.scope.set(f"Périmètre : {d['tenant']}  |  Horizons hypothétiques : {d['horizon'][0]}–{d['horizon'][1]} mois")
             for key,value in self.metrics.items():value.set(str(d[key] if key in ("size","critical_path") else d["counts"][key]))
@@ -1464,6 +1495,7 @@ def build_desktop(root):
             self.export_button.configure(state="normal")
             self.compare_button.configure(state="normal")
             self.timeline_button.configure(state="normal")
+            self.dependency_button.configure(state="normal" if d["rows"] else "disabled")
             self.resource_button.configure(state="normal")
             self.save_project_button.configure(state="normal")
             self.status.set("Analyse terminée. Les filtres modifient uniquement l’affichage ; les exports couvrent l’inventaire complet.")

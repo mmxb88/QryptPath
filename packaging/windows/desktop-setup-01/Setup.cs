@@ -77,8 +77,8 @@ static class DesktopSetup {
         var si=new ProcessStartInfo(Path.Combine(runtime,"python.exe"),args);
         si.UseShellExecute=false;
         si.WorkingDirectory=stage;
-        si.EnvironmentVariables["TCL_LIBRARY"]=Path.Combine(runtime,"tcl","tcl8.6");
-        si.EnvironmentVariables["TK_LIBRARY"]=Path.Combine(runtime,"tcl","tk8.6");
+        si.EnvironmentVariables.Remove("TCL_LIBRARY");
+        si.EnvironmentVariables.Remove("TK_LIBRARY");
         using(var p=Process.Start(si)) {p.WaitForExit();return p.ExitCode;}
     }
     static void Cleanup(string parent,string stage) {

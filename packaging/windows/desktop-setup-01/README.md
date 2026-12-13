@@ -1,27 +1,26 @@
-# DESKTOP-SETUP-01 — QryptPath (laboratoire Windows x64)
+# DESKTOP-SETUP-02 — QryptPath Windows x64 private lab
 
-Ce Setup installe le **planificateur Desktop Tk indépendant**, pas le client commercial WinForms ni son parcours Keycloak/Stripe. Il est limité à des répertoires de laboratoire explicitement nommés; aucune clé de registre, tâche existante, configuration Python globale, installation R4/R5 ni raccourci du bureau réel n’est modifié.
+The existing lab installer path is retained for continuity. This revision installs the **offline Tk planner**, not the WinForms commercial Desktop, a production MSI or a Keycloak/Stripe integration. The only writable locations are the explicitly named disposable lab and its synthetic fixtures; no certificate, existing scheduled task, system Python or R4/R5 state is modified.
 
-## Construire et vérifier en privé
+## Exact inputs
 
-- Code applicatif A : `fc51484bc6e911e677436dec8813485f3b7b8c5a`; B : `d21112241219578bec171a4bac359cec43e2a734`.
-- Utilise le ZIP natif Windows x64 Python 3.14.5 déjà en cache. Sa SHA-256 `c66c6e75aba5cc0434541089127557010da2af9f6ef653abc14bdb694fdf3594` correspond au [manifeste officiel PSF](https://www.python.org/ftp/python/3.14.5/windows-3.14.5.json). Aucun téléchargement ni installation externe. Le système Python installé n’est pas copié.
-- Sous-ensemble natif Tcl/Tk 8.6.15 de ce ZIP. `python314._pth` restreint la recherche à cinq chemins internes; `-I -B` conserve l’isolation utilisateur/environnement; les chemins de Tcl/Tk sont fixés dans le lanceur au runtime sélectionné. Les DLL Python/Tk du produit source sont préexistantes, pas recompilées.
-- Crypto 51.0.1 et les dépendances sont réutilisées du staging local R4 : 165 fichiers vérifiés au SHA-256 avant copie. Le manifeste de référence R4 est épinglé par le script.
-- Le Setup C# incorpore le payload ZIP, valide l’empreinte à chaque démarrage et lance son interpréteur par **chemin absolu**. L’installation vérifie chaque fichier avant activation; l’activation remplace un seul reçu local. Le rollback réactive une version précédemment vérifiée. La désinstallation révoque le chemin actif en retirant les charges de laboratoire de façon réversible et ne manipule pas les données séparées.
+- Application A: `d21112241219578bec171a4bac359cec43e2a734`; B: `1e76d9685ce58a7bb761f3155f7c6bbd7cfcd9c3`.
+- [Official complete CPython 3.14.11 Windows x64 ZIP](https://www.python.org/ftp/python/3.14.11/python-3.14.11-amd64.zip); [PSF manifest](https://www.python.org/ftp/python/3.14.11/windows-3.14.11.json), pinned SHA-256 `3cc72b5a42e613a1927f9fcf8c595760164fb488ec86db37bda4d6c6f0e75d6e`. This is **not** the embeddable ZIP without Tk.
+- Tcl/Tk 9.0.5 ships in the same pinned archive, including the script library in the 9.x DLLs. Do not substitute host Tcl/Tk. The launcher strips Python and Tcl path overrides; `-I -B` and `python314._pth` restrict import paths.
+- Crypto 51.0.1, cffi 2.1.1 and pycparser 3.12 are reused from the 165 SHA-verified existing lab vendor files; no environment installs. The preserved `LICENSE.txt` in the official CPython ZIP includes PSF and Tcl/Tk notices. The vendor wheels retain the archived declared license notices. See `NOTICES-PROVENANCE.md`.
+
+The exact installed B slot passed 116 historical checks and 16 additional Windows AD CS/PQC checks. It includes six pinned Windows collector scripts from the application tree, with original bytes preserved. Published Desktop comparison and graph changes after B are not part of that installer. No clean Windows VM, publisher signature or redistribution approval is claimed.
+
+## Lifecycle
+
+The opened Desktop process itself holds an exclusive Windows byte lock for its lifetime. Maintenance and launch acquisition fail closed rather than waiting or terminating an existing user application. After acquiring that lock the Desktop rechecks the current activation receipt and its executable slot before creating its window. Maintenance operations hold both installer and Desktop locks; native locking is a cooperating-process boundary, not protection against an administrator or an uncooperative program executing a slot directly.
+
+The activation receipt is flushed then atomically replaced. At a pre-commit failure the old activation remains authoritative and a verified staged slot can be reused. At a post-replace failure without an ACK, a new process must inspect activation before any retry; rollback to the previous authenticated slot remains available. This does not prove physical power loss durability, arbitrary interruption outside the measured boundaries, or multi-user installation. Existing synthetic DPAPI data are independent of payload slots.
 
 ```powershell
-py -3.12 -B packaging/windows/desktop-setup-01/stage.py '<cache CPython exact>' '<dossier R4 autorisé>' '<stage neuf>' '<commit A ou B>'
-py -3.12 -B packaging/windows/desktop-setup-01/build.py '<stage vérifié>' '<sortie privée neuve>'
+py -3.12 -B packaging/windows/desktop-setup-01/stage.py '<official exact CPython ZIP>' '<existing R4 lab source>' '<fresh A or B stage>' '<commit A or B>'
+py -3.12 -B packaging/windows/desktop-setup-01/build.py '<verified stage>' '<fresh private output>'
 py -3.12 -B packaging/windows/desktop-setup-01/native_lifecycle.py '<Setup A>' '<Setup B>' '<stage A>' '<stage B>'
 ```
 
-Le Python système ne sert qu’à exécuter les scripts **de construction et de test**, pas le Setup ni l’application installée. Le test fournit un PATH sans Python et des variables hôtes Python/Tcl pointant vers une fixture étrangère; l’application installée doit n’utiliser que ses composants épinglés.
-
-## Limites
-
-Ne pas exposer ce binaire. Setup non signé, variante de laboratoire seulement, pas un MSI de production. Le paquet réutilise Python 3.14.5, [supplanté par une révision de maintenance](https://www.python.org/downloads/release/python-3145/), et Tcl/Tk 8.6.15. Avant diffusion, requalifier un couple Python/Tk maintenu, compléter les notices exactes de distribution Tcl et CRT, vérifier tous les composants et les signatures applicables, et obtenir décision humaine. Les notices CPython, Tk et des dépendances présentes sont préservées; cet assemblage ne constitue pas un dossier de redistribution. Les binaires restent sur le PC, pas dans le paquet de preuves.
-
-La reprise interrompue du laboratoire est un cas injecté avant activation; elle ne démontre ni la durabilité après coupure physique ni la sûreté d’une mise à jour concurrente avec un Desktop déjà ouvert. Le test importe uniquement des données synthétiques locales, ne configure aucun accès commercial, et ne divulgue ni secret DPAPI ni donnée métier.
-
-Prochaine construction, non exécutée : [archive complète Windows x64 Python 3.14.11](https://www.python.org/ftp/python/3.14.11/python-3.14.11-amd64.zip), SHA-256 publiée par [le manifeste PSF](https://www.python.org/ftp/python/3.14.11/windows-3.14.11.json) : `3cc72b5a42e613a1927f9fcf8c595760164fb488ec86db37bda4d6c6f0e75d6e`. Ne pas substituer la variante embeddable sans Tk. La version maintenue n’est pas présentée comme validée par le présent essai.
+Control tooling uses host Python only during construction/testing, not at install or Desktop launch. Setup and binaries remain private and unsigned; no redistribution approval, signing, public artifact or publication.

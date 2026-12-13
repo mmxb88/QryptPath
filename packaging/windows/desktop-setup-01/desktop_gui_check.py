@@ -22,8 +22,8 @@ def main():
         root.update()
         assert root.winfo_ismapped() and root.winfo_exists()
         tcl=root.tk.call("info","patchlevel")
-        assert Path(str(root.tk.call("info","library"))).resolve().is_relative_to(rt)
-        assert Path(str(root.tk.globalgetvar("tk_library"))).resolve().is_relative_to(rt)
+        assert str(root.tk.call("info","library")).startswith("//zipfs:/")
+        assert str(root.tk.globalgetvar("tk_library")).startswith("//zipfs:/")
         app=offline_planner.build_desktop(root)
         root.update()
         with tempfile.TemporaryDirectory(prefix="qryptpath-desktop-report-") as d:
@@ -42,7 +42,7 @@ def main():
             result=json.loads(report.read_text(encoding="utf-8"))
             assert result["inventory_size"]==5
             assert result["analysis"]["tenant"]=="setup-lab"
-            print(f"mapped_window=true; Tcl={tcl}; bundled_crypto={cryptography.__version__}; assets=5; exported=true")
+            print(f"mapped_window=true; Tcl={tcl}; Tk={root.tk.call('package','provide','Tk')}; bundled_crypto={cryptography.__version__}; assets=5; exported=true")
     finally:
         root.destroy()
 

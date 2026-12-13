@@ -8,13 +8,16 @@ import subprocess
 import sys
 from zipfile import ZIP_DEFLATED, ZipFile
 
-BASE = "d21112241219578bec171a4bac359cec43e2a734"
-PRIOR = "fc51484bc6e911e677436dec8813485f3b7b8c5a"
-PYTHON_ZIP_SHA = "c66c6e75aba5cc0434541089127557010da2af9f6ef653abc14bdb694fdf3594"
+BASE = "1e76d9685ce58a7bb761f3155f7c6bbd7cfcd9c3"
+PRIOR = "f5278ec3e50f96e8c7a36b3cf75721d67f3ae7a6"
+PYTHON_ZIP_SHA = "3cc72b5a42e613a1927f9fcf8c595760164fb488ec86db37bda4d6c6f0e75d6e"
 R4_MANIFEST_SHA = "551ebe478e114ef0e7c8e5fdc5065dd62a822850e62e0f1ac962d35410b6b45a"
 PTH = "Lib.zip\nDLLs\n.\n..\\vendor\n..\\app\n"
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
+COLLECTORS = {"adcs_template_metadata.ps1","adcs_templates_readonly.ps1",
+              "msp_windows_certificates_v2.ps1","msp_windows_inventory.ps1",
+              "windows-cert-inventory.ps1","windows-cert-metadata.ps1"}
 ROOT_FILES = {"python.exe","pythonw.exe","python314.dll","python3.dll","vcruntime140.dll","vcruntime140_1.dll","LICENSE.txt"}
 
 
@@ -66,8 +69,7 @@ def build(source, r4, dest, commit):
             else:
                 copy_zip(z,f,rt.joinpath(*parts))
     required=("python.exe","pythonw.exe","LICENSE.txt","DLLs/_tkinter.pyd",
-              "DLLs/tcl86t.dll","DLLs/tk86t.dll","tcl/tcl8.6/init.tcl","tcl/tk8.6/tk.tcl",
-              "tcl/tk8.6/license.terms")
+              "DLLs/tcl90.dll","DLLs/tcl9tk90.dll")
     if any(not (rt/n).is_file() for n in required):
         raise ValueError("missing proposed Tk runtime component")
     (rt/"python314._pth").write_bytes(PTH.encode("ascii"))
@@ -75,14 +77,19 @@ def build(source, r4, dest, commit):
     from run_regression_recovery_01 import stage_verified_vendor
     vendor=dest/"vendor";vendor.mkdir()
     print("verified_vendor_files="+str(stage_verified_vendor(r4/"stage",manifest,vendor)),flush=True)
-    raw=subprocess.check_output(["git","archive","--format=zip",commit,"qryptpath"],cwd=REPO)
+    raw=subprocess.check_output(["git","archive","--format=zip",commit,"qryptpath","collectors"],cwd=REPO)
     with ZipFile(BytesIO(raw)) as z:
         for f in z.infolist():
             if not f.is_dir():
                 name=safe("app/"+f.filename)
-                if name[:2]!=["app","qryptpath"]:
+                if name[:2] == ["app","collectors"]:
+                    if len(name)!=3 or name[2] not in COLLECTORS:
+                        raise ValueError("unexpected collector path")
+                elif name[:2]!=["app","qryptpath"]:
                     raise ValueError("wrong application path")
                 copy_zip(z,f,dest.joinpath(*name))
+    if not all((dest/"app/collectors"/name).is_file() for name in COLLECTORS):
+        raise ValueError("incomplete pinned Windows collector inventory")
     for n in ("desktop_installer.py","desktop_gui_check.py"):
         shutil.copyfile(HERE/n,dest/"app"/n)
     entries={p.relative_to(dest).as_posix():sha(p) for p in dest.rglob("*") if p.is_file()}

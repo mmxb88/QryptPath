@@ -123,17 +123,20 @@ def root_paths(lab, data):
 
 
 @contextmanager
-def take_lock(root):
-    # Cooperating installer invocations only. A closed handle releases the lock.
+def take_lock(root, name="installer.lock"):
+    # A closed handle releases the native byte lock.
     import msvcrt
-    target = root / "installer.lock"
+    target = root / name
     no_links(target)
     with target.open("a+b") as stream:
         if stream.tell() == 0:
             stream.write(b"\0")
             stream.flush()
         stream.seek(0)
-        msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+        try:
+            msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError as exc:
+            raise ValueError("Desktop or installation operation already active") from exc
         try:
             yield
         finally:
@@ -177,7 +180,7 @@ def operate(operation, lab, data, payload=None, pin=None):
         return state
     if not root.is_dir():
         raise ValueError("fresh lab not initialized")
-    with take_lock(root):
+    with take_lock(root), take_lock(root, "desktop.lock"):
         state = load(root,data)
         slots = no_links(root / "slots")
         current = state["active"]
@@ -228,11 +231,12 @@ def operate(operation, lab, data, payload=None, pin=None):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("operation",choices=("init","install","upgrade","rollback","uninstall","inspect","launch","launch-check"))
+    p.add_argument("operation",choices=("init","install","upgrade","rollback","uninstall","inspect","launch","launch-check","child-launch","child-check"))
     p.add_argument("--lab",type=Path,required=True)
     p.add_argument("--data",type=Path,required=True)
     p.add_argument("--payload",type=Path)
     p.add_argument("--manifest-sha256")
+    p.add_argument("--child-pin")
     a=p.parse_args()
     try:
         if a.operation in ("launch","launch-check"):
@@ -241,15 +245,32 @@ def main():
                 raise ValueError("no active Desktop")
             slot=no_links(a.lab.absolute()/"slots"/result["active"])
             runtime=slot/"runtime"
-            env=dict(os.environ,TCL_LIBRARY=str(runtime/"tcl/tcl8.6"),TK_LIBRARY=str(runtime/"tcl/tk8.6"))
+            env=dict(os.environ)
             for key in tuple(env):
-                if key.upper().startswith("PYTHON"):
+                if key.upper().startswith("PYTHON") or key.upper() in {"TCL_LIBRARY","TK_LIBRARY","TCLLIBPATH"}:
                     del env[key]
             if a.operation=="launch-check":
-                args=[str(runtime/"python.exe"),"-I","-B",str(slot/"app/desktop_gui_check.py")]
+                args=[str(runtime/"python.exe"),"-I","-B",str(slot/"app/desktop_installer.py"),"child-check"]
             else:
-                args=[str(runtime/"pythonw.exe"),"-I","-B","-m","qryptpath.offline_planner"]
+                args=[str(runtime/"pythonw.exe"),"-I","-B",str(slot/"app/desktop_installer.py"),"child-launch"]
+            args += ["--lab",str(a.lab.absolute()),"--data",str(a.data.absolute()),"--child-pin",result["active"]]
             return subprocess.run(args,cwd=slot,env=env).returncode
+        if a.operation in ("child-launch","child-check"):
+            root,data=root_paths(a.lab,a.data)
+            # The actual Desktop process, not its bootstrap parent, owns this lock.
+            with take_lock(root,"desktop.lock"):
+                if not a.child_pin or load(root,data)["active"] != a.child_pin:
+                    raise ValueError("activation changed before launch")
+                own=no_links(Path(__file__).absolute())
+                if own != root/"slots"/a.child_pin/"app"/"desktop_installer.py":
+                    raise ValueError("Desktop launcher path differs from the active slot")
+                if a.operation=="child-check":
+                    from desktop_gui_check import main as check
+                    check()
+                else:
+                    import runpy
+                    runpy.run_module("qryptpath.offline_planner",run_name="__main__")
+            return 0
         result=operate(a.operation,a.lab,a.data,a.payload,a.manifest_sha256)
     except (ValueError,OSError) as exc:
         print(f"Private lab installation refused: {exc}",file=sys.stderr)
