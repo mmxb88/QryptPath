@@ -35,6 +35,8 @@ SIGNATURES = {
     0x0807: "ed25519", 0x0808: "ed448", 0x0809: "rsa_pss_pss_sha256",
     0x080a: "rsa_pss_pss_sha384", 0x080b: "rsa_pss_pss_sha512",
 }
+MLDSA44 = 0x0904  # IANA TLS SignatureScheme registry, separate from certificate OID
+MLDSA44_BYTES = 2420
 CIPHERS = {0x1301: "TLS_AES_128_GCM_SHA256", 0x1302: "TLS_AES_256_GCM_SHA384",
            0x1303: "TLS_CHACHA20_POLY1305_SHA256", 0x1304: "TLS_AES_128_CCM_SHA256",
            0x1305: "TLS_AES_128_CCM_8_SHA256"}
@@ -106,6 +108,21 @@ def _certificates(body):
     return hashlib.sha256(leaf).hexdigest(), oid
 
 
+def _certificate_verify(message):
+    if len(message) <= 4 or _number(message[2:4]) != len(message)-4:
+        raise ValueError("invalid CertificateVerify signature length")
+    signature_id = _number(message[:2])
+    name = SIGNATURES.get(signature_id)
+    classification = "classical-signature-observed" if name is not None else "unknown"
+    if signature_id == MLDSA44:
+        if len(message)-4 != MLDSA44_BYTES:
+            raise ValueError("invalid ML-DSA-44 signature length")
+        name = "mldsa44"
+        classification = "post-quantum-signature-observed"
+    return {"handshake_signature_id": signature_id, "handshake_signature": name,
+            "handshake_signature_classification": classification}
+
+
 def _parse(trace):
     if (re.findall(r"(?m)^Verification: ([^\r\n]+)\r?$", trace) != ["OK"]
             or re.findall(r"(?m)^Protocol version: ([^\r\n]+)\r?$", trace) != ["TLSv1.3"]):
@@ -116,17 +133,14 @@ def _parse(trace):
     cipher, group_id = _hello(_message(trace, "ServerHello", 2))
     if cipher is None or re.findall(r"(?m)^Ciphersuite: ([^\r\n]+)\r?$", trace) != [cipher]:
         raise ValueError("cipher disagrees with ServerHello")
-    signature = _message(trace, "CertificateVerify", 15)
-    if len(signature) <= 4 or _number(signature[2:4]) != len(signature)-4:
-        raise ValueError("invalid CertificateVerify signature length")
+    signature = _certificate_verify(_message(trace, "CertificateVerify", 15))
     if len(_message(trace, "Finished", 20)) not in (32, 48):
         raise ValueError("invalid server Finished")
     leaf_sha, leaf_oid = _certificates(_message(trace, "Certificate", 11))
-    signature_id = _number(signature[:2])
     group, classification = GROUPS.get(group_id, (None, "unknown"))
     return {"protocol": "TLSv1.3", "cipher_suite": cipher, "group_id": group_id,
             "group": group, "group_classification": classification,
-            "handshake_signature_id": signature_id, "handshake_signature": SIGNATURES.get(signature_id),
+            **signature,
             "leaf_sha256": leaf_sha, "leaf_certificate_signature_oid": leaf_oid}
 
 

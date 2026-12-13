@@ -2,6 +2,27 @@
 from pathlib import Path
 
 
+def render_observation(result):
+    """Display group, CertificateVerify and certificate signature separately."""
+    unknown = "non observé"
+    signature = result["handshake_signature"] or unknown
+    category = {
+        "post-quantum-signature-observed": "signature de négociation post-quantique observée",
+        "classical-signature-observed": "signature de négociation classique observée",
+        "unknown": "signature de négociation non classée",
+    }.get(result.get("handshake_signature_classification"))
+    if result["handshake_signature"] and category:
+        signature += " (" + category + ")"
+    chain = result["verified_chain_sha256"]
+    return ("TLS 1.3 validé sur cette connexion. Suite : {}; groupe : {}; "
+            "signature TLS : {}; signature certificat (OID) : {}; chaîne : {}.").format(
+                result["cipher_suite"], result["group"] or unknown, signature,
+                result["leaf_certificate_signature_oid"] or unknown,
+                len(chain) if chain else "validée, détails non exposés")
+
+
+
+
 def open_dialog(root, session, tenant, assets, generation, active_generation):
     import sys
     import tkinter as tk
@@ -63,11 +84,7 @@ def open_dialog(root, session, tenant, assets, generation, active_generation):
             consent.set(False)
         last = result
         export.configure(state="normal")
-        unknown = "non observé"
-        status.set("TLS 1.3 validé sur cette connexion. Suite : {}; groupe : {}; signature TLS : {}; "
-                   "signature certificat (OID) : {}; chaîne : {}.".format(
-                       result["cipher_suite"], result["group"] or unknown, result["handshake_signature"] or unknown,
-                       result["leaf_certificate_signature_oid"] or unknown, len(result["verified_chain_sha256"]) if result["verified_chain_sha256"] else "validée, détails non exposés"))
+        status.set(render_observation(result))
     def save():
         if last is None or not messagebox.askyesno("Export TLS", "Exporter ce relevé local en clair ?",
                                                    parent=window):

@@ -220,6 +220,17 @@ class PlanningSession:
         from .pki_evidence_01 import review
         return review(self._report, snapshot, mapping, as_of=as_of, warning_days=warning_days)
 
+    def review_signed_adcs(self, publications, policies, manifest, signature, public_key,
+                           expected_key_sha256, *, as_of, max_age_seconds=86400, authorized=False):
+        """Import authenticated artifact bytes without granting any new authority."""
+        if authorized is not True:
+            raise PermissionError("explicit authorization required")
+        if self._report is None:
+            raise ValueError("fresh analysis required")
+        from .adcs_signed_import_01 import review_signed
+        return review_signed(self._report, publications, policies, manifest, signature, public_key,
+                             expected_key_sha256, as_of=as_of, max_age_seconds=max_age_seconds)
+
     def review_adcs(self, publications, policies, scope, *, as_of, max_age_seconds=86400, authorized=False):
         """Review declared CA/template publications without changing the plan."""
         if authorized is not True:
