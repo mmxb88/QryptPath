@@ -4,12 +4,12 @@ The existing lab installer path is retained for continuity. This revision instal
 
 ## Exact inputs
 
-- Application A: `d21112241219578bec171a4bac359cec43e2a734`; B: `1e76d9685ce58a7bb761f3155f7c6bbd7cfcd9c3`.
+- Application A: `672318baca6bf2b8e0a1ffdda1b19513c07070b2`; B: `af3ca152cc8eb01f7e1c69bd726691cf3d02935c`.
 - [Official complete CPython 3.14.11 Windows x64 ZIP](https://www.python.org/ftp/python/3.14.11/python-3.14.11-amd64.zip); [PSF manifest](https://www.python.org/ftp/python/3.14.11/windows-3.14.11.json), pinned SHA-256 `3cc72b5a42e613a1927f9fcf8c595760164fb488ec86db37bda4d6c6f0e75d6e`. This is **not** the embeddable ZIP without Tk.
 - Tcl/Tk 9.0.5 ships in the same pinned archive, including the script library in the 9.x DLLs. Do not substitute host Tcl/Tk. The launcher strips Python and Tcl path overrides; `-I -B` and `python314._pth` restrict import paths.
 - Crypto 51.0.1, cffi 2.1.1 and pycparser 3.12 are reused from the 165 SHA-verified existing lab vendor files; no environment installs. The preserved `LICENSE.txt` in the official CPython ZIP includes PSF and Tcl/Tk notices. The vendor wheels retain the archived declared license notices. See `NOTICES-PROVENANCE.md`.
 
-The exact installed B slot passed 116 historical checks and 16 additional Windows AD CS/PQC checks. It includes six pinned Windows collector scripts from the application tree, with original bytes preserved. Published Desktop comparison and graph changes after B are not part of that installer. No clean Windows VM, publisher signature or redistribution approval is claimed.
+This pin bundles the graph, TLS/PKI and AD CS comparisons, migration scenarios and offline SSH evidence review. The B package includes six pinned Windows collector scripts and the pinned MIT application notice. The private review package is not the public pilot. No clean Windows VM qualification, publisher signature or redistribution approval is claimed.
 
 ## Lifecycle
 

@@ -8,8 +8,8 @@ import subprocess
 import sys
 from zipfile import ZIP_DEFLATED, ZipFile
 
-BASE = "1e76d9685ce58a7bb761f3155f7c6bbd7cfcd9c3"
-PRIOR = "f5278ec3e50f96e8c7a36b3cf75721d67f3ae7a6"
+BASE = "af3ca152cc8eb01f7e1c69bd726691cf3d02935c"
+PRIOR = "672318baca6bf2b8e0a1ffdda1b19513c07070b2"
 PYTHON_ZIP_SHA = "3cc72b5a42e613a1927f9fcf8c595760164fb488ec86db37bda4d6c6f0e75d6e"
 R4_MANIFEST_SHA = "551ebe478e114ef0e7c8e5fdc5065dd62a822850e62e0f1ac962d35410b6b45a"
 PTH = "Lib.zip\nDLLs\n.\n..\\vendor\n..\\app\n"
@@ -77,7 +77,7 @@ def build(source, r4, dest, commit):
     from run_regression_recovery_01 import stage_verified_vendor
     vendor=dest/"vendor";vendor.mkdir()
     print("verified_vendor_files="+str(stage_verified_vendor(r4/"stage",manifest,vendor)),flush=True)
-    raw=subprocess.check_output(["git","archive","--format=zip",commit,"qryptpath","collectors"],cwd=REPO)
+    raw=subprocess.check_output(["git","archive","--format=zip",commit,"qryptpath","collectors","LICENSE"],cwd=REPO)
     with ZipFile(BytesIO(raw)) as z:
         for f in z.infolist():
             if not f.is_dir():
@@ -85,9 +85,10 @@ def build(source, r4, dest, commit):
                 if name[:2] == ["app","collectors"]:
                     if len(name)!=3 or name[2] not in COLLECTORS:
                         raise ValueError("unexpected collector path")
-                elif name[:2]!=["app","qryptpath"]:
+                elif name not in (["app","LICENSE"],) and name[:2]!=["app","qryptpath"]:
                     raise ValueError("wrong application path")
                 copy_zip(z,f,dest.joinpath(*name))
+    if not (dest/"app/LICENSE").is_file(): raise ValueError("pinned application license missing")
     if not all((dest/"app/collectors"/name).is_file() for name in COLLECTORS):
         raise ValueError("incomplete pinned Windows collector inventory")
     for n in ("desktop_installer.py","desktop_gui_check.py"):
