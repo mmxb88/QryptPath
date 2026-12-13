@@ -7,6 +7,9 @@ class RpmKeyMetadata(unittest.TestCase):
         raw=b"gpg-pubkey\t0:abcd1234-deadbeef\t(none)\nopenssl-libs\t1:3.5.4-1.fc43\tx86_64\n"
         rows=rpm_inventory(raw,authorized=True)["rows"]
         self.assertEqual([r["name"] for r in rows],["openssl-libs"])
+    def test_fedora_rpm6_fingerprint_key_record_excluded(self):
+        raw=b"gpg-pubkey\t0:c6e7f081cf80e13146676e88829b606631645531-66b6dccf\t(none)\nopenssl-libs\t1:3.5.4-1.fc43\tx86_64\n"
+        self.assertEqual(rpm_inventory(raw,authorized=True)["total"],1)
     def test_missing_architecture_for_regular_package_refused(self):
         with self.assertRaises(ValueError):
             rpm_inventory(b"openssl-libs\t1:3.5.4-1.fc43\t(none)\n",authorized=True)

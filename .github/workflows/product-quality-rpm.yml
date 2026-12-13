@@ -2,7 +2,7 @@ name: QryptPath native RPM inventory review
 on:
   push:
     branches: [review/product-quality-linux]
-    paths: [.github/workflows/product-quality-rpm.yml, tests/qualify_hosted_rpm03.py]
+    paths: [.github/workflows/product-quality-rpm.yml, tests/qualify_hosted_rpm03.py, qryptpath/offline_crypto_components.py]
   workflow_dispatch:
 permissions:
   contents: read
