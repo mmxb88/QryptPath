@@ -7,48 +7,50 @@
 
 [Website EN](https://mmxb88.github.io/QryptPath/) · [Site FR](https://mmxb88.github.io/QryptPath/fr.html) · [Windows download / Téléchargement](#windows-desktop) · [Architecture](docs/PRODUCT-ARCHITECTURE.md) · [MIT](LICENSE)
 
-## English
-
-QryptPath is an open-source decision-support platform for IT security teams, infrastructure architects and managed service providers (MSPs). Connect cryptographic inventory, dependency assessment and migration planning to build an evidence-led transition strategy.
-
-| Capability | What it brings to your assessment |
-| --- | --- |
-| Cryptographic inventory | Organize assets, cryptographic roles, algorithms and evidence from Windows/Linux source profiles. |
-| TLS and SSH | Separate declared capabilities, configuration and negotiated observations; retain provenance and uncertainty. |
-| PKI | Review certificate chains, signatures, expiration and revocation evidence, including intermediate certificates in the candidate engine. |
-| Active Directory Certificate Services | Import and compare signed offline AD CS exports. |
-| Post-quantum readiness | Distinguish hybrid ML-KEM exchange, ML-DSA handshake authentication and certificate signatures. |
-| Migration planning | Explore dependencies, priorities, compatibility, deadlines, costs and alternative scenarios. |
-| Reporting | Bilingual reports and CycloneDX 1.6 CBOM annexes in supported workflows. |
-| Protected workspaces | Local encrypted storage, backup and recovery; DPAPI in qualified Windows profiles. |
-| MSP assessments | Structure client portfolios and compare revisions; advanced organizational services are in review. |
-
-The table spans the published pilot, candidate and research/source profiles. See the [capability map](docs/PRODUCT-CAPABILITIES.md) and [availability matrix](docs/PRODUCT-REVIEW-STATUS.md) for exact scope.
-
 ## Français
 
-QryptPath est une plateforme open source d'aide à la décision destinée aux équipes TI, architectes d'infrastructure, spécialistes de la sécurité et prestataires MSP. Elle relie l'inventaire cryptographique à l'analyse des dépendances et à la planification des migrations.
+**QryptPath transforme l'inventaire cryptographique en décisions de migration.** Identifiez les actifs à examiner, les dépendances critiques et les options de transition post-quantique, sans modifier automatiquement vos systèmes.
 
-| Fonctionnalité | Valeur pour votre organisation |
-| --- | --- |
-| Inventaire cryptographique | Structurer les actifs, mécanismes, algorithmes et preuves dans les profils source Windows/Linux. |
-| TLS et SSH | Distinguer les capacités déclarées, la configuration et les observations de négociation. |
-| PKI | Examiner chaînes, signatures, échéances et révocations, dont les intermédiaires dans le moteur candidat. |
-| AD CS | Importer et comparer des exports signés hors ligne. |
-| Transition post-quantique | Distinguer échange hybride ML-KEM, authentification ML-DSA et signatures des certificats. |
-| Planification | Comparer dépendances, priorités, compatibilité, échéances, coûts et scénarios de migration. |
-| Rapports | Rapports bilingues et annexes CBOM CycloneDX 1.6 selon le parcours. |
-| Protection locale | Espaces chiffrés, sauvegarde, restauration et DPAPI dans les profils Windows qualifiés. |
-| MSP | Structurer les évaluations des clients et comparer les révisions; services avancés d'organisation en revue. |
+| Fonction | Bénéfice | Disponibilité |
+|---|---|---|
+| Inventaire CSV/JSON et analyse | Identifier les actifs prioritaires | Pilote Windows |
+| Collecte de certificats | Examiner le magasin Windows en lecture seule | Pilote Windows |
+| SQLCipher, DPAPI, sauvegarde | Protéger et restaurer les évaluations locales | Pilote Windows |
+| Collecte périodique et reçus | Suivre les observations dans le temps | Candidat |
+| Explorateur de dépendances | Repérer les impacts directs et en chaîne | Candidat source |
+| TLS, SSH, ML-KEM et ML-DSA | Distinguer configuration, négociation et preuves manquantes | Candidat |
+| PKI et révocations | Examiner la confiance et les CRL | Candidat |
+| Comparaison AD CS signée | Identifier les changements entre exports hors ligne | Candidat |
+| Scénarios PQC et CBOM | Comparer les hypothèses et documenter les décisions | Candidat |
+| Planification avancée et audit | Étudier contraintes, récupération et traçabilité | Recherche distincte |
 
-Cette cartographie réunit le pilote publié, le candidat et les profils source/de recherche. Consultez les [fonctionnalités](docs/PRODUCT-CAPABILITIES.md) et [périmètres de disponibilité](docs/PRODUCT-REVIEW-STATUS.md).
+[Cartographie et qualifications documentées](docs/PRODUCT-CAPABILITIES.md).
+
+## English
+
+**QryptPath turns cryptographic inventory into migration decisions.** Identify assets requiring review, critical dependencies and post-quantum transition options without automatically changing your systems.
+
+| Capability | User benefit | Availability |
+|---|---|---|
+| CSV/JSON inventory and assessment | Identify priority assets | Windows pilot |
+| Certificate collection | Review the Windows store read-only | Windows pilot |
+| SQLCipher, DPAPI and backup | Protect and restore local assessments | Windows pilot |
+| Recurring collection and receipts | Track observations over time | Candidate |
+| Dependency explorer | Trace direct dependencies and downstream impact | Source candidate |
+| TLS, SSH, ML-KEM and ML-DSA | Distinguish configuration, negotiation and missing evidence | Candidate |
+| PKI and revocation | Review trust and offline CRLs | Candidate |
+| Signed AD CS comparison | Identify changes across offline exports | Candidate |
+| PQC scenarios and CBOM | Compare assumptions and document decisions | Candidate |
+| Advanced planning and audit | Explore constraints, recovery and traceability | Separate research |
+
+[Capability map and documented qualification](docs/PRODUCT-CAPABILITIES.md).
 
 ## Windows Desktop
 
 | Distribution | Availability / Disponibilité |
 | --- | --- |
 | Windows x64 evaluation pilot / Pilote Windows | **[Download ZIP / Télécharger](https://github.com/mmxb88/QryptPath/releases/download/v0.1.0-msp-pilot.1-win-lts/QryptPath-MSP-pilot.1-win-lts-x64.zip)** · [SHA-256](https://github.com/mmxb88/QryptPath/releases/download/v0.1.0-msp-pilot.1-win-lts/SHA256SUMS.txt) · [Release notes](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-msp-pilot.1-win-lts) |
-| New standalone x64 setup / Nouvel installateur autonome | Candidate in final qualification / Candidat en qualification finale · [Status / État](docs/PRODUCT-REVIEW-STATUS.md) |
+| New standalone x64 setup / Nouvel installateur autonome | Candidate, not downloadable / Candidat non téléchargeable · [Exact build / Assemblage exact](https://github.com/mmxb88/QryptPath/blob/672318baca6bf2b8e0a1ffdda1b19513c07070b2/packaging/windows/desktop-setup-01/README.md) |
 | Portable source / Source portable | [CLI quickstart](docs/QUICKSTART-CLI.md) · [MSP evaluation guide](docs/MSP-EVALUATION-PATH.md) |
 
 The published pilot provides local inventory, dependency assessment, revision comparison and reporting. It is unsigned and intended for evaluation with fictional data; do not bypass security controls. The new Tk desktop installer is distinct and is not yet downloadable. See the [Windows guide](docs/WINDOWS-PILOT-EVALUATION.md).
