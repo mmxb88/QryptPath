@@ -49,7 +49,7 @@ def open_dialog(root, session, tenant, assets, generation, active_generation):
     roles = ("Serveur", "Intermédiaire", "Racine")
     labels = [tk.StringVar(window) for _ in roles]
     paths = [tk.StringVar(window) for _ in roles]
-    hostname, fingerprint, crl_path = (tk.StringVar(window) for _ in range(3))
+    hostname, fingerprint, crl_path, intermediate_path = (tk.StringVar(window) for _ in range(4))
     status = tk.StringVar(window, "Choisissez trois actifs, trois certificats et l'empreinte de confiance.")
     consent = tk.BooleanVar(window, False)
     last = False
@@ -82,21 +82,30 @@ def open_dialog(root, session, tenant, assets, generation, active_generation):
     ttk.Entry(form, textvariable=hostname, name="hostname").grid(row=8, column=1, sticky="ew")
     ttk.Label(form, text="Empreinte SHA-256 séparée de la racine (DER)").grid(row=9, column=0, sticky="w")
     ttk.Entry(form, textvariable=fingerprint, name="fingerprint").grid(row=9, column=1, sticky="ew")
-    def choose_crl():
+    def choose_crl(target=crl_path):
         filename = filedialog.askopenfilename(parent=window, filetypes=(("CRL publiques", "*.crl *.pem *.der"),))
         if filename and still_current():
-            crl_path.set(filename)
+            target.set(filename)
 
-    ttk.Label(form, text="CRL de l'émetteur (facultative)").grid(row=10, column=0, sticky="w")
+    ttk.Label(form, text="CRL du serveur, émise par l'intermédiaire").grid(row=10, column=0, sticky="w")
     ttk.Entry(form, textvariable=crl_path, state="readonly", name="crl_path").grid(row=10, column=1, sticky="ew")
     crl_actions = ttk.Frame(form, name="crl_actions")
     crl_actions.grid(row=10, column=2)
     ttk.Button(crl_actions, text="Choisir…", command=choose_crl, name="choose_crl").pack(side="left")
     ttk.Button(crl_actions, text="Effacer", command=lambda: crl_path.set("")).pack(side="left")
+    ttk.Label(form, text="CRL de l'intermédiaire, émise par la racine").grid(row=11, column=0, sticky="w")
+    ttk.Entry(form, textvariable=intermediate_path, state="readonly",
+              name="intermediate_crl_path").grid(row=11, column=1, sticky="ew")
+    intermediate_actions = ttk.Frame(form, name="intermediate_crl_actions")
+    intermediate_actions.grid(row=11, column=2)
+    ttk.Button(intermediate_actions, text="Choisir.", command=lambda: choose_crl(intermediate_path),
+               name="choose_crl").pack(side="left")
+    ttk.Button(intermediate_actions, text="Effacer", command=lambda: intermediate_path.set("")).pack(side="left")
+
     ttk.Checkbutton(form, text="J'autorise la lecture des fichiers sélectionnés et cette vérification hors ligne",
-                    variable=consent, name="consent").grid(row=11, column=0, columnspan=3, sticky="w")
+                    variable=consent, name="consent").grid(row=12, column=0, columnspan=3, sticky="w")
     ttk.Label(form, textvariable=status, wraplength=570, name="status").grid(
-        row=13, column=0, columnspan=3, sticky="ew")
+        row=14, column=0, columnspan=3, sticky="ew")
 
     def invalidate(*_):
         nonlocal last
@@ -118,14 +127,17 @@ def open_dialog(root, session, tenant, assets, generation, active_generation):
             if any(p.suffix.lower() not in (".pem", ".crt", ".cer", ".der") for p in selected):
                 raise ValueError("public certificate filename required")
             chain = [read_selected_file(p, limit=MAX_CERT) for p in selected]
-            crl = None
-            if crl_path.get():
-                crl_file = local_fixed_path(crl_path.get())
+            def read_crl(value):
+                if not value:
+                    return None
+                crl_file = local_fixed_path(value)
                 if crl_file.suffix.lower() not in (".crl", ".pem", ".der"):
                     raise ValueError("public CRL filename required")
-                crl = read_selected_file(crl_file, limit=MAX_CRL)
+                return read_selected_file(crl_file, limit=MAX_CRL)
+            leaf_crl, intermediate_crl = (read_crl(v.get()) for v in (crl_path, intermediate_path))
             result = session.verify_pki_lab([v.get() for v in labels], chain, root_sha256=fingerprint.get(),
-                                            hostname=hostname.get(), leaf_crl=crl, authorized=True)
+                                            hostname=hostname.get(), leaf_crl=leaf_crl,
+                                            intermediate_crl=intermediate_crl, authorized=True)
         except (ValueError, OSError, subprocess.SubprocessError):
             status.set("Chaîne refusée. Vérifiez le consentement, le périmètre, les fichiers, le nom et l'empreinte.")
             return
@@ -133,15 +145,24 @@ def open_dialog(root, session, tenant, assets, generation, active_generation):
         export.configure(state="normal")
         native = result["native_verification"]
         signature = native["chain"][0]["certificate_signature"]
-        revocation = {
-            "not-listed-in-verified-lab-crl": "Certificat serveur non listé dans la CRL locale vérifiée.",
-            "revoked-in-verified-lab-crl": "Certificat serveur révoqué dans la CRL locale vérifiée.",
-            "unknown": "Révocation indéterminée : CRL non qualifiée.",
-        }.get(native["revocation"], "Révocation non contrôlée.")
-        status.set("Chaîne locale vérifiée ({} certificats, {}). Confiance limitée à la racine épinglée. "
-                    "Signature du certificat serveur : {}. {} "
+        labels_crl = {
+            "not-listed-in-verified-lab-crl": "non listé dans la CRL locale vérifiée",
+            "revoked-in-verified-lab-crl": "révoqué dans la CRL locale vérifiée",
+            "unknown": "indéterminé, CRL non qualifiée",
+        }
+        path_result = native["path_revocation"]
+        leaf_status = labels_crl.get(native["revocation_check"]["status"], "non contrôlé")
+        intermediate_status = labels_crl.get(path_result["intermediate"]["status"], "non contrôlé")
+        aggregate = {"unknown": "indéterminé", "revoked-certificate-present": "certificat révoqué",
+                     "both-unlisted-in-verified-lab-crls": "ni serveur ni intermédiaire listés"}.get(
+            path_result["status"], "indéterminé")
+        status.set("Chaîne locale vérifiée ({} certificats, {}). "
+                   "Signature du certificat serveur : {}. Serveur : {}. Intermédiaire : {}. "
+                   "Couverture CRL : {}/2 ({}) ; racine épinglée non contrôlée. {}"
                    "Aucune autorisation de migration.".format(len(native["chain"]), native["provider"],
-                       (signature.get("algorithm") or signature.get("oid")) if signature else "non observée", revocation))
+                       (signature.get("algorithm") or signature.get("oid")) if signature else "non observée",
+                       leaf_status, intermediate_status, path_result["checked_certificates"], aggregate,
+                       "Révocation non contrôlée. " if not path_result["checked_certificates"] else ""))
 
     def save():
         if not last or not still_current():
@@ -161,10 +182,10 @@ def open_dialog(root, session, tenant, assets, generation, active_generation):
             return
         status.set("Annexe PKI exportée. Aucune autorisation de migration.")
 
-    ttk.Button(form, text="Vérifier une fois", name="verify", command=collect).grid(row=12, column=0, sticky="w")
+    ttk.Button(form, text="Vérifier une fois", name="verify", command=collect).grid(row=13, column=0, sticky="w")
     export = ttk.Button(form, text="Exporter l'annexe CBOM", name="export", command=save, state="disabled")
-    export.grid(row=12, column=1, sticky="w")
-    for value in (*labels, *paths, hostname, fingerprint, crl_path):
+    export.grid(row=13, column=1, sticky="w")
+    for value in (*labels, *paths, hostname, fingerprint, crl_path, intermediate_path):
         value.trace_add("write", invalidate)
 
     def discard_on_close(event):

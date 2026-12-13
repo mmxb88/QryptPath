@@ -316,6 +316,11 @@ class PlanningSession:
         return (self._report["analysis"]["tenant"],
                 tuple(row["id"] for row in self._report["analysis"]["assets"]))
 
+    def tls_lab_inventory_sha256(self):
+        if self._report is None:
+            raise ValueError("fresh analysis required")
+        return self._report["source_sha256"]
+
     def observe_tls_lab(self, asset, context, host, port, ca_pem, ca_sha256, *, authorized=False, provider="python"):
         self._tls_lab = None
         tenant, assets = self.tls_lab_scope()
@@ -568,7 +573,9 @@ def build_desktop(root):
             x.grid(row=1,column=0,sticky="ew")
             for var in (self.file,self.tenant,self.low,self.high,self.authorized):
                 var.trace_add("write",self.invalidate)
+            self.adcs_window=None
             self.pki_lab_window=None
+            self.pqc_scenario_window=None
             self.tls_lab_window=None
             self.menu=tk.Menu(root)
             automation=tk.Menu(self.menu,tearoff=False)
@@ -597,8 +604,11 @@ def build_desktop(root):
             automation.add_command(label="Tableau de surveillance…",command=self.open_inventory_monitor,
                                    state="normal" if os.name=="nt" else "disabled")
             self.menu.add_cascade(label="Inventaire automatique",menu=automation)
+            self.menu.add_command(label="Comparaison AD CS signée…", command=self.open_adcs,
+                                  state="normal" if os.name=="nt" else "disabled")
             self.menu.add_command(label="Chaîne PKI locale…", command=self.open_pki_lab,
                                   state="normal" if os.name=="nt" else "disabled")
+            self.menu.add_command(label="Scenarios PQC", command=self.open_pqc_scenarios)
             self.menu.add_command(label="TLS loopback…", command=self.open_tls_lab)
             root.configure(menu=self.menu)
             root.protocol("WM_DELETE_WINDOW",self.close)
@@ -609,6 +619,21 @@ def build_desktop(root):
                 self.activity_bindings.append((event,binding))
             root.bind("<Destroy>",self.on_destroy,add="+")
             self.timer=root.after(1000,self.tick)
+
+        def open_adcs(self):
+            if os.name != "nt":
+                return
+            if self.adcs_window is not None and self.adcs_window.winfo_exists():
+                self.adcs_window.lift()
+                return
+            try:
+                tenant, assets = self.session.tls_lab_scope()
+            except ValueError:
+                self.status.set("Analysez d’abord un inventaire.")
+                return
+            from .adcs_desktop_01 import open_dialog
+            self.adcs_window = open_dialog(self.root, self.session, tenant, assets, self.generation,
+                            lambda: self.generation)
 
         def open_pki_lab(self):
             if os.name != "nt":
@@ -624,6 +649,19 @@ def build_desktop(root):
             from .pki_lab_desktop_02 import open_dialog
             self.pki_lab_window = open_dialog(self.root, self.session, tenant, assets, self.generation,
                         lambda: self.generation)
+
+        def open_pqc_scenarios(self):
+            if self.pqc_scenario_window is not None and self.pqc_scenario_window.winfo_exists():
+                self.pqc_scenario_window.lift()
+                return
+            try:
+                tenant, _ = self.session.tls_lab_scope()
+            except ValueError:
+                self.status.set("Analysez d'abord un inventaire.")
+                return
+            from .pqc_scenario_desktop_01 import open_dialog
+            self.pqc_scenario_window = open_dialog(
+                self.root, self.session, tenant, self.generation, lambda: self.generation)
 
         def open_tls_lab(self):
             if self.tls_lab_window is not None and self.tls_lab_window.winfo_exists():
@@ -677,12 +715,18 @@ def build_desktop(root):
             if self.restoring:return
             # The companion PKI verification window follows this generation.
             self.generation += 1
+            if self.adcs_window is not None and self.adcs_window.winfo_exists():
+                self.adcs_window.destroy()
             if self.pki_lab_window is not None and self.pki_lab_window.winfo_exists():
                 self.pki_lab_window.destroy()
+            self.adcs_window=None
             self.pki_lab_window=None
             if self.tls_lab_window is not None and self.tls_lab_window.winfo_exists():
                 self.tls_lab_window.destroy()
             self.tls_lab_window=None
+            if self.pqc_scenario_window is not None and self.pqc_scenario_window.winfo_exists():
+                self.pqc_scenario_window.destroy()
+            self.pqc_scenario_window=None
             if self.monitor_window is not None:self.monitor_window.destroy()
             self.session.clear()
             if self.resource_window is not None:

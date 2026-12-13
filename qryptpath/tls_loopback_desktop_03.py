@@ -24,10 +24,13 @@ def render_observation(result):
 
 
 def open_dialog(root, session, tenant, assets, generation, active_generation):
+    import os
     import sys
     import tkinter as tk
     from tkinter import filedialog, messagebox, ttk
     from .offline_planner import read_selected_file
+    from .tls_desktop_comparison_01 import ComparisonSlots, describe
+    comparison = ComparisonSlots(tenant, assets, session.tls_lab_inventory_sha256())
 
     window = tk.Toplevel(root)
     window.title("Observation TLS 1.3 locale")
@@ -41,6 +44,8 @@ def open_dialog(root, session, tenant, assets, generation, active_generation):
     values = [tk.StringVar(window, val) for val in initial]
     status = tk.StringVar(window, "Aucun octet applicatif envoyé. Une connexion sur boucle locale uniquement.")
     consent = tk.BooleanVar(window, False)
+    slot = tk.StringVar(window, "A")
+    comparison_text = tk.StringVar(window, "Aucune observation A/B.")
     last = None
     ttk.Label(frame, text="Périmètre : " + tenant).grid(row=0, column=0, columnspan=3, sticky="w")
     for i, label in enumerate(labels, 1):
@@ -54,7 +59,12 @@ def open_dialog(root, session, tenant, assets, generation, active_generation):
             w = ttk.Entry(frame, textvariable=values[i-1], width=45)
         w.grid(row=i, column=1, sticky="ew", pady=2)
     def current():
-        return active_generation() == generation and session.tls_lab_scope() == (tenant, assets)
+        if not window.winfo_exists() or active_generation() != generation:
+            return False
+        try:
+            return session.tls_lab_scope() == (tenant, assets)
+        except ValueError:
+            return False
     def choose_ca():
         name = filedialog.askopenfilename(parent=window, filetypes=(("CA PEM", "*.pem"),))
         if name:
@@ -63,18 +73,29 @@ def open_dialog(root, session, tenant, assets, generation, active_generation):
     ttk.Checkbutton(frame, text="J’autorise cette connexion exacte au laboratoire local",
                     variable=consent).grid(row=8, column=0, columnspan=3, sticky="w")
     ttk.Label(frame, textvariable=status, wraplength=570).grid(row=10, column=0, columnspan=3, sticky="ew")
+    def path_for_dialog(path):
+        if os.name == "nt":
+            from .pki_lab_desktop_02 import local_fixed_path
+            return local_fixed_path(path)
+        return Path(path)
+
     def invalidate(*_):
         nonlocal last
         last = None
         export.configure(state="disabled")
+        consent.set(False)
     def collect():
         nonlocal last
+        allowed = consent.get()
         invalidate()
+        if allowed and current():
+            comparison.clear_slot(slot.get())
+            reload_comparison()
         try:
-            if not current() or not consent.get():
+            if not current() or not allowed:
                 raise ValueError("scope or consent")
             asset, context, host, port, path, fingerprint, provider = [v.get() for v in values]
-            pem = read_selected_file(Path(path), limit=16384).decode("ascii")
+            pem = read_selected_file(path_for_dialog(path), limit=16384).decode("ascii")
             result = session.observe_tls_lab(asset, context, host, int(port), pem, fingerprint,
                                              authorized=True, provider=provider)
         except (ValueError, OSError, PermissionError):
@@ -83,10 +104,12 @@ def open_dialog(root, session, tenant, assets, generation, active_generation):
         finally:
             consent.set(False)
         last = result
+        comparison._record(slot.get(), result)
+        reload_comparison()
         export.configure(state="normal")
         status.set(render_observation(result))
     def save():
-        if last is None or not messagebox.askyesno("Export TLS", "Exporter ce relevé local en clair ?",
+        if not current() or last is None or not messagebox.askyesno("Export TLS", "Exporter ce relevé local en clair ?",
                                                    parent=window):
             return
         path = filedialog.asksaveasfilename(parent=window, defaultextension=".json",
@@ -96,15 +119,63 @@ def open_dialog(root, session, tenant, assets, generation, active_generation):
         try:
             if not current() or last is None:
                 raise ValueError("stale scope")
-            session.export_tls_lab(path, plaintext_confirmed=True)
+            session.export_tls_lab(path_for_dialog(path), plaintext_confirmed=True)
         except (ValueError, OSError):
             status.set("Export refusé. Le relevé doit encore appartenir à l’inventaire courant.")
             return
         status.set("Annexe TLS exportée. Aucun droit de migration n’est accordé.")
+    def reload_comparison():
+        proof = comparison.report()
+        comparison_text.set("\n".join(describe(row) for row in proof["rows"])
+                            or "Aucune observation A/B.")
+        export_pair.configure(state="normal" if proof["ready_for_export"] else "disabled")
+
+    def save_pair():
+        if not current() or not comparison.report()["ready_for_export"]:
+            return
+        if not messagebox.askyesno("Comparaison TLS", "Exporter ces deux observations séparées en clair ?",
+                                    parent=window):
+            return
+        if not current():
+            return
+        path = filedialog.asksaveasfilename(parent=window, defaultextension=".json",
+                                            filetypes=(("CycloneDX JSON", "*.json"),))
+        try:
+            if path and current():
+                comparison.export(path_for_dialog(path), plaintext_confirmed=True)
+                status.set("Comparaison TLS exportée, sans assurance commune ni autorisation de migration.")
+        except (ValueError, OSError):
+            status.set("Export comparatif refusé. Deux observations courantes sont requises.")
+        if window.winfo_exists():
+            reload_comparison()
+
+
     ttk.Button(frame, text="Observer une fois", command=collect).grid(row=9, column=0, sticky="w", pady=4)
     export = ttk.Button(frame, text="Exporter l’annexe CBOM…", state="disabled", command=save)
     export.grid(row=9, column=1, sticky="w", pady=4)
-    for value in values:
+    ttk.Label(frame, text="Observation comparative à remplacer").grid(row=11, column=0, sticky="w")
+    ttk.Combobox(frame, textvariable=slot, values=("A", "B"), state="readonly", width=6,
+                 name="comparison_slot").grid(row=11, column=1, sticky="w")
+    ttk.Label(frame, textvariable=comparison_text, wraplength=650, name="comparison_status").grid(
+        row=12, column=0, columnspan=3, sticky="ew")
+    export_pair = ttk.Button(frame, text="Exporter la comparaison CBOM", command=save_pair,
+                             name="comparison_export", state="disabled")
+    export_pair.grid(row=13, column=0, columnspan=2, sticky="w")
+    timer = None
+
+    def refresh_expiry():
+        nonlocal timer
+        if current():
+            reload_comparison()
+            timer = window.after(1000, refresh_expiry)
+
+    def destroyed(event):
+        if event.widget is window and timer is not None:
+            window.after_cancel(timer)
+
+    window.bind("<Destroy>", destroyed, add="+")
+    timer = window.after(1000, refresh_expiry)
+    for value in (*values, slot):
         value.trace_add("write", invalidate)
     window.grab_set()
     return window

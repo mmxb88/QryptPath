@@ -29,3 +29,20 @@ Treat tenant, asset identifiers and financial estimates as sensitive. Evidence
 digests bind the included summary, not publisher identity or production status.
 No scanner, Desktop UI, rollout, migration authorization, or proof of
 compatibility is added.
+
+## Desktop
+
+After authorizing and analyzing a local inventory in the Planner, open
+**Scenarios PQC**, click **Comparer / Compare**, approve the local read and select
+the baseline and candidate assumptions files. The dialog uses the active
+organization and exact inventory hash, shows the changed assets, dependency
+order, and residual risks. It uses only current in-session local lab evidence,
+if present; this dialog does not import separate TLS, SSH, PKI or AD CS evidence
+files. Use the core Python API for those inputs.
+
+**Exporter JSON / Export JSON** is separately consented and saves the displayed
+snapshot, offline, in plaintext. Use a private destination on a filesystem
+supporting hard links; an existing destination is never overwritten. Re-analysis,
+organization change, clearing or locking closes the dialog and invalidates export.
+The interface does not compare signed AD CS artifacts, assess production readiness
+or authorize changes.

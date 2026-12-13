@@ -53,6 +53,7 @@ def compare(session, baseline, candidate, **options):
         same_currency = old["currency"] is not None and old["currency"] == new["currency"]
         changed.append({
             "asset": asset, "review_wave": new["review_wave"], "changes": fields,
+            "depends_on": new["depends_on"],
             "candidate_minus_baseline": {
                 "declared_cost_minor": _delta(old["cost_minor"], new["cost_minor"]) if same_currency else None,
                 "currency": new["currency"] if same_currency else None,

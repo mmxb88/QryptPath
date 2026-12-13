@@ -2939,10 +2939,17 @@ if ($task.Principal.LogonType -ne 3 -or $task.Principal.RunLevel -ne 0 -or
             root.update()
             self.assertEqual(len(app.tree.get_children()),5)
             self.assertEqual(str(app.export_button.cget("state")),"normal")
-            p=self.base/"gui.html"
-            with patch("tkinter.messagebox.askyesno",return_value=True),patch("tkinter.filedialog.asksaveasfilename",return_value=str(p)):
-                app.export_button.invoke()
-            self.assertTrue(p.is_file())
+            for language, title in (
+                ("fr", "Plan de migration post-quantique"),
+                ("en", "Post-quantum migration plan"),
+            ):
+                app.language.set(language)
+                output = self.base / ("gui-" + language + ".html")
+                with patch("tkinter.messagebox.askyesno", return_value=True), patch(
+                    "tkinter.filedialog.asksaveasfilename", return_value=str(output)
+                ):
+                    app.export_button.invoke()
+                self.assertIn(title, output.read_text(encoding="utf-8"))
             stale=self.base/"stale.html"
             def change_during_dialog(**kwargs):
                 app.high.set("200")
