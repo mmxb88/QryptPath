@@ -4,11 +4,16 @@ from queue import Empty, SimpleQueue
 from threading import Event, Thread
 
 from .desktop_review_04 import Grant, ROLES
+from .windows_guided_report_export_ux05 import GeneratedReport, prepare_report_path, publish_private_html
 from .desktop_windows_review_05 import WindowsRevocableReview
 from .local_crypto_plan_ux02 import proposals
 
 LABEL = {
     "fr": dict(
+        export="Exporter en HTML", confirm_export="Confirmer l’export HTML", discard_export="Annuler l’export",
+        export_prompt="Ce rapport HTML sera écrit en clair dans ce dossier Windows privé. Il ne sera ni ouvert ni partagé. Vérifiez la destination :",
+        export_done="Rapport HTML enregistré dans le dossier privé. Aucun fichier n’a été ouvert ni partagé.",
+        export_error="L’export n’a pas été confirmé. Vérifiez le dossier privé avant de réessayer.",
         save="Enregistrer le bilan", history="Historique",
         confirm_save="Confirmer", discard_save="Ne pas enregistrer",
         consent_save="Enregistrer la date et les totaux par source dans l’index chiffré de cette organisation ? Aucun détail d’actif ni export.",
@@ -56,6 +61,10 @@ LABEL = {
         packages="Paquets", libraries="Bibliothèques", processes="Processus", start="Démarrage",
         complete="Finalisation", finish="Finalisation", finished="Finalisation", inventory="Inventaire", progress="Progression"),
     "en": dict(
+        export="Export HTML", confirm_export="Confirm HTML export", discard_export="Cancel export",
+        export_prompt="This HTML report will be written as plaintext in this private Windows folder. It will not be opened or shared. Check the destination:",
+        export_done="HTML report saved in the private folder. No file was opened or shared.",
+        export_error="Export was not confirmed. Check the private folder before trying again.",
         save="Save summary", history="History",
         confirm_save="Confirm", discard_save="Do not save",
         consent_save="Save the date and source totals in this organization's encrypted index? No asset details or export.",
@@ -263,11 +272,12 @@ def _history_view(data, tr):
     return "\n".join(lines)
 
 
-def attach_guided_windows_local(parent, index, current_grant, *, language="fr"):
-    """Application-provided trusted session and existing Windows encrypted index."""
+def attach_guided_windows_local(parent, index, current_grant, *, language="fr", report_directory=None):
+    """Authenticated Windows index with an optional app-supplied private report folder."""
     backend = WindowsRevocableReview(index, current_grant)
     try:
-        return _attach(parent, backend.scope, backend.close, language=language, history_backend=backend)
+        return _attach(parent, backend.scope, backend.close, language=language,
+                       history_backend=backend, report_directory=report_directory)
     except BaseException:
         backend.close()
         raise
@@ -278,7 +288,7 @@ def attach_guided_local(parent, *, current_grant, language="fr"):
     return _attach(parent, current_grant, lambda: None, language=language)
 
 
-def _attach(parent, current_grant, close_scope, *, language, history_backend=None):
+def _attach(parent, current_grant, close_scope, *, language, history_backend=None, report_directory=None):
     import tkinter as tk
     from tkinter import ttk
     from . import local_crypto_inventory_ux02 as collector
@@ -301,6 +311,8 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
     token, queue, counts, details, timer, stage = None, None, None, None, None, None
     view = "understand"
     snapshot, history, confirming = None, None, False
+    html, export_target, last_export = None, None, None
+    export_allowed = history_backend is not None and first.role == "admin" and report_directory is not None
 
     def tr(key):
         return LABEL[locale][key]
@@ -351,6 +363,8 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
         p = tr(phase)
         if phase == "running" and stage in STAGES:
             p += " : " + tr(stage)
+        if phase == "export_done" and last_export is not None:
+            p += "\n" + str(last_export)
         textvar.set(p)
         title.configure(text=tr("title"))
         bound.configure(text=tr("bound"))
@@ -362,6 +376,16 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
                     w.grid()
                 else:
                     w.grid_remove()
+        if export_allowed:
+            prompt = tr("export_prompt")
+            if export_target is not None:
+                prompt += "\n" + str(export_target)
+            export_label.configure(text=prompt)
+            for w in (export_label, controls["confirm_export"], controls["discard_export"]):
+                if export_target is not None:
+                    w.grid()
+                else:
+                    w.grid_remove()
         for key, w in controls.items():
             label_key = "consent" if key == "authorize" else key
             w.configure(text=tr(label_key))
@@ -369,6 +393,8 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
         if not closed:
             if confirming:
                 enabled += ("confirm_save", "discard_save")
+            elif export_target is not None:
+                enabled += ("confirm_export", "discard_export")
             elif not approved:
                 enabled += ("authorize",)
             elif token is not None:
@@ -378,6 +404,8 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
                 enabled += ("analyze",)
                 if counts is not None:
                     enabled += ("report", "understand", "plan")
+                if export_allowed and html is not None and locale in html:
+                    enabled += ("export",)
                 if history_backend is not None:
                     enabled += ("history",)
                     if snapshot is not None and first.role == "admin":
@@ -387,10 +415,11 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
         render()
 
     def revoke():
-        nonlocal closed, phase, counts, details, approved, snapshot, history, confirming
+        nonlocal closed, phase, counts, details, approved, snapshot, history, confirming, html, export_target, last_export
         if not closed:
             closed, approved, counts, details, phase = True, False, None, None, "denied"
             snapshot, history, confirming = None, None, False
+            html, export_target, last_export = None, None, None
             if token is not None:
                 token.set()
             progress.stop()
@@ -432,19 +461,27 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
                     summary = _history_payload(doc)
                 except ValueError:
                     pass  # A malformed aggregate is not saved; read-only analysis still available.
-            channel.put(("done", (_summary(doc), (_scopes(doc), _examples(doc), plans, _extra_observations(doc)), summary)))
+            report_bytes = None
+            if export_allowed:
+                try:
+                    report_bytes = {lang: GeneratedReport(doc, language=lang) for lang in LABEL}
+                except ValueError:
+                    pass  # Preserve the existing in-app read-only report.
+            channel.put(("done", (_summary(doc), (_scopes(doc), _examples(doc), plans, _extra_observations(doc)),
+                                  summary, report_bytes)))
         except collector.InventoryCancelled:
             channel.put(("cancelled", None))
         except Exception:
             channel.put(("error", None))
 
     def analyze():
-        nonlocal token, queue, counts, details, phase, stage, view, snapshot, history, confirming
+        nonlocal token, queue, counts, details, phase, stage, view, snapshot, history, confirming, html, export_target, last_export
         if token is not None or not approved or not valid():
             return
         token, queue = Event(), SimpleQueue()
         counts, details, view = None, None, "understand"
         snapshot, history, confirming = None, None, False
+        html, export_target, last_export = None, None, None
         phase, stage = "running", None
         progress.start(70)
         redraw()
@@ -457,11 +494,12 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
             redraw()
 
     def cancel():
-        nonlocal phase, counts, details, snapshot, history
+        nonlocal phase, counts, details, snapshot, history, html, export_target, last_export
         if token is not None and valid():
             token.set()
             phase, counts, details = "cancelling", None, None
             snapshot, history = None, None
+            html, export_target, last_export = None, None, None
             redraw()
 
     def pick(mode):
@@ -525,15 +563,58 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
             redraw()
             out.focus_set()
 
+    def offer_export():
+        nonlocal export_target, phase
+        if not export_allowed or html is None or locale not in html or confirming or not valid():
+            return
+        try:
+            target = prepare_report_path(history_backend, first, report_directory, language=locale)
+        except Exception:
+            if valid():
+                phase = "export_error"
+                redraw()
+            return
+        if valid():
+            export_target = target
+            redraw()
+            controls["confirm_export"].focus_set()
+
+    def cancel_export():
+        nonlocal export_target
+        if export_target is not None and valid():
+            export_target = None
+            redraw()
+            controls["export"].focus_set()
+
+    def confirm_export():
+        nonlocal export_target, phase, last_export
+        if not export_allowed or export_target is None or html is None or locale not in html or not valid():
+            return
+        target, export_target = export_target, None
+        try:
+            published = publish_private_html(
+                history_backend, first, report_directory, target, html[locale], consent=True
+            )
+        except Exception:
+            if valid():
+                phase, last_export = "export_error", None
+                redraw()
+            return
+        if valid():
+            phase, last_export = "export_done", published
+            redraw()
+            controls["export"].focus_set()
+
     def language_click():
-        nonlocal locale
+        nonlocal locale, export_target
+        export_target = None
         if not closed:
             valid()
         locale = "en" if locale == "fr" else "fr"
         redraw()
 
     def poll():
-        nonlocal timer, token, queue, counts, details, phase, stage, snapshot
+        nonlocal timer, token, queue, counts, details, phase, stage, snapshot, html
         if destroyed:
             return
         live = valid()
@@ -554,7 +635,7 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
                 if live and valid():
                     phase = ("cancelled" if was_cancelled or kind == "cancelled" else
                              ("done" if kind == "done" else "error"))
-                    counts, details, snapshot = value if phase == "done" else (None, None, None)
+                    counts, details, snapshot, html = value if phase == "done" else (None, None, None, None)
                     redraw()
                     controls["report" if counts is not None else "analyze"].focus_set()
                 break
@@ -583,6 +664,8 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
     def escape(_):
         if confirming:
             dismiss_confirmation()
+        elif export_target is not None:
+            cancel_export()
         else:
             cancel()
         return "break"
@@ -609,6 +692,9 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
     if history_backend is not None:
         commands += (("save", 7, 0, open_confirmation), ("history", 7, 1, show_history),
                      ("confirm_save", 10, 0, confirm_save), ("discard_save", 10, 1, dismiss_confirmation))
+    if export_allowed:
+        commands += (("export", 7, 2, offer_export), ("confirm_export", 10, 0, confirm_export),
+                     ("discard_export", 10, 1, cancel_export))
     for key, row, col, command in commands:
         button = ttk.Button(frame, name=key, command=command, takefocus=True)
         button.grid(row=row, column=col, padx=3, pady=3, sticky="ew")
@@ -642,6 +728,10 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
         confirm_label = ttk.Label(frame, name="save_consent", wraplength=660)
         confirm_label.grid(row=8, column=0, columnspan=3, padx=3, pady=4, sticky="w")
 
+    if export_allowed:
+        export_label = ttk.Label(frame, name="export_consent", wraplength=660)
+        export_label.grid(row=8, column=0, columnspan=3, padx=3, pady=4, sticky="w")
+
     def reflow(event):
         if event.widget is frame:
             width = max(150, event.width - 32)
@@ -650,6 +740,8 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
             help_keys.configure(wraplength=width)
             if history_backend is not None:
                 confirm_label.configure(wraplength=width)
+            if export_allowed:
+                export_label.configure(wraplength=width)
     frame.bind("<Configure>", reflow)
     frame.bind("<Escape>", escape)
     frame.bind("<Destroy>", dispose)

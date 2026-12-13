@@ -23,9 +23,9 @@ _SOURCES = {
 }
 
 
-def render_report(inventory, *, language):
+def render_report(inventory, *, language, technical=False):
     """Render approved metadata only, leaving consent and destination to the caller."""
-    if language not in _LABELS or type(inventory) is not dict:
+    if language not in _LABELS or type(inventory) is not dict or type(technical) is not bool:
         raise ValueError("unsupported report language or inventory")
     labels = _LABELS[language]
     i = int(language == "en")
@@ -51,6 +51,8 @@ def render_report(inventory, *, language):
         rows.append(f"<li>{escape(_SOURCES[source][i])} : {escape(states[state])}"
                     + (f" ({count})" if count is not None else "") + "</li>")
     plan = proposals(inventory, language)
+    dep_label = "À vérifier d’abord" if i == 0 else "Verify first"
+    titles = {step["id"]: step["title"] for step in plan}
     out = [f'<!doctype html><html lang="{language}"><head><meta charset="utf-8">',
            '<meta name="viewport" content="width=device-width,initial-scale=1">',
            '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; base-uri \'none\'; form-action \'none\'">',
@@ -62,6 +64,17 @@ def render_report(inventory, *, language):
         out.append(f"<li><h3>{escape(row['title'])}</h3><dl>")
         out.extend(f"<dt>{escape(label)}</dt><dd>{escape(row[key])}</dd>"
                    for label, key in zip(labels[8:12], ("problem","importance","action","verification")))
+        if row["depends_on"]:
+            prior = ", ".join(titles[key] for key in row["depends_on"])
+            out.append(f"<dt>{escape(dep_label)}</dt><dd>{escape(prior)}</dd>")
         out.append("</dl></li>")
-    out.append("</ol></main></body></html>")
+    out.append("</ol>")
+    if technical:
+        appendix, methodology = (
+            ("Annexe technique", "Un compteur peut refléter des entrées répétées. Un résultat inconnu ne signifie pas zéro. La présence d’un fichier n’atteste ni son chargement ni l’usage d’un service.")
+            if i == 0 else
+            ("Technical appendix", "A counter can include repeated entries. Unknown does not mean zero. File presence does not prove module loading or service use.")
+        )
+        out.extend((f"<h2>{escape(appendix)}</h2>", f"<p>{escape(methodology)}</p>"))
+    out.append("</main></body></html>")
     return ("\n".join(out)+"\n").encode("utf-8")

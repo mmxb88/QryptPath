@@ -28,3 +28,15 @@ class GuidedReportUX04(unittest.TestCase):
         inv["coverage"][0]["scope"]="a private task"
         with self.assertRaises(ValueError): render_report(inv,language="fr")
         with self.assertRaises(ValueError): render_report(self.fixture(),language="other")
+
+    def test_appendix_is_opt_in_safe_and_dependencies_are_explained(self):
+        for lang,title,dependency in (("fr","Annexe technique","À vérifier d’abord"),
+                                      ("en","Technical appendix","Verify first")):
+            basic=render_report(self.fixture(),language=lang).decode()
+            complete=render_report(self.fixture(),language=lang,technical=True).decode()
+            self.assertNotIn(title,basic)
+            self.assertIn(f"<h2>{title}</h2>",complete)
+            self.assertIn(dependency,complete)
+            self.assertNotIn("unexpected-priv",complete)
+        with self.assertRaises(ValueError):
+            render_report(self.fixture(),language="fr",technical=1)

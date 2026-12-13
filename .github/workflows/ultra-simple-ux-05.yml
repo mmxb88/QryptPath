@@ -1,0 +1,37 @@
+name: QryptPath native Windows private report and encrypted recovery UX05
+on:
+  push:
+    branches: [review/ultra-simple-ux-05]
+    paths: [.github/workflows/ultra-simple-ux-05.yml, qryptpath/desktop_guided_local_07.py, qryptpath/guided_report_ux04.py, 'qryptpath/*ux05.py', 'tests/*ux05.py', tests/test_guided_report_ux04.py, tests/test_desktop_guided_export_10.py]
+permissions:
+  contents: read
+jobs:
+  win:
+    if: github.repository == 'mmxb88/QryptPath' && github.ref == 'refs/heads/review/ultra-simple-ux-05'
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install the pinned x64 driver on the disposable native runner
+        shell: pwsh
+        run: |
+          py -3.12 -m venv "$env:RUNNER_TEMP\qp05"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $python="$env:RUNNER_TEMP\qp05\Scripts\python.exe"
+          & $python -c 'import platform; assert platform.machine().upper() in ("AMD64","X86_64"); print(platform.platform(),platform.python_version())'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          'sqlcipher3==0.6.5 --hash=sha256:51a0aa43147bdc8b7d429564bfdf8efaebc3a616b221f704dfd507645767490d' | Set-Content -Encoding ascii "$env:RUNNER_TEMP\qp05-wheel.txt"
+          & $python -m pip install --require-hashes --only-binary=:all: --no-deps -r "$env:RUNNER_TEMP\qp05-wheel.txt"
+          exit $LASTEXITCODE
+      - name: Exercise native private reports and encrypted recovery
+        env:
+          QRYPTPATH_UX02_EPHEMERAL_WINDOWS: "yes"
+          QRYPTPATH_UX03_EPHEMERAL_WINDOWS: "yes"
+          QRYPTPATH_UX05_EPHEMERAL_WINDOWS: "yes"
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH = ".;tests"
+          & "$env:RUNNER_TEMP\qp05\Scripts\python.exe" -B -m unittest -v test_guided_report_ux04 test_desktop_guided_export_10 test_windows_recovery_ux05 test_native_history_ux04 test_desktop_guided_workflow_08 test_native_ux05_full_index
+          exit $LASTEXITCODE
