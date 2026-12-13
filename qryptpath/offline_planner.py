@@ -191,6 +191,9 @@ class PlanningSession:
         self._pki_lab = (self._report, evidence, time.monotonic() + 300)
         return copy.deepcopy(evidence)
 
+    def discard_pki_lab(self):
+        self._pki_lab = None
+
     def export_pki_lab(self, path, *, plaintext_confirmed=False):
         if plaintext_confirmed is not True:
             raise PermissionError("explicit plaintext export confirmation required")
@@ -518,6 +521,7 @@ def build_desktop(root):
             x.grid(row=1,column=0,sticky="ew")
             for var in (self.file,self.tenant,self.low,self.high,self.authorized):
                 var.trace_add("write",self.invalidate)
+            self.pki_lab_window=None
             self.tls_lab_window=None
             self.menu=tk.Menu(root)
             automation=tk.Menu(self.menu,tearoff=False)
@@ -546,6 +550,8 @@ def build_desktop(root):
             automation.add_command(label="Tableau de surveillance…",command=self.open_inventory_monitor,
                                    state="normal" if os.name=="nt" else "disabled")
             self.menu.add_cascade(label="Inventaire automatique",menu=automation)
+            self.menu.add_command(label="Chaîne PKI locale…", command=self.open_pki_lab,
+                                  state="normal" if os.name=="nt" else "disabled")
             self.menu.add_command(label="TLS loopback…", command=self.open_tls_lab)
             root.configure(menu=self.menu)
             root.protocol("WM_DELETE_WINDOW",self.close)
@@ -556,6 +562,21 @@ def build_desktop(root):
                 self.activity_bindings.append((event,binding))
             root.bind("<Destroy>",self.on_destroy,add="+")
             self.timer=root.after(1000,self.tick)
+
+        def open_pki_lab(self):
+            if os.name != "nt":
+                return
+            if self.pki_lab_window is not None and self.pki_lab_window.winfo_exists():
+                self.pki_lab_window.lift()
+                return
+            try:
+                tenant, assets = self.session.tls_lab_scope()
+            except ValueError:
+                self.status.set("Analysez d'abord un inventaire.")
+                return
+            from .pki_lab_desktop_02 import open_dialog
+            self.pki_lab_window = open_dialog(self.root, self.session, tenant, assets, self.generation,
+                        lambda: self.generation)
 
         def open_tls_lab(self):
             if self.tls_lab_window is not None and self.tls_lab_window.winfo_exists():
@@ -607,7 +628,11 @@ def build_desktop(root):
 
         def invalidate(self,*_):
             if self.restoring:return
+            # The companion PKI verification window follows this generation.
             self.generation += 1
+            if self.pki_lab_window is not None and self.pki_lab_window.winfo_exists():
+                self.pki_lab_window.destroy()
+            self.pki_lab_window=None
             if self.tls_lab_window is not None and self.tls_lab_window.winfo_exists():
                 self.tls_lab_window.destroy()
             self.tls_lab_window=None
