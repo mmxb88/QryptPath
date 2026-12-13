@@ -34,27 +34,29 @@ for attempt in {1..50}; do
   sleep 1
 done
 docker run --pull never --detach --name "$app" --network "$net" \
-  --publish 127.0.0.1::8081 \
   -e CBOMKIT_DB_TYPE=postgresql -e CBOMKIT_DB_JDBC_URL=jdbc:postgresql://db:5432/postgres \
   -e CBOMKIT_PORT=8081 -e CBOMKIT_DB_USERNAME=qp_laboratory -e CBOMKIT_DB_PASSWORD="$pass" \
   "$backend" >/dev/null
 unset pass
-bind=$(docker port "$app" 8081/tcp)
-[[ "$bind" =~ ^127\.0\.0\.1:[0-9]+$ ]] || { echo 'Refusing non-loopback API binding'; exit 1; }
-base="http://${bind}"
-request=(curl --noproxy '*' --silent --show-error --connect-timeout 2 --max-time 8)
-for attempt in {1..60}; do
-  if "${request[@]}" --fail "$base/api" > "$temp/health.json" 2>/dev/null &&
+# A Docker internal network cannot publish a host port. Read via an ephemeral
+# client sharing only the API container's network namespace, on its loopback.
+fixture="$(realpath -- "${1:-fixture.cdx.json}")"
+[ -f "$fixture" ] || { echo "fixture missing"; exit 2; }
+base="http://127.0.0.1:8081"
+client=(docker run --pull never --rm --network "container:$app" --read-only
+        --mount "type=bind,source=$fixture,target=/fixture.cdx.json,readonly"
+        --entrypoint /bin/busybox "$postgres" wget -S -O - -T 7)
+for attempt in {1..40}; do
+  if timeout 10 "${client[@]}" "$base/api" > "$temp/health.json" 2>"$temp/health-http" &&
       python3 -c 'import json,sys; sys.exit(json.load(open(sys.argv[1])).get("status")!="ok")' "$temp/health.json"; then break; fi
-  [ "$attempt" -lt 60 ] || { echo 'CBOMkit health startup timed out'; exit 1; }
+  [ "$attempt" -lt 40 ] || { echo 'CBOMkit private health startup timed out'; tail -10 "$temp/health-http"; exit 1; }
   sleep 1
 done
-fixture="${1:-fixture.cdx.json}"
 route="$base/api/v1/cbom/qp04-fixture-${net}"
-post=$("${request[@]}" -o "$temp/post" -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data-binary "@$fixture" "$route")
-[ "$post" = 200 ] || { printf 'Unexpected CBOMkit POST HTTP %s\n' "$post"; exit 1; }
-get=$("${request[@]}" -o "$temp/retrieved.json" -w '%{http_code}' "$route")
-[ "$get" = 200 ] || { printf 'Unexpected CBOMkit GET HTTP %s\n' "$get"; exit 1; }
+timeout 12 "${client[@]}" --header="Content-Type: application/json" --post-file=/fixture.cdx.json "$route" >"$temp/post" 2>"$temp/post-http" || { cat "$temp/post-http"; exit 1; }
+grep -Eq 'HTTP/[0-9.]+ 200([[:space:]]|$)' "$temp/post-http" || { cat "$temp/post-http"; exit 1; }
+timeout 12 "${client[@]}" "$route" >"$temp/retrieved.json" 2>"$temp/get-http" || { cat "$temp/get-http"; exit 1; }
+grep -Eq 'HTTP/[0-9.]+ 200([[:space:]]|$)' "$temp/get-http" || { cat "$temp/get-http"; exit 1; }
 python3 - "$temp/retrieved.json" "$fixture" <<'PY'
 import hashlib
 import json
