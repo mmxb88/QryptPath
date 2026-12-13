@@ -576,6 +576,7 @@ def build_desktop(root):
             x.grid(row=1,column=0,sticky="ew")
             for var in (self.file,self.tenant,self.low,self.high,self.authorized):
                 var.trace_add("write",self.invalidate)
+            self.ssh_review_window=None
             self.adcs_window=None
             self.pki_lab_window=None
             self.pqc_scenario_window=None
@@ -607,6 +608,8 @@ def build_desktop(root):
             automation.add_command(label="Tableau de surveillance…",command=self.open_inventory_monitor,
                                    state="normal" if os.name=="nt" else "disabled")
             self.menu.add_cascade(label="Inventaire automatique",menu=automation)
+            self.menu.add_command(label="Preuves SSH hors ligne…", command=self.open_ssh_review,
+                                  state="normal" if os.name=="nt" else "disabled")
             self.menu.add_command(label="Comparaison AD CS signée…", command=self.open_adcs,
                                   state="normal" if os.name=="nt" else "disabled")
             self.menu.add_command(label="Chaîne PKI locale…", command=self.open_pki_lab,
@@ -622,6 +625,21 @@ def build_desktop(root):
                 self.activity_bindings.append((event,binding))
             root.bind("<Destroy>",self.on_destroy,add="+")
             self.timer=root.after(1000,self.tick)
+
+        def open_ssh_review(self):
+            if os.name != "nt" or not self.authorized.get():
+                return
+            if self.ssh_review_window is not None and self.ssh_review_window.winfo_exists():
+                self.ssh_review_window.lift()
+                return
+            try:
+                tenant, assets = self.session.tls_lab_scope()
+            except ValueError:
+                self.status.set("Analysez d’abord un inventaire.")
+                return
+            from .ssh_desktop_01 import open_dialog
+            self.ssh_review_window = open_dialog(self.root, self.session, tenant, assets, self.generation,
+                                                 lambda: self.generation)
 
         def open_adcs(self):
             if os.name != "nt":
@@ -718,6 +736,9 @@ def build_desktop(root):
             if self.restoring:return
             # The companion PKI verification window follows this generation.
             self.generation += 1
+            if self.ssh_review_window is not None and self.ssh_review_window.winfo_exists():
+                self.ssh_review_window.destroy()
+            self.ssh_review_window=None
             self.close_dependencies()
             if self.adcs_window is not None and self.adcs_window.winfo_exists():
                 self.adcs_window.destroy()
@@ -1486,6 +1507,9 @@ def build_desktop(root):
                 self.status.set("Résultat incohérent : analyse refusée.")
                 return
             self.close_dependencies()
+            if self.ssh_review_window is not None and self.ssh_review_window.winfo_exists():
+                self.ssh_review_window.destroy()
+            self.ssh_review_window=None
             self.dashboard_data=d
             self.scope.set(f"Périmètre : {d['tenant']}  |  Horizons hypothétiques : {d['horizon'][0]}–{d['horizon'][1]} mois")
             for key,value in self.metrics.items():value.set(str(d[key] if key in ("size","critical_path") else d["counts"][key]))
