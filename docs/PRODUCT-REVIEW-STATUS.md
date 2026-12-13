@@ -24,3 +24,7 @@ The af3ca15 candidate includes offline SSH evidence review. The installed Window
 **RELEASE-CANDIDATE-02 : non disponible au telechargement.** Les composants Desktop du candidat ont ete testes sur Windows avant installation. Le Setup reste non signe. Le cycle d'installation sur Windows x64 vierge et la verification d'editeur restent a qualifier. Le pilote public reste distinct et inchange.
 
 **RELEASE-CANDIDATE-02: not available for download.** The Desktop payload was tested on Windows before installation. The Setup is unsigned. The clean Windows x64 installer lifecycle and publisher verification are not yet qualified. The existing public pilot stays separate and unchanged.
+
+## Revue intégrée / Integrated review
+
+[PRODUCT-CONSOLIDATION-01](https://github.com/mmxb88/QryptPath/blob/964ad2b06f379190fddab611eb0b8574cfaf94ec/docs/PRODUCT-CONSOLIDATION-01.md) is a source-only laboratory candidate, not a downloadable installer or a production release. Le pilote publié et RC02 restent distincts. PDF, restauration intermachine, validation d’accessibilité réelle et étude opérateur restent à qualifier.

@@ -1,3 +1,25 @@
-# Security boundary
+# Security and support boundaries / Sécurité et périmètre
 
-Local prototype. No target scanning, subprocesses, network access, agent, cryptographic implementation, credentials, configuration changes or rollback execution. Do not use output as authorization for changes. Use only synthetic inventories during research. Input is untrusted: validation is bounded in CLI, but no isolation or production security audit exists. Tenant labels are not an access-control boundary. Future collectors must be authorized, scope-limited, read-only by default and never export private keys. Future changes require a separately authorized operator, verified backup and rollback, staging and independent verification. Report issues privately to the repository maintainer once the repository is created.
+## Available pilot and review candidate / Pilote et candidat
+
+The published Windows evaluation pilot and the integrated review candidate are separate. Neither is certified for production. Use fictional or explicitly authorized local evidence and keep Windows protections enabled. The distribution guide states which functions are in the downloadable pilot.
+
+Le pilote Windows distribué est distinct du candidat intégré de revue. Aucun des deux n’est certifié pour la production. Utilisez des données fictives ou des preuves locales explicitement autorisées. Ne contournez jamais les protections Windows.
+
+## Collection and evidence / Collecte et preuves
+
+- The guided local scan is consented and read-only. In the review candidate, the Windows implementation reads fixed public certificate stores and bounded local metadata; the packaged PowerShell helper does not bypass execution policy. It does not copy private keys, scan other machines, or change configuration.
+- Le bilan distingue présence, chargement et usage réellement observé. Une source illisible reste inconnue. Ni un nom de composant ni un réglage FIPS ne prouvent un usage ou la conformité.
+- No automatic infrastructure remediation. Historical metadata and exported reports are not credentials, authorization proofs or evidence of a completed transition without corroboration.
+
+## Storage and continuity / Stockage et continuité
+
+- Lab Windows index: SQLCipher, owner-only NTFS and a DPAPI-wrapped key, with existing organization/session admission. Consent is separate for collection, history and export. A tenant label alone is not an identity boundary.
+- Les rapports HTML exportés sont **en clair** dans un dossier privé ; la protection NTFS n’est pas un chiffrement du fichier et ne protège pas contre tout processus du même compte ni contre un administrateur du poste. Ne placez pas ces fichiers dans un répertoire synchronisé ou partagé sans autorisation.
+- La restauration qualifiée en laboratoire crée une autre base, sans remplacer la base active. Elle reste limitée à la même identité Windows. La récupération intermachine, la rotation en production et une autorité indépendante contre le retour à un état ancien ne sont pas qualifiées.
+
+## Reporting / Signalement
+
+Do not submit secrets, logs with customer identifiers, or crash dumps to a public issue. If GitHub's private vulnerability reporting is available, use it for a minimal report with the exact version, affected boundary and observed impact. Otherwise request a private reporting channel before submitting evidence. No guarantee of production support or response time is implied.
+
+N’incluez ni secret, ni donnée client, ni archive brute dans une issue publique. Indiquez la révision exacte et le comportement constaté ; demandez un canal privé avant tout transfert de preuves sensibles.

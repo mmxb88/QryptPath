@@ -41,3 +41,7 @@ Cartographie vérifiée à partir du pilote publié, du candidat de revue [67231
 - **Commercial:** Professional 29 CAD/mois et MSP 99 CAD/mois prévus; parcours commercial non qualifié de bout en bout, aucun achat ouvert.
 
 Aucune migration automatique, certification de conformité, garantie de sécurité ni qualification de production. Le pilote publié reste limité à l'évaluation locale avec données fictives. Les sources et exports peuvent rester en clair. / No automated migration, compliance certification, security guarantee or production approval. The published pilot is limited to local evaluation with fictional data. Inputs and exports may remain plaintext.
+
+## Candidat intégré Windows/Linux / Integrated review candidate
+
+[Qualification sur une révision commune / Same-revision qualification](https://github.com/mmxb88/QryptPath/blob/964ad2b06f379190fddab611eb0b8574cfaf94ec/docs/PRODUCT-CONSOLIDATION-01.md). Analyse guidée, historique chiffré, rapport HTML FR/EN avec annexe facultative et vérification de preuves datées en revue. Les essais Windows et Linux couvrent des périmètres distincts ; ils ne valident pas l’installateur RC02, l’utilisation en production ni la reprise intermachine.
