@@ -1,5 +1,6 @@
 """Local SQLite index for reported observations. No authority or tenant ACL."""
 from base64 import b64decode
+from contextlib import contextmanager
 from datetime import datetime
 from hashlib import sha256
 import json
@@ -122,6 +123,49 @@ class QualityIndex:
             db.execute("INSERT OR IGNORE INTO provenance VALUES (?,?)",(oid,digest))
         return n
 
+    @contextmanager
+    def _write_scope(self):
+        if getattr(self,"_quality_batch_open",False):
+            yield
+        else:
+            with self.db:
+                self.db.execute("BEGIN IMMEDIATE")
+                yield
+
+    def add_validated_batch(self, operations, *, authorized=False):
+        """Import up to 32 existing source operations in one FULL durability transaction."""
+        if authorized is not True:
+            raise PermissionError("explicit batch import required")
+        if getattr(self,"_quality_batch_open",False):
+            raise ValueError("nested import batch refused")
+        if type(operations) not in (tuple,list) or not 1<=len(operations)<=32:
+            raise ValueError("bounded batch required")
+        total=0
+        for job in operations:
+            if type(job) is not tuple or len(job)!=4 or job[0] not in ("source","tls","ssh"):
+                raise ValueError("invalid batched source")
+            _,fleet,machine,raw=job
+            identifier(fleet);identifier(machine)
+            if type(raw) is not tuple or len(raw)!=2 or type(raw[0]) is not bytes or type(raw[1]) is not str:
+                raise ValueError("invalid batched source bytes/scope")
+            total+=len(raw[0])
+        if total>3_500_000:
+            raise ValueError("batch bytes limit")
+        results=[]
+        with self._write_scope():
+            self._quality_batch_open=True
+            try:
+                for kind,fleet,machine,(raw,scope) in operations:
+                    if kind=="source":
+                        results.append(self.add_source(fleet,machine,raw,tenant=scope,authorized=True))
+                    elif kind=="tls":
+                        results.append(self.add_tls_capture(fleet,machine,raw,as_of=scope,authorized=True))
+                    else:
+                        results.append(self.add_ssh_batch(fleet,machine,raw,as_of=scope,authorized=True))
+            finally:
+                self._quality_batch_open=False
+        return results
+
     def add_source(self, fleet, machine, raw, *, tenant, authorized=False):
         if authorized is not True:
             raise PermissionError("explicit import consent required")
@@ -129,8 +173,7 @@ class QualityIndex:
             raise ValueError("source tenant mismatch")
         fleet,machine=identifier(fleet),identifier(machine)
         rows=normalize(raw)
-        with self.db:
-            self.db.execute("BEGIN IMMEDIATE")
+        with self._write_scope():
             return self._ingest(fleet,machine,raw,rows)
 
     def add_register(self, fleet, raw, *, authorized=False):
@@ -146,8 +189,7 @@ class QualityIndex:
             for digest in row["sources"]:
                 grouped.setdefault((row["machine"],digest),[]).append(row)
         sources=json.loads(register.serialize())["sources"]
-        with self.db:
-            self.db.execute("BEGIN IMMEDIATE")
+        with self._write_scope():
             added=0
             for s in sources:
                 key=(s["machine"],s["sha256"])
@@ -174,8 +216,7 @@ class QualityIndex:
         record={k:v for k,v in validated.items() if k!="freshness"}
         record.update(observed_at=observed["observed_at"],certificate_sha256=fp,
                       provenance="reported-loopback-digest-not-attestation")
-        with self.db:
-            self.db.execute("BEGIN IMMEDIATE")
+        with self._write_scope():
             return self._ingest(fleet,machine,raw,[dict(kind="tls-lab-report",
                  identity=validated["asset"],detail=record)])
 
@@ -193,8 +234,7 @@ class QualityIndex:
             raise ValueError("empty SSH batch")
         records=[dict(kind="ssh-import",identity=r["asset"],
                       detail={k:v for k,v in r.items() if k!="freshness"}) for r in observations]
-        with self.db:
-            self.db.execute("BEGIN IMMEDIATE")
+        with self._write_scope():
             return self._ingest(fleet,machine,raw,records)
 
     def source_bytes(self,digest,*,authorized=False):
