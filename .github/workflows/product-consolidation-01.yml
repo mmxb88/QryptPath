@@ -34,8 +34,10 @@ jobs:
         shell: pwsh
         run: |
           $env:PYTHONPATH = ".;tests"
-          & "$env:RUNNER_TEMP\qpconsolidated\Scripts\python.exe" -B -m unittest -v test_windows_quality_index05 test_desktop_windows_review_05 test_native_ux02_cross_layer test_native_ux03_sqlcipher test_native_history_ux04 test_native_ux05_full_index test_local_crypto_inventory_ux02 test_scan_history_ux04 test_desktop_guided_workflow_08 test_desktop_guided_appendix_11 test_desktop_guided_export_10 test_windows_recovery_ux05 test_scoped_decisions_consol01 test_backup_continuity_consol01
-          exit $LASTEXITCODE
+          foreach ($module in ("test_windows_quality_index05","test_desktop_windows_review_05","test_native_ux02_cross_layer","test_native_ux03_sqlcipher","test_native_history_ux04","test_native_ux05_full_index","test_local_crypto_inventory_ux02","test_scan_history_ux04","test_desktop_guided_workflow_08","test_desktop_guided_appendix_11","test_desktop_guided_export_10","test_windows_recovery_ux05","test_scoped_decisions_consol01","test_backup_continuity_consol01")) {
+            & "$env:RUNNER_TEMP\qpconsolidated\Scripts\python.exe" -B -m unittest -v $module
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
   linux:
     if: github.repository == 'mmxb88/QryptPath' && github.ref == 'refs/heads/review/product-consolidation-01'
     runs-on: ubuntu-24.04
@@ -63,4 +65,15 @@ jobs:
           QRYPTPATH_TEST_TK: "1"
         run: |
           set -euo pipefail
-          xvfb-run -a "$RUNNER_TEMP/qpconsolidated/bin/python" -B -m unittest -v test_quality_index03 test_quality_cipher04 test_cipher_recovery_04 test_quality05_batch test_local_crypto_plan_ux02 test_scan_history_ux04 test_guided_report_ux04 test_scoped_decisions_consol01 test_tls_loopback_03
+          xvfb-run -a "$RUNNER_TEMP/qpconsolidated/bin/python" -B -m unittest -v test_quality_index03 test_quality_cipher04 test_cipher_recovery_04 test_quality05_batch test_local_crypto_plan_ux02 test_scan_history_ux04 test_guided_report_ux04 test_scoped_decisions_consol01
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065b
+        with:
+          python-version: '3.13'
+      - name: Exercise verified certificate chain on native Linux TLS
+        shell: bash
+        env:
+          PYTHONPATH: .:tests
+        run: |
+          set -euo pipefail
+          python -c 'import ssl,platform; assert hasattr(ssl.SSLSocket,"get_verified_chain"); print(platform.python_version(),ssl.OPENSSL_VERSION)'
+          python -B -m unittest -v test_tls_loopback_03

@@ -217,13 +217,25 @@ def attach_review(parent, model, *, clock, language="fr"):
         except Exception:
             deny()
 
+    watch_id = None
+
     def watch():
+        nonlocal watch_id
+        watch_id = None
+        if not frame.winfo_exists():
+            return
         try:
             model._guard()
         except PermissionError:
             deny()
             return
-        frame.after(500, watch)
+        watch_id = frame.after(500, watch)
+
+    def stop_watch(event):
+        nonlocal watch_id
+        if event.widget is frame and watch_id is not None:
+            frame.after_cancel(watch_id)
+            watch_id = None
 
     ttk.Button(frame, text=tr("Rechercher", "Search"), command=run).grid(row=0, column=2)
     next_button = ttk.Button(frame, text=tr("Suivant", "Next"), command=more, state="disabled")
@@ -233,5 +245,6 @@ def attach_review(parent, model, *, clock, language="fr"):
     decisions.bind("<<TreeviewSelect>>", linked)
     sources.bind("<Double-1>", verify)
     sources.bind("<Return>", verify)
-    frame.after(500, watch)
+    frame.bind("<Destroy>", stop_watch, add="+")
+    watch_id = frame.after(500, watch)
     return frame
