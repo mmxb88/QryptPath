@@ -1,0 +1,34 @@
+name: QryptPath native RPM inventory review
+on:
+  push:
+    branches: [review/product-quality-linux]
+    paths: [.github/workflows/product-quality-rpm.yml, tests/qualify_hosted_rpm03.py]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: qryptpath-native-rpm-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  rpm:
+    if: github.repository == 'mmxb88/QryptPath' && github.ref == 'refs/heads/review/product-quality-linux'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Read an actual Fedora RPM database in a disposable container
+        shell: bash
+        run: |
+          set -euo pipefail
+          image=docker.io/library/fedora:43
+          docker pull "$image"
+          pinned="$(docker image inspect "$image" --format '{{index .RepoDigests 0}}')"
+          [[ "$pinned" =~ @sha256:[0-9a-f]{64}$ ]]
+          printf 'source=%s image=%s\n' "$GITHUB_SHA" "$pinned"
+          docker run --rm --network none --read-only --entrypoint /usr/bin/rpm "$pinned" --version
+          fmt='%{NAME}\t%{EPOCHNUM}:%{VERSION}-%{RELEASE}\t%{ARCH}\n'
+          docker run --rm --network none --read-only --entrypoint /usr/bin/rpm "$pinned" -qa --qf "$fmt" > "$RUNNER_TEMP/qp-rpm.tsv"
+          docker run --rm --network none --read-only --entrypoint /usr/bin/rpm "$pinned" -q openssl-libs --qf "$fmt" > "$RUNNER_TEMP/qp-rpm-control.tsv"
+          PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. python3 -B tests/qualify_hosted_rpm03.py "$RUNNER_TEMP/qp-rpm.tsv" "$RUNNER_TEMP/qp-rpm-control.tsv"
