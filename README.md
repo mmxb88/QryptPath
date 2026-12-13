@@ -5,7 +5,7 @@
 **Map your cryptographic infrastructure. Plan your post-quantum transition.**  
 **Cartographiez votre infrastructure cryptographique. Planifiez votre transition post-quantique.**
 
-[Website EN](https://mmxb88.github.io/QryptPath/) · [Site FR](https://mmxb88.github.io/QryptPath/fr.html) · [Windows download / Téléchargement](#windows-desktop) · [Architecture](docs/PRODUCT-ARCHITECTURE.md) · [MIT](LICENSE)
+[Website EN](https://mmxb88.github.io/QryptPath/) · [Site FR](https://mmxb88.github.io/QryptPath/fr.html) · Aperçu Desktop [FR](https://mmxb88.github.io/QryptPath/desktop-apercu.html) / [EN](https://mmxb88.github.io/QryptPath/desktop-preview.html) · [Windows download / Téléchargement](#windows-desktop) · [Architecture](docs/PRODUCT-ARCHITECTURE.md) · [MIT](LICENSE)
 
 ## Français
 
@@ -77,7 +77,7 @@ Le laboratoire a exercé la connexion Keycloak OAuth/PKCE, la révocation des je
 | Distribution | Availability / Disponibilité |
 | --- | --- |
 | Windows x64 evaluation pilot / Pilote Windows | **[Download ZIP / Télécharger](https://github.com/mmxb88/QryptPath/releases/download/v0.1.0-msp-pilot.1-win-lts/QryptPath-MSP-pilot.1-win-lts-x64.zip)** · [SHA-256](https://github.com/mmxb88/QryptPath/releases/download/v0.1.0-msp-pilot.1-win-lts/SHA256SUMS.txt) · [Release notes](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-msp-pilot.1-win-lts) |
-| New standalone x64 setup / Nouvel installateur autonome | Candidate, not downloadable / Candidat non téléchargeable · [Exact build / Assemblage exact](https://github.com/mmxb88/QryptPath/blob/672318baca6bf2b8e0a1ffdda1b19513c07070b2/packaging/windows/desktop-setup-01/README.md) |
+| New standalone x64 setup / Nouvel installateur autonome | Candidate, not downloadable / Candidat non téléchargeable · [Exact build / Assemblage exact](https://github.com/mmxb88/QryptPath/blob/763b1f2bf72584c9230032a5e6f3c613a6ab5c18/packaging/windows/desktop-setup-01/README.md) |
 | Portable source / Source portable | [CLI quickstart](docs/QUICKSTART-CLI.md) · [MSP evaluation guide](docs/MSP-EVALUATION-PATH.md) |
 
 The published pilot provides local inventory, dependency assessment, revision comparison and reporting. It is unsigned and intended for evaluation with fictional data; do not bypass security controls. The new Tk desktop installer is distinct and is not yet downloadable. See the [Windows guide](docs/WINDOWS-PILOT-EVALUATION.md).
