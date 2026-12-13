@@ -1,4 +1,4 @@
-"""Opt-in read-only local inventory view; no index mutation or export."""
+"""Guided read-only inventory; separately confirmed history and private HTML export."""
 import re
 from queue import Empty, SimpleQueue
 from threading import Event, Thread
@@ -11,6 +11,7 @@ from .local_crypto_plan_ux02 import proposals
 LABEL = {
     "fr": dict(
         export="Exporter en HTML", confirm_export="Confirmer l’export HTML", discard_export="Annuler l’export",
+        export_technical="Inclure l’annexe technique (facultatif)",
         export_prompt="Ce rapport HTML sera écrit en clair dans ce dossier Windows privé. Il ne sera ni ouvert ni partagé. Vérifiez la destination :",
         export_done="Rapport HTML enregistré dans le dossier privé. Aucun fichier n’a été ouvert ni partagé.",
         export_error="L’export n’a pas été confirmé. Vérifiez le dossier privé avant de réessayer.",
@@ -62,6 +63,7 @@ LABEL = {
         complete="Finalisation", finish="Finalisation", finished="Finalisation", inventory="Inventaire", progress="Progression"),
     "en": dict(
         export="Export HTML", confirm_export="Confirm HTML export", discard_export="Cancel export",
+        export_technical="Include technical appendix (optional)",
         export_prompt="This HTML report will be written as plaintext in this private Windows folder. It will not be opened or shared. Check the destination:",
         export_done="HTML report saved in the private folder. No file was opened or shared.",
         export_error="Export was not confirmed. Check the private folder before trying again.",
@@ -306,6 +308,7 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
     frame.columnconfigure(2, weight=1, uniform="control")
     frame.rowconfigure(9, weight=1)
     textvar = tk.StringVar(frame)
+    technical_opt = tk.BooleanVar(frame, value=False)
     phase, locale = "ready", language
     approved, closed, destroyed = False, False, False
     token, queue, counts, details, timer, stage = None, None, None, None, None, None
@@ -381,7 +384,7 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
             if export_target is not None:
                 prompt += "\n" + str(export_target)
             export_label.configure(text=prompt)
-            for w in (export_label, controls["confirm_export"], controls["discard_export"]):
+            for w in (export_label, controls["export_technical"], controls["confirm_export"], controls["discard_export"]):
                 if export_target is not None:
                     w.grid()
                 else:
@@ -394,7 +397,7 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
             if confirming:
                 enabled += ("confirm_save", "discard_save")
             elif export_target is not None:
-                enabled += ("confirm_export", "discard_export")
+                enabled += ("export_technical", "confirm_export", "discard_export")
             elif not approved:
                 enabled += ("authorize",)
             elif token is not None:
@@ -420,6 +423,7 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
             closed, approved, counts, details, phase = True, False, None, None, "denied"
             snapshot, history, confirming = None, None, False
             html, export_target, last_export = None, None, None
+            technical_opt.set(False)
             if token is not None:
                 token.set()
             progress.stop()
@@ -464,7 +468,8 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
             report_bytes = None
             if export_allowed:
                 try:
-                    report_bytes = {lang: GeneratedReport(doc, language=lang) for lang in LABEL}
+                    report_bytes = {lang: {technical: GeneratedReport(doc, language=lang, technical=technical)
+                                           for technical in (False, True)} for lang in LABEL}
                 except ValueError:
                     pass  # Preserve the existing in-app read-only report.
             channel.put(("done", (_summary(doc), (_scopes(doc), _examples(doc), plans, _extra_observations(doc)),
@@ -482,6 +487,7 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
         counts, details, view = None, None, "understand"
         snapshot, history, confirming = None, None, False
         html, export_target, last_export = None, None, None
+        technical_opt.set(False)
         phase, stage = "running", None
         progress.start(70)
         redraw()
@@ -576,13 +582,15 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
             return
         if valid():
             export_target = target
+            technical_opt.set(False)
             redraw()
-            controls["confirm_export"].focus_set()
+            controls["export_technical"].focus_set()
 
     def cancel_export():
         nonlocal export_target
         if export_target is not None and valid():
             export_target = None
+            technical_opt.set(False)
             redraw()
             controls["export"].focus_set()
 
@@ -591,9 +599,11 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
         if not export_allowed or export_target is None or html is None or locale not in html or not valid():
             return
         target, export_target = export_target, None
+        report = html[locale][technical_opt.get()]
+        technical_opt.set(False)
         try:
             published = publish_private_html(
-                history_backend, first, report_directory, target, html[locale], consent=True
+                history_backend, first, report_directory, target, report, consent=True
             )
         except Exception:
             if valid():
@@ -608,6 +618,7 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
     def language_click():
         nonlocal locale, export_target
         export_target = None
+        technical_opt.set(False)
         if not closed:
             valid()
         locale = "en" if locale == "fr" else "fr"
@@ -693,11 +704,15 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
         commands += (("save", 7, 0, open_confirmation), ("history", 7, 1, show_history),
                      ("confirm_save", 10, 0, confirm_save), ("discard_save", 10, 1, dismiss_confirmation))
     if export_allowed:
-        commands += (("export", 7, 2, offer_export), ("confirm_export", 10, 0, confirm_export),
-                     ("discard_export", 10, 1, cancel_export))
+        commands += (("export", 7, 2, offer_export), ("export_technical", 10, 0, None),
+                     ("confirm_export", 11, 0, confirm_export), ("discard_export", 11, 1, cancel_export))
     for key, row, col, command in commands:
-        button = ttk.Button(frame, name=key, command=command, takefocus=True)
-        button.grid(row=row, column=col, padx=3, pady=3, sticky="ew")
+        if key == "export_technical":
+            button = ttk.Checkbutton(frame, name=key, variable=technical_opt, takefocus=True)
+            button.grid(row=row, column=col, columnspan=3, padx=3, pady=3, sticky="w")
+        else:
+            button = ttk.Button(frame, name=key, command=command, takefocus=True)
+            button.grid(row=row, column=col, padx=3, pady=3, sticky="ew")
         def activate(_, w=button):
             w.invoke()
             return "break"

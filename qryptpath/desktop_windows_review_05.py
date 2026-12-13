@@ -34,9 +34,10 @@ class WindowsRevocableReview(ScanSummaryReview, CipherReviewBackend):
             self.close()
             raise PermissionError("encrypted review closed on invalid scope") from None
 
-    def report_preview(self,grant,fingerprint,as_of,*,language):
+    def report_preview(self,grant,fingerprint,as_of,*,language,fleet=None,machine=None,service=None):
         self._check(grant)
-        view=render(self.decisions(grant,fingerprint,as_of),language=language)
+        view=render(self.decisions(grant,fingerprint,as_of,fleet=fleet,machine=machine,
+                                   service=service),language=language)
         self._check(grant)
         return view
 

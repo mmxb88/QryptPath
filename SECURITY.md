@@ -1,7 +1,25 @@
-# Security boundary
+# Security and support boundaries / Sécurité et périmètre
 
-QryptPath is experimental defensive research; use synthetic inventories only. No output authorizes changes to live infrastructure. Legacy research APIs and the opt-in R6.7 SQLCipher service candidates have different trust assumptions.
+## Available pilot and review candidate / Pilote et candidat
 
-The optional laboratory profile includes authenticated state and audit, encrypted portfolio and backup policy, encrypted backup envelopes, guarded offline restore, separate Linux UIDs, and an external exact-state witness interface. It requires trusted bootstrap, service-owned private directories and keys, authenticated independently protected witness persistence, and exclusive trusted writers. R6 adds a UID-isolated authority, a full-state external commitment, pinned mutual TLS 1.3 and non-authorizing diagnostics. The software backend remains rollbackable; dual rollback and independent-host permanence are not qualified. No production witness backend, hardened deployment, permanent anti-rollback, secure erasure, complete power-loss qualification, independent security audit, or cross-platform isolation is claimed. Old direct APIs are not deployment security boundaries. Pending or ambiguous operations must not be automatically cleared or retried. Restored files remain inactive.
+The published Windows evaluation pilot and the integrated review candidate are separate. Neither is certified for production. Use fictional or explicitly authorized local evidence and keep Windows protections enabled. The distribution guide states which functions are in the downloadable pilot.
 
-The standard offline planning tools do not authorize scanning or live configuration changes. Report vulnerabilities privately to the repository maintainer; do not include real secrets, credentials or customer inventories in public issues. See [Alpha 14 limitations](docs/ALPHA14-VALIDATION.md).
+Le pilote Windows distribué est distinct du candidat intégré de revue. Aucun des deux n’est certifié pour la production. Utilisez des données fictives ou des preuves locales explicitement autorisées. Ne contournez jamais les protections Windows.
+
+## Collection and evidence / Collecte et preuves
+
+- The guided local scan is consented and read-only. In the review candidate, the Windows implementation reads fixed public certificate stores and bounded local metadata; the packaged PowerShell helper does not bypass execution policy. It does not copy private keys, scan other machines, or change configuration.
+- Le bilan distingue présence, chargement et usage réellement observé. Une source illisible reste inconnue. Ni un nom de composant ni un réglage FIPS ne prouvent un usage ou la conformité.
+- No automatic infrastructure remediation. Historical metadata and exported reports are not credentials, authorization proofs or evidence of a completed transition without corroboration.
+
+## Storage and continuity / Stockage et continuité
+
+- Lab Windows index: SQLCipher, owner-only NTFS and a DPAPI-wrapped key, with existing organization/session admission. Consent is separate for collection, history and export. A tenant label alone is not an identity boundary.
+- Les rapports HTML exportés sont **en clair** dans un dossier privé ; la protection NTFS n’est pas un chiffrement du fichier et ne protège pas contre tout processus du même compte ni contre un administrateur du poste. Ne placez pas ces fichiers dans un répertoire synchronisé ou partagé sans autorisation.
+- La restauration qualifiée en laboratoire crée une autre base, sans remplacer la base active. Elle reste limitée à la même identité Windows. La récupération intermachine, la rotation en production et une autorité indépendante contre le retour à un état ancien ne sont pas qualifiées.
+
+## Reporting / Signalement
+
+Do not submit secrets, logs with customer identifiers, or crash dumps to a public issue. If GitHub's private vulnerability reporting is available, use it for a minimal report with the exact version, affected boundary and observed impact. Otherwise request a private reporting channel before submitting evidence. No guarantee of production support or response time is implied.
+
+N’incluez ni secret, ni donnée client, ni archive brute dans une issue publique. Indiquez la révision exacte et le comportement constaté ; demandez un canal privé avant tout transfert de preuves sensibles.

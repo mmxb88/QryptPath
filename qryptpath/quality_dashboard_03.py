@@ -290,6 +290,15 @@ def render(report, language="fr"):
     e = html.escape
     banner = [f'<div class="tag">{e(s["domain"])} · {bounded(report["tenant"],128)}</div>',
         f'<h1>{e(s["title"])}</h1><p>{e(s["lede"])}</p><p class="note">{e(s["scope"])}</p>']
+    if "selection" in report:
+        selection = report["selection"]
+        if not isinstance(selection,dict) or set(selection) != {"fleet","machine","service","fingerprint"}:
+            raise ValueError("invalid decision selection")
+        selected = " / ".join(bounded(selection[k],128) for k in ("fleet","machine"))
+        if selection["service"] is not None:
+            selected += " · " + bounded(selection["service"],128)
+        reference = bounded(report["as_of"],32)
+        banner.append(f'<p>{e(s["domain"])} : {selected} · {e(s["reference"])} : {reference}</p>')
     out = ['<!doctype html>',f'<html lang="{language}"><head><meta charset="utf-8">',
            '<meta name="viewport" content="width=device-width,initial-scale=1">',
            """<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">""",
@@ -325,6 +334,23 @@ def render(report, language="fr"):
             if not isinstance(r,dict) or not isinstance(r.get("source"),str) or not re.fullmatch("[0-9a-f]{64}",r["source"]):
                 raise ValueError("invalid provenance digest")
             detail=" · ".join(bounded(r[k],250) for k in ("machine","kind","identity"))
+            if "evidence_id" in r:
+                evidence_id = r["evidence_id"]
+                if type(evidence_id) is not str or not re.fullmatch("[0-9a-f]{64}",evidence_id):
+                    raise ValueError("invalid evidence identity")
+                bases = {
+                    "reported-validated-loopback": ("Capture de boucle locale validée à l’import, pas une attestation",
+                                                     "Loopback capture validated on import, not an attestation"),
+                    "reported-unattested": ("Rapport importé non attesté", "Unattested imported report"),
+                }
+                basis = bases.get(r["basis"])
+                if basis is None or r["deployment_verified"] is not False or r["freshness"] not in (
+                    "unknown","current","stale","future"
+                ):
+                    raise ValueError("invalid scoped evidence basis")
+                when = bounded(r["reported_at"],32) if r["reported_at"] is not None else e(s["unknown"])
+                detail += (f' · {e(basis[language=="en"])} · {when} ({e(s[r["freshness"]])})'
+                           f' · ID <code>{evidence_id}</code>')
             out.append(f'<li>{detail} · SHA-256 <code>{r["source"]}</code></li>')
         if evidence: out.append("</ul></details>")
         out.append("</article>")

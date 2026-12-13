@@ -50,9 +50,13 @@ class CipherReviewBackend:
         # UI does not need source manifests, payload, aliases or extra detail.
         return [{k:r[k] for k in ("oid","identity","kind","fingerprint")} for r in result]
 
-    def decisions(self,grant,fingerprint,as_of):
+    def decisions(self,grant,fingerprint,as_of,*,fleet=None,machine=None,service=None):
         self._check(grant)
-        report=self.index.certificate_decisions(fingerprint,as_of=as_of)
+        if fleet is None and machine is None and service is None:
+            report=self.index.certificate_decisions(fingerprint,as_of=as_of)
+        else:
+            report=self.index.certificate_decisions(fingerprint,as_of=as_of,fleet=fleet,
+                                                    machine=machine,service=service)
         self._check(grant)
         return report
 

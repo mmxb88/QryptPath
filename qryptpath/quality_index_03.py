@@ -276,25 +276,60 @@ class QualityIndex:
             raise ValueError("bounded mapping query required")
         return [_decoded(row) for row in self.db.execute(Q+"WHERE libname=? ORDER BY oid LIMIT ?",(name,limit))]
 
-    def certificate_decisions(self,fingerprint,*,as_of,max_age=86400):
-        """Scope to one fingerprint; findings are evidence gaps, not asset approvals."""
+    def certificate_decisions(self,fingerprint,*,as_of,max_age=86400,
+                              fleet=None,machine=None,service=None):
+        """Select exact reported scope; findings are evidence gaps, not asset approvals.
+
+        A service is the reporter's TLS asset label, not a scanned endpoint or ACL.
+        A structurally verified lab capture does not prove any production deployment.
+        """
         now=timestamp(as_of)
         if type(max_age) is not int or not 1<=max_age<=86400:
             raise ValueError("bounded freshness window required")
-        rows=self.related_certificate(fingerprint,limit=1000)
+        scoped = fleet is not None or machine is not None or service is not None
+        if scoped:
+            if type(fingerprint) is not str or not SHA.fullmatch(fingerprint):
+                raise ValueError("invalid certificate fingerprint")
+            fleet,machine=identifier(fleet),identifier(machine)
+            params = [fingerprint,fleet,machine]
+            predicate = "WHERE fingerprint=? AND fleet=? AND machine=? "
+            if service is not None:
+                service=identifier(service)
+                predicate += "AND kind IN ('tls','tls-lab-report') AND identity=? "
+                params.append(service)
+            rows=[_decoded(row) for row in self.db.execute(Q+predicate+"ORDER BY oid LIMIT 1000",params)]
+        else:
+            rows=self.related_certificate(fingerprint,limit=1000)
         if len(rows)==1000:
             raise ValueError("too many observations for bounded decision; review paged evidence")
         if not rows:
             raise ValueError("no matching reported evidence")
         result=[]
+        selector = dict(fingerprint=fingerprint,fleet=fleet,machine=machine,service=service)
+        scoped_key = sha256(encode(selector)).hexdigest() if scoped else fingerprint
+        def origin(r, digest):
+            record = dict(machine=r["fleet"]+"/"+r["machine"], kind=r["kind"],
+                          identity=r["identity"], source=digest)
+            if not scoped:
+                return record
+            date = r["detail"].get("observed_at") if r["kind"] in ("tls","tls-lab-report") else None
+            when = timestamp(date) if date is not None else None
+            state = ("unknown" if when is None else "future" if when>now else
+                     "stale" if now-when>timedelta(seconds=max_age) else "current")
+            body = {k:r[k] for k in ("fleet","machine","kind","identity","fingerprint","detail")}
+            record.update(evidence_id=sha256(encode(body)).hexdigest(), reported_at=date,
+                          freshness=state, basis=("reported-validated-loopback" if r["kind"]=="tls-lab-report"
+                                                 else "reported-unattested"),
+                          deployment_verified=False)
+            return record
         def add(priority,state,why,action,verification,related):
             evidence=[]
+            count=0
             for r in related:
-                evidence += [dict(machine=r["fleet"]+"/"+r["machine"],kind=r["kind"],identity=r["identity"],
-                                  source=sha) for sha in r["sources"]]
-            # The report is a first page only; sources remain retrievable in the index.
-            result.append(dict(key=fingerprint+":"+why,priority=priority,state=state,why=why,action=action,
-                       verification=verification,evidence=evidence[:30],evidence_count=len(evidence)))
+                count += len(r["sources"])
+                evidence.extend(origin(r,digest) for digest in r["sources"][:max(0,30-len(evidence))])
+            result.append(dict(key=scoped_key+":"+why,priority=priority,state=state,why=why,action=action,
+                       verification=verification,evidence=evidence,evidence_count=count))
         algorithms={}
         for r in rows:
             d=r["detail"]
@@ -323,6 +358,11 @@ class QualityIndex:
                 continue
             group=d.get("group_classification",d.get("key_exchange_classification"))
             auth=d.get("handshake_signature_classification")
+            # Legacy aggregate remains compatible; scoped product decisions
+            # cannot promote an unauthenticated import into a validated capture.
+            if scoped and r["kind"] != "tls-lab-report":
+                incomplete.append(r)
+                continue
             if group=="hybrid-pqc-group-observed" and auth=="classical-signature-observed":
                 partial.append(r)
             if group in (None,"unknown","not-observed") or auth in (None,"unknown"):
@@ -331,8 +371,12 @@ class QualityIndex:
         if partial:add(2,"partial","HYBRID_CLASSICAL","PLAN_AUTHENTICATION","VERIFY_AUTH_AND_CHAIN",partial)
         if incomplete:add(2,"verify","MISSING_TLS_DIMENSIONS","COLLECT_GROUP_SIGNATURE","CHECK_BOTH_PROVIDER_FIELDS",incomplete)
         add(3,"verify","REPORTED_ONLY","CONFIRM_DEPLOYMENT","CHECK_REAL_SERVICE_SCOPE",rows)
-        return dict(schema="qryptpath-quality03-decisions-1",tenant=self.tenant,scope="reported-local-evidence-only",
-                    decisions=sorted(result,key=lambda r:(r["priority"],r["key"])))
+        report = dict(schema="qryptpath-quality03-decisions-1",tenant=self.tenant,scope="reported-local-evidence-only",
+                      decisions=sorted(result,key=lambda r:(r["priority"],r["key"])))
+        if scoped:
+            report.update(selection=selector,as_of=as_of,max_age_seconds=max_age,
+                          deployment_verified=False)
+        return report
 
     def counts(self):
         return {n:self.db.execute("SELECT count(*) FROM "+n).fetchone()[0]

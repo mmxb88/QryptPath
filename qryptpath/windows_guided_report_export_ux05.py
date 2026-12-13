@@ -26,13 +26,15 @@ class GeneratedReport:
     """Immutable render result from the approved metadata renderer, not an upload."""
     data: bytes
     language: str
+    technical: bool
 
-    def __init__(self, inventory, *, language):
-        data = render_report(inventory, language=language)
+    def __init__(self, inventory, *, language, technical=False):
+        data = render_report(inventory, language=language, technical=technical)
         if not 1 <= len(data) <= MAX_BYTES:
             raise ValueError("report exceeds local distribution bound")
         object.__setattr__(self, "data", data)
         object.__setattr__(self, "language", language)
+        object.__setattr__(self, "technical", technical)
 
 
 def _admit(backend, grant):
