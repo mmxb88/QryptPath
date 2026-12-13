@@ -79,15 +79,24 @@ class _Native:
         tok = H()
         self.ok(self.open_token(self.current_process(), 8, c.byref(tok)))
         try:
-            size = D()
-            self.token_info(tok, 1, None, 0, c.byref(size))
-            if not size.value:
-                raise c.WinError(c.get_last_error())
-            buf = c.create_string_buffer(size.value)
-            self.ok(self.token_info(tok, 1, buf, size, c.byref(size)))
-            self.user = self.sid(c.cast(buf, UP(P)).contents)
+            self.user = self.token_sid(tok, 1)
+            self.owner = self.token_sid(tok, 4)
         finally:
             self.close(tok)
+
+    def token_buffer(self, tok, info_class):
+        # TOKEN_USER and TOKEN_OWNER each start with a pointer into this buffer.
+        size = D()
+        self.token_info(tok, info_class, None, 0, c.byref(size))
+        if not size.value:
+            raise c.WinError(c.get_last_error())
+        buf = c.create_string_buffer(size.value)
+        self.ok(self.token_info(tok, info_class, buf, size, c.byref(size)))
+        return buf
+
+    def token_sid(self, tok, info_class):
+        buf = self.token_buffer(tok, info_class)
+        return self.sid(c.cast(buf, UP(P)).contents)
 
     @staticmethod
     def ok(result):
@@ -234,6 +243,10 @@ class WindowsEncryptedQualityIndex(EncryptedQualityIndex):
         self.db = None
         self._pins = ExitStack()
         self._n = _Native()
+        # SQLite creates WAL/SHM itself. Even inside the private DACL, never
+        # admit a process whose default owner could make a different SID owner.
+        if self._n.owner != self._n.user:
+            raise PermissionError('Windows process default token owner must be its user')
         key = unwrap_dpapi(wrapped_key, self.tenant, authorized=True)
         try:
             _raw_key(key)

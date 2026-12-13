@@ -107,8 +107,9 @@ def lease(token, endpoint, jwks, secret, org, *, operator=False):
         c = verified_claims(token, jwks, endpoint)
         role = "index-write" if operator else "index-read"
         subject = c.get("sub")
-        require(isinstance(subject, str) and subject and c.get("qp_org") == org
-                and role in c.get("realm_access", {}).get("roles", []), "scope")
+        roles = c.get("qp_roles")
+        require(isinstance(subject, str) and subject and c.get("qp_groups") == [org]
+                and isinstance(roles,list) and all(isinstance(r,str) for r in roles) and role in roles, "scope")
         status = request(endpoint + "/protocol/openid-connect/token/introspect",
                          {"token": token, "client_id": AUD, "client_secret": secret})
         require(status.get("active") is True and status.get("sub") == subject, "inactive")
@@ -121,9 +122,12 @@ def lease(token, endpoint, jwks, secret, org, *, operator=False):
 def fixture(admin_secret, client_secret, password):
     mapper = {"name":"index-audience","protocol":"openid-connect","protocolMapper":"oidc-audience-mapper",
               "config":{"included.client.audience": AUD,"access.token.claim":"true","id.token.claim":"false"}}
-    org = {"name":"organization","protocol":"openid-connect","protocolMapper":"oidc-usermodel-attribute-mapper",
-           "config":{"user.attribute":"qp_org","claim.name":"qp_org","jsonType.label":"String",
-                     "access.token.claim":"true","id.token.claim":"false","multivalued":"false"}}
+    org = {"name":"organization-group","protocol":"openid-connect","protocolMapper":"oidc-group-membership-mapper",
+           "config":{"claim.name":"qp_groups","full.path":"false","access.token.claim":"true",
+                     "id.token.claim":"false","userinfo.token.claim":"false"}}
+    roles = {"name":"evidence-roles","protocol":"openid-connect","protocolMapper":"oidc-usermodel-realm-role-mapper",
+             "config":{"claim.name":"qp_roles","jsonType.label":"String","access.token.claim":"true",
+                       "id.token.claim":"false","userinfo.token.claim":"false","multivalued":"true"}}
     clients = [{"clientId": AUD, "protocol":"openid-connect", "enabled":True,
                 "publicClient":False, "secret":client_secret, "standardFlowEnabled":False,
                 "directAccessGrantsEnabled":False}]
@@ -132,16 +136,16 @@ def fixture(admin_secret, client_secret, password):
                         "publicClient":True, "standardFlowEnabled":False,"directAccessGrantsEnabled":True,
                         "fullScopeAllowed":True,"defaultClientScopes":["roles"],
                         "attributes":{"access.token.lifespan":"8"} if cid == SHORT else {},
-                        "protocolMappers":[org] if cid == "qp-wrong-aud" else [org, mapper]})
+                        "protocolMappers":[org,roles] if cid == "qp-wrong-aud" else [org,roles,mapper]})
     ids = {"alice":"eeeeeeee-0000-4000-8000-000000000001", "bob":"eeeeeeee-0000-4000-8000-000000000002"}
     users = [{"id":ids[name],"username":name,"enabled":True,"firstName":"Laboratory","lastName":name.title(),
-              "email":name+"@example.invalid","emailVerified":True, "attributes":{"qp_org":[tenant]},
+              "email":name+"@example.invalid","emailVerified":True, "groups":["/"+tenant],
               "credentials":[{"type":"password","value":password,"temporary":False}],
               "realmRoles":["index-read"] + (["index-write"] if name == "alice" else [])}
              for name, tenant in (("alice","org-a"),("bob","org-b"))]
     return {"realm":REALM,"enabled":True,"sslRequired":"none","accessTokenLifespan":60,
             "roles":{"realm":[{"name":"index-read"},{"name":"index-write"}]},
-            "clients":clients,"users":users}, ids
+            "groups":[{"name":"org-a"},{"name":"org-b"}], "clients":clients,"users":users}, ids
 
 def run(image_digest=None):
     def docker(*args, **kw):
@@ -196,6 +200,10 @@ def run(image_digest=None):
                     raise AssertionError(name)
 
             alice, bob = token("alice"), token("bob")
+            obs=verified_claims(alice,jwks,root)
+            print("issuer-issued fixture group match:",obs.get("qp_groups")==["org-a"],
+                  "operator role present:",isinstance(obs.get("qp_roles"),list) and "index-write" in obs["qp_roles"],
+                  flush=True)
             assert allowed(alice, "org-a", True)[0] == ids["alice"]
             assert allowed(bob, "org-b")[0] == ids["bob"]
             print("PASS distinct organizations and positive grants", flush=True)

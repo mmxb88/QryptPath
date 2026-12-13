@@ -1,5 +1,6 @@
 """Actual Windows NTFS/DPAPI/SQLCipher (temporary data, no system changes)."""
 import json
+import ctypes as c
 import os
 from pathlib import Path
 from contextlib import closing
@@ -13,15 +14,41 @@ import unittest
 from qryptpath.offline_observation_register import encode
 from qryptpath.quality_cipher_index_04 import wrap_dpapi
 from qryptpath.quality_windows_index_05 import (
-    WindowsEncryptedQualityIndex, create_windows_private_root,
+    WindowsEncryptedQualityIndex, create_windows_private_root, _Native, _api, B, H, D, P,
 )
 
 MARK = 'native-window-sqlcipher-wal-marker-05'
 ORG = 'alpha'
 
 
+def set_runner_private_token_owner():
+    """Fixture only: normalize the disposable test process, never an OS policy."""
+    n = _Native()
+    if n.owner == n.user:
+        return False
+    a = c.WinDLL('advapi32', use_last_error=True)
+    set_info = _api(a, 'SetTokenInformation', B, H, D, P, D)
+    tok = H()
+    n.ok(n.open_token(n.current_process(), 0x80 | 8, c.byref(tok)))
+    try:
+        buf = n.token_buffer(tok, 1)
+        user_pointer = c.cast(buf, c.POINTER(P))[0]
+        owner = P(user_pointer)  # TOKEN_OWNER consists of one SID pointer.
+        n.ok(set_info(tok, 4, c.byref(owner), c.sizeof(owner)))
+    finally:
+        n.close(tok)
+    if _Native().owner != n.user:
+        raise RuntimeError('test process default owner differs from TokenUser')
+    return True
+
+
 @unittest.skipUnless(os.name == 'nt', 'requires native Windows NTFS and DPAPI')
 class WindowsQuality05(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        changed = set_runner_private_token_owner()
+        print('QRYPTPATH_TEST_PROCESS_TOKEN_OWNER_NORMALIZED', changed, flush=True)
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

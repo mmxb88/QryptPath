@@ -8,6 +8,8 @@ from qryptpath.quality_windows_index_05 import create_windows_private_root,Windo
 
 class WinNativeReview(unittest.TestCase):
     def test_windows_widget_evidence_report_and_revocation(self):
+        from test_windows_quality_index05 import set_runner_private_token_owner
+        set_runner_private_token_owner()
         import tkinter as tk
         from tkinter import ttk
         with tempfile.TemporaryDirectory() as td:
