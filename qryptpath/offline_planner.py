@@ -155,6 +155,15 @@ class PlanningSession:
         self._source = (raw, fmt, tenant, tuple(horizon), delimiter)
         return copy.deepcopy(report)
 
+    def review_pki(self, snapshot, mapping, *, as_of, warning_days=30, authorized=False):
+        """Review certificate evidence separately from migration decisions."""
+        if authorized is not True:
+            raise PermissionError("explicit authorization required")
+        if self._report is None:
+            raise ValueError("fresh analysis required")
+        from .pki_evidence_01 import review
+        return review(self._report, snapshot, mapping, as_of=as_of, warning_days=warning_days)
+
     def review_ssh(self, records, *, as_of, max_age_seconds, authorized=False):
         """Return a companion review without changing the plan or saved project."""
         if authorized is not True:
