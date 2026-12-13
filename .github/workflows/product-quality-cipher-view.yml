@@ -1,0 +1,29 @@
+name: QryptPath encrypted decision view review
+on:
+  push:
+    branches: [review/product-quality-linux]
+    paths: [.github/workflows/product-quality-cipher-view.yml, qryptpath/desktop_review_04.py]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux:
+    if: github.repository == 'mmxb88/QryptPath' && github.ref == 'refs/heads/review/product-quality-linux'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Run native Tk against a disposable encrypted index
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v xvfb-run || ! python3.12 -c 'import tkinter'; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends xvfb xauth python3-tk
+          fi
+          python3.12 -m venv --system-site-packages "$RUNNER_TEMP/qpview"
+          printf '%s\n' 'sqlcipher3==0.6.5 --hash=sha256:fc60aa16b9fe676797cdfcb9988f0b7cc0fda1fe1b2d7fc31a8648c7c786ebf1' > "$RUNNER_TEMP/qp-wheel.txt"
+          "$RUNNER_TEMP/qpview/bin/python" -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: --no-deps -r "$RUNNER_TEMP/qp-wheel.txt"
+          QRYPTPATH_TEST_TK=1 PYTHONPATH=.:tests xvfb-run -a "$RUNNER_TEMP/qpview/bin/python" -B -m unittest -v test_quality_cipher04.Cipher04.test_live_tk_widget_with_encrypted_index

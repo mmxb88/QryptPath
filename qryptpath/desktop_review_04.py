@@ -109,6 +109,7 @@ def attach_review(parent, model, *, clock, language="fr"):
     """Attach to an authenticated Desktop container; no file picker or plaintext fallback."""
     import tkinter as tk
     from tkinter import ttk
+    from .quality_dashboard_03 import INDEX_TOKENS
     if language not in ("fr", "en"):
         raise ValueError("language")
     tr = (lambda fr, en: fr) if language == "fr" else (lambda fr, en: en)
@@ -185,8 +186,9 @@ def attach_review(parent, model, *, clock, language="fr"):
             selected, selected_time = int(selection[0]), clock()
             for i, row in enumerate(model.decisions(selected, selected_time)):
                 iid = str(i)
-                details[iid] = row["evidence"]
-                decisions.insert("", "end", iid=iid, values=(row["priority"],row["why"],row["action"],row["verification"]))
+                labels=tuple(INDEX_TOKENS.get(row[k],{}).get(language,row[k]) for k in ("why","action","verification"))
+                details[iid] = (row["evidence"],labels)
+                decisions.insert("", "end", iid=iid, values=(row["priority"],*labels))
         except Exception:
             deny()
 
@@ -196,7 +198,10 @@ def attach_review(parent, model, *, clock, language="fr"):
         selection = decisions.selection()
         if not selection:
             return
-        for i, source in enumerate(details.get(selection[0], [])):
+        evidence, labels = details.get(selection[0], ([],()))
+        if labels:
+            status.set(" · ".join(labels))
+        for i, source in enumerate(evidence):
             iid = str(i)
             source_ids[iid] = source["source"]
             sources.insert("", "end", iid=iid, values=(source["machine"],source["source"]))
