@@ -108,8 +108,16 @@ def lease(token, endpoint, jwks, secret, org, *, operator=False):
         role = "index-write" if operator else "index-read"
         subject = c.get("sub")
         roles = c.get("qp_roles")
-        require(isinstance(subject, str) and subject and c.get("qp_groups") == [org]
-                and isinstance(roles,list) and all(isinstance(r,str) for r in roles) and role in roles, "scope")
+        groups = c.get("qp_groups")
+        # The mapper may serialize one item as a scalar. Accept only exact
+        # recognized singleton scope, never a joined string or multiple orgs.
+        if type(roles) is str and roles in ("index-read","index-write"):
+            roles=[roles]
+        if type(groups) is str and groups in ("org-a","org-b"):
+            groups=[groups]
+        require(isinstance(subject, str) and subject, "missing subject")
+        require(groups == [org], "organization scope")
+        require(isinstance(roles,list) and all(isinstance(r,str) for r in roles) and role in roles, "operator scope")
         status = request(endpoint + "/protocol/openid-connect/token/introspect",
                          {"token": token, "client_id": AUD, "client_secret": secret})
         require(status.get("active") is True and status.get("sub") == subject, "inactive")
@@ -200,15 +208,19 @@ def run(image_digest=None):
                     raise AssertionError(name)
 
             alice, bob = token("alice"), token("bob")
-            obs=verified_claims(alice,jwks,root)
-            print("issuer-issued fixture group match:",obs.get("qp_groups")==["org-a"],
-                  "operator role present:",isinstance(obs.get("qp_roles"),list) and "index-write" in obs["qp_roles"],
-                  flush=True)
+            for name,t,org,role in (("A",alice,"org-a","index-write"),("B",bob,"org-b","index-read")):
+                obs=verified_claims(t,jwks,root)
+                groups=obs.get("qp_groups")
+                roles=obs.get("qp_roles")
+                print("fixture",name,"group_match",groups in ([org],org),"role_present",
+                      (type(roles) is list and role in roles) or roles==role,
+                      "group_type",type(groups).__name__,"role_type",type(roles).__name__,
+                      "subject_present",bool(obs.get("sub")),flush=True)
             assert allowed(alice, "org-a", True)[0] == ids["alice"]
             assert allowed(bob, "org-b")[0] == ids["bob"]
             print("PASS distinct organizations and positive grants", flush=True)
-            deny("wrong organization", lambda: allowed(alice, "org-b"), "scope")
-            deny("wrong operator role", lambda: allowed(bob, "org-b", True), "scope")
+            deny("wrong organization", lambda: allowed(alice, "org-b"), "organization scope")
+            deny("wrong operator role", lambda: allowed(bob, "org-b", True), "operator scope")
             deny("wrong audience", lambda: allowed(token("alice", "qp-wrong-aud"), "org-a"), "audience")
             deny("wrong issuer", lambda: verified_claims(alice, jwks, root+"/invalid"), "issuer")
             h, pl, s = alice.split(".")

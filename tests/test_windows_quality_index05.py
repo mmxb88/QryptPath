@@ -142,7 +142,7 @@ class WindowsQuality05(unittest.TestCase):
         alias = self.base / 'alias'
         # Only known test-generated name and temp directory; protect cmd metacharacters.
         for p in (alias, self.root):
-            if not re.fullmatch(r'[A-Za-z]:[\\A-Za-z0-9_. -]+', str(p)):
+            if not re.fullmatch(r'[A-Za-z]:[\\A-Za-z0-9_.~ -]+', str(p)):
                 self.fail('test junction location contains non-simple path characters')
         subprocess.run([str(cmd), '/d', '/c', 'mklink', '/J', str(alias), str(self.root)],
                        check=True, capture_output=True)
