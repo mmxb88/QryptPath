@@ -15,7 +15,7 @@ from .ssh_evidence_v1 import identifier
 from .tls_loopback_evidence_03 import PEM, SHA
 
 OPENSSL = "/usr/bin/openssl"
-SUPPORTED = "OpenSSL 3.5.6"
+SUPPORTED_VERSIONS = ("3.5.6", "3.5.10")
 SCHEMA = "qryptpath-tls-loopback-evidence-04"
 LIMIT = 512 * 1024
 # IANA NamedGroup IDs (RFC 8446 and RFC 10024).
@@ -205,7 +205,8 @@ def observe_openssl(tenant, asset, context, host, port, ca_pem, expected_ca_sha2
     if not sys.platform.startswith("linux"):
         raise ValueError("qualified OpenSSL provider is Linux-only")
     version = _command(["version", "-v"], timeout=2).strip()
-    if not re.fullmatch(r"OpenSSL 3\.5\.6 [^\r\n]+ \(Library: OpenSSL 3\.5\.6 [^\r\n]+\)", version):
+    match = re.fullmatch(r"OpenSSL (\d+\.\d+\.\d+) [^\r\n]+ \(Library: OpenSSL (\d+\.\d+\.\d+) [^\r\n]+\)", version)
+    if match is None or match[1] not in SUPPORTED_VERSIONS or match[1] != match[2]:
         raise ValueError("unqualified OpenSSL version")
     address = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
     from pathlib import Path
