@@ -41,7 +41,10 @@ def build_cbom(register, *, ssh_records=None, ssh_as_of=None, ssh_max_age_second
         properties=props_for(g["occurrences"])+[prop("fingerprint-sha256",fp),prop("correlation-status",g["status"]),prop("conflicting-fields",g["conflicts"])]
         if family=="x509-certificate":
             cp={"certificateFormat":"X.509"}
-            if not g["conflicts"]:
+            fingerprint_only=any(x["detail"].get("status")=="nonpositive-serial-fingerprint-only" for x in g["occurrences"])
+            if fingerprint_only:
+                properties.append(prop("certificate-metadata","nonpositive-serial-fingerprint-only"))
+            if not g["conflicts"] and not fingerprint_only:
                 for src,dst in (("not_before","notValidBefore"),("not_after","notValidAfter")):
                     if src in a:cp[dst]=a[src][0]
                 if "certificate-signature" in a:

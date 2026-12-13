@@ -9,7 +9,7 @@ from .core import identifier
 from .__main__ import unique_pairs
 from .offline_planner import read_selected_file
 from .msp_report_publish import publish_report
-from .offline_public_certificates import parse_snapshot as public_certificates
+from .offline_public_certificates import STATUS_SCHEMA as PUBLIC_CERT_STATUS_SCHEMA, parse_snapshot as public_certificates
 from .offline_crypto_components import parse_snapshot as components
 from .offline_process_mappings import parse_snapshot as mappings
 from .msp_certificate_review import review_queue
@@ -55,9 +55,9 @@ def normalize(raw):
         from .offline_pki import parse_snapshot
         r=parse_snapshot(raw)
         return [dict(kind="pki",identity=x["sha256"],detail=dict(location=r["location"],store=r["store"],**{k:v for k,v in x.items() if k!="sha256"})) for x in r["rows"]]
-    if schema=="qryptpath-public-certificates-1":
+    if schema in ("qryptpath-public-certificates-1",PUBLIC_CERT_STATUS_SCHEMA):
         r=public_certificates(raw)
-        return [dict(kind="certificate",identity=x["sha256"],detail={"algorithms":x["algorithms"]}) for x in r["rows"]]
+        return [dict(kind="certificate",identity=x["sha256"],detail={k:v for k,v in x.items() if k!="sha256"}) for x in r["rows"]]
     if schema in ("qryptpath-windows-certificates-2","qryptpath-certificate-review-1"):
         if schema=="qryptpath-windows-certificates-2":r=review_queue(raw)
         else:

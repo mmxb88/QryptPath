@@ -27,7 +27,10 @@ def review(register,as_of,renewal_days=90):
             else:state="within-declared-validity"
             algorithms=[classify_oid(d["public_key_oid"],"public-key"),classify_oid(d["signature_oid"],"certificate-signature")]
             sizes["known" if d["key_bits"] is not None else "unknown"]+=1
-        elif kind=="certificate":algorithms=d["algorithms"]
+        elif kind=="certificate":
+            algorithms=d["algorithms"]
+            if not algorithms and d.get("status")=="nonpositive-serial-fingerprint-only":
+                priority="unknown-review"
         if algorithms:
             classes={a["classification"] for a in algorithms}
             if "quantum-vulnerable-algorithm-reported" in classes:priority="classical-review"
