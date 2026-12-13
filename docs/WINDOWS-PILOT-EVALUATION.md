@@ -2,6 +2,12 @@
 
 **Release:** [0.1.0-msp-pilot.1-win-lts](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-msp-pilot.1-win-lts). This guide applies only to the published frozen executable, not later source candidates.
 
+## Choisir son parcours / Choose a path
+
+- **Voir sans installer / See without installing:** [aperçu FR](https://mmxb88.github.io/QryptPath/desktop-apercu.html) · [EN preview](https://mmxb88.github.io/QryptPath/desktop-preview.html). Captures et rapports fictifs du candidat / fictional candidate screenshots and reports.
+- **Évaluer le pilote / Evaluate the pilot:** suivez le guide ci-dessous sur un Windows x64 de test autorisé / follow the guide below on an authorized Windows x64 test machine.
+- **Suivre RC02 / Follow RC02:** [état de distribution / distribution status](PRODUCT-REVIEW-STATUS.md). Nouveau Setup non téléchargeable / new Setup not available for download. The pilot does not include every feature shown.
+
 ## English
 
 ### Start an assessment
