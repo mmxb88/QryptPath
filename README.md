@@ -36,6 +36,8 @@ QryptPath helps IT, security and MSP teams decide **what to migrate, why and in 
 
 ## Windows Desktop
 
+**Setup interne C06 / C06 internal Setup.** [Qualifié en laboratoire / Lab-qualified](https://github.com/mmxb88/QryptPath/actions/runs/49208500305) sur un runner Windows x64 sans installation préalable de QryptPath : installation, démarrage, mise à niveau, réparation et désinstallation avec données préservées. **Non disponible publiquement / Not publicly available.** Le pilote téléchargeable et RC02 restent distincts. [Périmètre / Scope](https://github.com/mmxb88/QryptPath/blob/c70f9efb30c8bd470a4400905a2bb817a4662543/docs/PRODUCT-CONSOLIDATION-06.md).
+
 **[Pilote Windows x64 / Windows x64 evaluation pilot](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-msp-pilot.1-win-lts)** · [Guide FR/EN](docs/WINDOWS-PILOT-EVALUATION.md)
 
 - Available pilot / Pilote disponible: local CSV/JSON inventory, dependency assessment, read-only Windows certificate collection, revision comparison, reports and encrypted workspaces.

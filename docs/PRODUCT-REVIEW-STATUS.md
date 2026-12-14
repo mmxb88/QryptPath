@@ -27,4 +27,10 @@ The af3ca15 candidate includes offline SSH evidence review. The installed Window
 
 ## Revue intégrée / Integrated review
 
+### C06 — Setup Windows x64 interne / Internal Windows x64 Setup
+
+**Qualifié en laboratoire, non téléchargeable / Lab-qualified, not downloadable.** [Journaux / Logs](https://github.com/mmxb88/QryptPath/actions/runs/49208500305) : 75 contrôles Windows et 94 Linux ; installateur testé sur un runner sans QryptPath, avec Microsoft CRT déjà présent. Installation, raccourci, mise à niveau, réparation et désinstallation ; espace et clés de laboratoire préservés. Le Desktop installé a exercé l’analyse, les rapports, la sauvegarde et la restauration sous le même compte. Aucune activation d’une base restaurée.
+
+The SBOM covers all 2,748 reviewed payload files. Bit-for-bit reproduction, full redistribution/signing admission, customer Windows and production professional access remain open. This is not the downloadable pilot or RC02. [C06 scope](https://github.com/mmxb88/QryptPath/blob/c70f9efb30c8bd470a4400905a2bb817a4662543/docs/PRODUCT-CONSOLIDATION-06.md).
+
 [PRODUCT-CONSOLIDATION-01](https://github.com/mmxb88/QryptPath/blob/964ad2b06f379190fddab611eb0b8574cfaf94ec/docs/PRODUCT-CONSOLIDATION-01.md) is a source-only laboratory candidate, not a downloadable installer or a production release. Le pilote publié et RC02 restent distincts. PDF, restauration intermachine, validation d’accessibilité réelle et étude opérateur restent à qualifier.
