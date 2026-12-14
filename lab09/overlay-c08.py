@@ -20,6 +20,16 @@ def apply(root):
     tests=root/"tests"
     alter(tests/"test_followup_persistence_consol04.py",[
         ("import sqlite3","from contextlib import closing\nimport os\nimport secrets\nimport sqlite3"),
+        ("from qryptpath.desktop_cipher_backend_04 import CipherReviewBackend",
+         "from qryptpath.desktop_windows_review_05 import WindowsRevocableReview"),
+        ("self.backend=CipherReviewBackend(self.index,lambda:self.grant)",
+         "self.backend=WindowsRevocableReview(self.index,lambda:self.grant)"),
+        ('        self.assertFalse(self.index.db.in_transaction)\n'
+         '        self.assertIsNone(self.index.db.execute("SELECT 1 FROM sqlite_master WHERE name=?",(TABLE,)).fetchone())',
+         '        self.assertIsNone(self.index.db)  # Revocation closes the native handle and rolls back.\n'
+         '        with self.open_index() as restored:\n'
+         '            self.assertFalse(restored.db.in_transaction)\n'
+         '            self.assertIsNone(restored.db.execute("SELECT 1 FROM sqlite_master WHERE name=?",(TABLE,)).fetchone())'),
         ("from qryptpath.quality_cipher_index_04 import EncryptedQualityIndex",
          "from qryptpath.quality_cipher_index_04 import wrap_dpapi\n"
          "from qryptpath.quality_windows_index_05 import WindowsEncryptedQualityIndex, create_windows_private_root"),
