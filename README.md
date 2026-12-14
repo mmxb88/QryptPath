@@ -55,6 +55,10 @@ Commercial access is not open yet. / L'accès commercial n'est pas encore ouvert
 
 ## Documentation & evidence / Documentation et preuves
 
+- [Review 04 / Revue 04](https://github.com/mmxb88/QryptPath/actions/runs/49202695550): tested Windows index rotation without replacing the active database and reopened an encrypted action plan. / Rotation de l’index sans remplacement de la base active et réouverture d’un plan chiffré, vérifiées sous Windows.
+- [Review 05 / Revue 05](https://github.com/mmxb88/QryptPath/actions/runs/49205362166): the assembled Desktop opened and closed outside the checkout on hosted Windows; local workspace, scan and confirmed HTML/PDF export exercised. / Démarrage et fermeture hors dépôt sur Windows hébergé ; espace local, analyse et export HTML/PDF confirmé exercés.
+
+
 <details>
 <summary>Technical details / Détails techniques</summary>
 
