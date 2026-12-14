@@ -1,0 +1,29 @@
+name: C09 execution 05
+on:
+  push:
+    branches: [lab/c09-openssl-3.5.10]
+    paths: [.github/workflows/c09-execution-05.yml, 'lab/**']
+permissions: {}
+jobs:
+  openssl-repro:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - name: Fetch exact public lab revision
+        run: |
+          git init -q .
+          git fetch --depth=1 --no-tags "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git switch --detach FETCH_HEAD
+      - name: Compare independent builds and archive members
+        run: bash lab/c09-openssl.sh repro
+  sqlcipher-b-c:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    steps:
+      - name: Fetch exact public lab revision
+        run: |
+          git init -q .
+          git fetch --depth=1 --no-tags "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git switch --detach FETCH_HEAD
+      - name: Build and qualify experimental wheels without publishing them
+        run: bash lab/c09-openssl.sh wheel
