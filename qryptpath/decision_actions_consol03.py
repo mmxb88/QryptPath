@@ -338,7 +338,10 @@ def open_action_dialog(parent, plan, selected, *, locale, clock):
     state = tk.StringVar(frame)
     context = tk.StringVar(frame)
     ttk.Label(frame, textvariable=context, wraplength=500).grid(row=1, column=0, columnspan=3, sticky="w")
-    ttl = tr("Suivi de cette session seulement ; rien n’est enregistré.", "Session only; nothing is saved.")
+    persisted = hasattr(plan, "_saved")
+    ttl = (tr("Les modifications confirmées sont enregistrées dans l’index chiffré.",
+              "Confirmed changes are saved in the encrypted index.") if persisted else
+           tr("Suivi de cette session seulement ; rien n’est enregistré.", "Session only; nothing is saved."))
     ttk.Label(frame, text=ttl, wraplength=500).grid(row=2, column=0, columnspan=3, sticky="w")
     vals = {}
     for i, (key, label) in enumerate((

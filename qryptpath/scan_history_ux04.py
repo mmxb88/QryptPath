@@ -198,6 +198,8 @@ class ScanSummaryReview:
                        "ON CONFLICT(singleton) DO UPDATE SET keep=excluded.keep",(keep,))
             if keep<current:
                 _prune(db,keep)
+                from .asset_history_consol04 import prune_to_retention
+                prune_to_retention(db,keep)
             _read(db)
             return keep
         return self._summary_transaction(grant,set_policy,write=True)

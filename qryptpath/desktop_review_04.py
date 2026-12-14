@@ -110,7 +110,8 @@ def attach_review(parent, model, *, clock, language="fr"):
     import tkinter as tk
     from tkinter import ttk
     from .quality_dashboard_03 import INDEX_TOKENS
-    from .decision_actions_consol03 import PlanSession, load_selected, open_action_dialog
+    from .decision_actions_consol03 import load_selected, open_action_dialog
+    from .followup_persistence_consol04 import EncryptedPlanSession
     from .desktop_cipher_backend_04 import CipherReviewBackend
     if language not in ("fr", "en"):
         raise ValueError("language")
@@ -142,7 +143,7 @@ def attach_review(parent, model, *, clock, language="fr"):
     details, source_ids = {}, {}
     selected = None
     selected_time = None
-    plan = PlanSession(model._guard) if isinstance(model.backend, CipherReviewBackend) else None
+    plan = EncryptedPlanSession(model.backend, model._guard) if isinstance(model.backend, CipherReviewBackend) else None
     dialog = None
 
     def reset_details():
@@ -246,6 +247,22 @@ def attach_review(parent, model, *, clock, language="fr"):
         except (ValueError, KeyError, TypeError):
             status.set(tr("Action non disponible pour ce relevé.", "Action unavailable for this observation."))
 
+    def reopen_plan():
+        nonlocal dialog
+        if plan is None:
+            return
+        try:
+            if dialog is not None and dialog.winfo_exists():
+                dialog.lift()
+                return
+            rows = plan.actions()
+            if not rows:
+                status.set(tr("Aucun plan à reprendre.", "No plan to resume."))
+                return
+            dialog = open_action_dialog(frame, plan, rows, locale=language, clock=clock)
+        except PermissionError:
+            deny()
+
     watch_id = None
 
     def watch():
@@ -271,7 +288,9 @@ def attach_review(parent, model, *, clock, language="fr"):
 
     if plan is not None:
         ttk.Button(frame, text=tr("Suivre cette observation", "Follow this observation"),
-                   command=follow_action).grid(row=6, column=0, columnspan=4, sticky="w")
+                   command=follow_action).grid(row=6, column=0, columnspan=2, sticky="w")
+        ttk.Button(frame, text=tr("Reprendre le plan", "Resume plan"),
+                   command=reopen_plan).grid(row=6, column=2, columnspan=2, sticky="w")
     ttk.Button(frame, text=tr("Rechercher", "Search"), command=run).grid(row=0, column=2)
     next_button = ttk.Button(frame, text=tr("Suivant", "Next"), command=more, state="disabled")
     next_button.grid(row=0, column=3)

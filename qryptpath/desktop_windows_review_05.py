@@ -4,8 +4,9 @@ from .desktop_review_04 import ReviewModel
 from .quality_dashboard_03 import render
 from .quality_windows_index_05 import WindowsEncryptedQualityIndex
 from .scan_history_ux04 import ScanSummaryReview
+from .asset_history_consol04 import AssetHistoryReview
 
-class WindowsRevocableReview(ScanSummaryReview, CipherReviewBackend):
+class WindowsRevocableReview(AssetHistoryReview, ScanSummaryReview, CipherReviewBackend):
     """An externally-authenticated scope is checked before and after review operations."""
     def __init__(self, index, current_grant):
         if type(index) is not WindowsEncryptedQualityIndex or not callable(current_grant):
