@@ -1,5 +1,6 @@
 """Native supplementary assertions: embed at the end of the C05 packaged UI fixture."""
 from hashlib import sha256
+import time
 from unittest.mock import patch
 
 
@@ -23,14 +24,22 @@ def exercise_maintenance(case, root, panel, workspace):
     def source_identity():
         p = workspace/"active.qpi"
         return p.stat().st_ino, sha256(p.read_bytes()).hexdigest()
+    def wait_idle(tab):
+        deadline = time.monotonic() + 20
+        while str(tab.nametowidget("cancel").cget("state")) == "normal" and time.monotonic() < deadline:
+            root.update()
+            time.sleep(.015)
+        case.assertFalse(tab.nametowidget("cancel").instate(["!disabled"]))
     before_rotation = source_identity()
     with patch("tkinter.messagebox.askyesno", return_value=False):
         controls("backup").invoke()
     case.assertFalse(expected.exists())
     with patch("tkinter.messagebox.askyesno", return_value=True):
         controls("backup").invoke()
+        wait_idle(pages[1])
         case.assertTrue(expected.is_file())
         controls("rotate").invoke()
+        wait_idle(pages[1])
         case.assertTrue((workspace/"candidate-g2"/"payload.qpi").is_file())
         case.assertEqual(source_identity(), before_rotation)
     panel.nametowidget("lock").invoke()
@@ -51,6 +60,7 @@ def exercise_maintenance(case, root, panel, workspace):
     tools = view.nametowidget(book.tabs()[1])
     with patch("tkinter.messagebox.askyesno", return_value=True):
         tools.nametowidget("restore").invoke()
+    wait_idle(tools)
     candidates = list(workspace.glob("restored-*.qpi"))
     case.assertEqual(len(candidates),1)
     reopened.nametowidget("lock").invoke()
@@ -71,4 +81,4 @@ def exercise_maintenance(case, root, panel, workspace):
             wrapped_key=restored_file.with_suffix(".dpapi").read_bytes(), authorized=True) as restored:
         case.assertTrue(restored.verify_integrity())
         case.assertEqual(_rows_hash(restored.db),before_rows)
-    print("C06 maintenance UI: backup, same-account restore, stage-only rotation; active index unchanged")
+    print("C07 asynchronous maintenance UI: backup, same-account restore, stage-only rotation; active index unchanged")

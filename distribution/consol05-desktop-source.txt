@@ -18,6 +18,7 @@ qryptpath/evidence.py
 qryptpath/evidence_graph.py
 qryptpath/followup_persistence_consol04.py
 qryptpath/generation_authority_consol04.py
+qryptpath/generation_review_consol07.py
 qryptpath/guided_report_pdf_consol02.py
 qryptpath/guided_report_ux04.py
 qryptpath/local_crypto_inventory_ux02.py
@@ -76,6 +77,7 @@ qryptpath/pki_native_chain_02.py
 qryptpath/pqc_migration_01.py
 qryptpath/pqc_scenario_01.py
 qryptpath/pqc_scenario_desktop_01.py
+qryptpath/professional_oauth_consol07.py
 qryptpath/professional_session_consol06.py
 qryptpath/quality_cipher_index_04.py
 qryptpath/quality_dashboard_03.py

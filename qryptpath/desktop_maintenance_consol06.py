@@ -2,11 +2,14 @@
 from datetime import datetime, timezone
 import json
 import secrets
+from queue import Empty, SimpleQueue
+from threading import Event, Thread
 
 from .continuity_consol03 import Generation, _rows_hash
 from .desktop_review_04 import ReviewModel, attach_review
 from .desktop_windows_review_05 import WindowsRevocableReview
 from .quality_cipher_index_04 import wrap_dpapi
+from .quality_windows_index_05 import WindowsEncryptedQualityIndex
 from .windows_guided_recovery_ux06 import WindowsRecoveryRuntime, _bounded, recover
 from .windows_recovery_ux05 import _authorize, _free_target
 from .windows_rotation_consol04 import _bytes, _new_bytes, stage_windows_generation
@@ -73,12 +76,17 @@ def attach(parent, index, current_grant, *, language):
     service = Maintenance(review)
     label = lambda fr, en: fr if language == "fr" else en
     win = None
+    job = None
+    cancel_signal = None
 
     def show():
-        nonlocal win
+        nonlocal win, job
         if win is not None and win.winfo_exists():
             win.lift()
             return
+        if job is not None and job.is_alive():
+            return
+        job = None
         review._check(initial)
         win = Toplevel(parent, name="maintenance_view")
         win.title(label("Preuves et maintenance", "Evidence and maintenance"))
@@ -130,14 +138,91 @@ def attach(parent, index, current_grant, *, language):
                     status.set(label("Opération refusée ou copie incomplète. Aucun remplacement.",
                                      "Operation refused or copy incomplete. Nothing replaced."))
 
-        for i, (key,title,operation) in enumerate((
-            ("backup",label("Sauvegarder", "Back up"), lambda: service.backup(initial,consent=True)),
-            ("restore",label("Restaurer en copie", "Restore to a copy"), lambda: service.restore(initial,consent=True)),
-            ("rotate",label("Préparer une rotation", "Stage a rotation"), lambda: label(
-                "Copie prête : génération ", "Copy staged: generation ") + str(service.rotate(initial,consent=True).generation)),
+        def maintenance_click(operation):
+            nonlocal job, cancel_signal
+            if job is not None:
+                return
+            try:
+                review._check(initial)
+                if not messagebox.askyesno("QryptPath", label(
+                        "Autoriser cette copie sans remplacer la base active ?",
+                        "Allow this copy without replacing the active index?"), parent=win):
+                    return
+                review._check(initial)
+                path = index.path
+                wrapped = _bytes(index._n, path.parent / "key.dpapi", 65536)
+                cancel_signal = signal = Event()
+                channel = SimpleQueue()
+
+                def live():
+                    if signal.is_set() or current_grant() != initial:
+                        raise PermissionError("operation cancelled or revoked")
+                    return initial
+
+                def worker():
+                    try:
+                        live()
+                        with WindowsEncryptedQualityIndex(path, initial.tenant,
+                                wrapped_key=wrapped, authorized=True) as own:
+                            work = Maintenance(WindowsRevocableReview(own,live))
+                            action = {"backup":work.backup,"restore":work.restore,"rotate":work.rotate}[operation]
+                            value = action(initial,consent=True)
+                            live()
+                        channel.put(("ok",getattr(value,"generation",value)))
+                    except Exception:
+                        channel.put(("refused",None))
+
+                def set_busy(busy):
+                    for name in ("backup","restore","rotate","history_read","history_save"):
+                        tools.nametowidget(name).config(state="disabled" if busy else "normal")
+                    tools.nametowidget("cancel").config(state="normal" if busy else "disabled")
+
+                def poll():
+                    nonlocal job
+                    try:
+                        outcome, value = channel.get_nowait()
+                    except Empty:
+                        if win is not None and win.winfo_exists():
+                            win.after(30,poll)
+                        return
+                    job = None
+                    if win is None or not win.winfo_exists():
+                        return
+                    set_busy(False)
+                    if outcome == "ok" and current_grant() == initial and not signal.is_set():
+                        status.set(label("Copie terminée. Base active inchangée.",
+                                         "Copy completed. Active index unchanged."))
+                    else:
+                        status.set(label("Arrêt ou refus. Une copie peut exister ; ne pas relancer sans vérifier.",
+                                         "Stopped or refused. A copy may exist; check before retrying."))
+
+                set_busy(True)
+                status.set(label("Préparation de la copie…","Preparing copy…"))
+                job = Thread(target=worker,name="qryptpath-maintenance",daemon=False)
+                job.start()
+                win.after(0,poll)
+            except Exception:
+                status.set(label("Opération refusée.","Operation refused."))
+
+        def stop():
+            if cancel_signal is not None:
+                cancel_signal.set()
+
+        def closing(event):
+            nonlocal job
+            if event.widget is win:
+                stop()
+
+        win.bind("<Destroy>",closing,add="+")
+        ttk.Button(tools,name="cancel",text=label("Annuler la copie","Cancel copy"),
+                   command=stop,state="disabled").grid(row=5,column=2,sticky="e")
+        for i,(key,title) in enumerate((
+            ("backup",label("Sauvegarder","Back up")),
+            ("restore",label("Restaurer en copie","Restore to a copy")),
+            ("rotate",label("Préparer une rotation","Stage a rotation")),
         )):
-            ttk.Button(tools, name=key, text=title,
-                       command=lambda f=operation:execute(f,consent=True)).grid(row=0,column=i,sticky="ew")
+            ttk.Button(tools,name=key,text=title,command=lambda op=key:maintenance_click(op)
+                       ).grid(row=0,column=i,sticky="ew")
         ttk.Label(tools, text=label(
             "Copie Windows de ce compte seulement (16 Mio max). Rotation locale sans activation.",
             "Same Windows account only (16 MiB max). Local key rotation, no activation."),
@@ -152,7 +237,7 @@ def attach(parent, index, current_grant, *, language):
         ttk.Button(tools, name="history_save", text=label("Conserver un instantané par actif","Save asset snapshot"),
                    command=lambda:execute(lambda: review.save_asset_snapshot(initial,*identifiers(),consent=True),
                                           consent=True)).grid(row=4,column=1,columnspan=2)
-        ttk.Label(tools,text=label("Périmètre : preuves déjà dans l’index.", "Scope: evidence already in the index.")).grid(row=5,column=0,columnspan=3)
+        ttk.Label(tools,text=label("Périmètre : preuves déjà dans l’index.", "Scope: evidence already in the index.")).grid(row=5,column=0,columnspan=2)
 
     return ttk.Button(parent, name="maintenance", text=label("Preuves et maintenance","Evidence and maintenance"),
                       command=show)
