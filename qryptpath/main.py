@@ -127,6 +127,7 @@ def application(root, profiles):
     from tkinter import messagebox, ttk
     from .desktop_guided_local_07 import attach_guided_windows_local
     from .desktop_review_04 import Grant
+    from .desktop_maintenance_consol06 import attach as attach_maintenance
 
     root.title("QryptPath Desktop")
     root.geometry("930x720")
@@ -184,6 +185,7 @@ def application(root, profiles):
             ttk.Label(panel, text=name).pack(anchor="w", padx=12)
             guided = attach_guided_windows_local(panel, index, active, language=locale.get(),
                                                   report_directory=reports)
+            attach_maintenance(panel, index, active, language=locale.get()).pack(anchor="w", padx=12)
             guided.pack(fill="both", expand=True)
             chooser.pack_forget()
             panel.pack(fill="both", expand=True)

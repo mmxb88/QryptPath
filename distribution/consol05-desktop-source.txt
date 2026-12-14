@@ -11,6 +11,7 @@ qryptpath/core.py
 qryptpath/decision_actions_consol03.py
 qryptpath/desktop_cipher_backend_04.py
 qryptpath/desktop_guided_local_07.py
+qryptpath/desktop_maintenance_consol06.py
 qryptpath/desktop_review_04.py
 qryptpath/desktop_windows_review_05.py
 qryptpath/evidence.py
@@ -75,6 +76,7 @@ qryptpath/pki_native_chain_02.py
 qryptpath/pqc_migration_01.py
 qryptpath/pqc_scenario_01.py
 qryptpath/pqc_scenario_desktop_01.py
+qryptpath/professional_session_consol06.py
 qryptpath/quality_cipher_index_04.py
 qryptpath/quality_dashboard_03.py
 qryptpath/quality_index_03.py

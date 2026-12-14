@@ -1,0 +1,54 @@
+"""Native supplementary assertions: embed at the end of the C05 packaged UI fixture."""
+from hashlib import sha256
+from unittest.mock import patch
+
+
+def exercise_maintenance(case, root, panel, workspace):
+    """Workspace is the already-admitted, disposable profile from the C05 fixture."""
+    from qryptpath.main import LocalProfiles
+    from qryptpath.desktop_review_04 import Grant
+    from qryptpath.desktop_windows_review_05 import WindowsRevocableReview
+    from qryptpath.desktop_maintenance_consol06 import Maintenance
+    from qryptpath.continuity_consol03 import _rows_hash
+
+    panel.nametowidget("maintenance").invoke()
+    root.update()
+    dialog = panel.nametowidget("maintenance_view")
+    from tkinter import ttk
+    notebook = next(w for w in dialog.winfo_children() if isinstance(w, ttk.Notebook))
+    pages = [dialog.nametowidget(tab) for tab in notebook.tabs()]
+    case.assertEqual(len(pages),2)
+    controls = pages[1].nametowidget
+    expected = workspace / "desktop-backup-06.qpi"
+    def source_identity():
+        p = workspace/"active.qpi"
+        return p.stat().st_ino, sha256(p.read_bytes()).hexdigest()
+    before_rotation = source_identity()
+    with patch("tkinter.messagebox.askyesno", return_value=False):
+        controls("backup").invoke()
+    case.assertFalse(expected.exists())
+    with patch("tkinter.messagebox.askyesno", return_value=True):
+        controls("backup").invoke()
+        case.assertTrue(expected.is_file())
+        controls("rotate").invoke()
+        case.assertTrue((workspace/"candidate-g2"/"payload.qpi").is_file())
+        case.assertEqual(source_identity(), before_rotation)
+    panel.nametowidget("lock").invoke()
+    profiles = LocalProfiles(workspace.parent)
+    resources,index,_ = profiles.open(workspace.name)
+    with resources:
+        grant = Grant(workspace.name,"admin","maintenance-fixture")
+        scope = WindowsRevocableReview(index,lambda:grant)
+        service = Maintenance(scope)
+        before = index.db.execute("PRAGMA user_version").fetchone()
+        before_rows = _rows_hash(index.db)
+        before_restore = source_identity()
+        restored = service.restore(grant,consent=True)
+        case.assertTrue((workspace/(restored+".qpi")).is_file())
+        case.assertNotEqual(restored,"active")
+        case.assertEqual(index.db.execute("PRAGMA user_version").fetchone(),before)
+        case.assertTrue(index.verify_integrity())
+        case.assertEqual(_rows_hash(index.db),before_rows)
+        case.assertEqual(source_identity(),before_restore)
+        with case.assertRaises(FileExistsError):
+            service.backup(grant,consent=True)
