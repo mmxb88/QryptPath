@@ -18,7 +18,7 @@ for build in final redundant-pic; do
     if [ "$build" = redundant-pic ]; then export CFLAGS="$CFLAGS -fPIC"; fi
     perl Configure linux-x86_64 no-shared no-module --prefix=/opt/qryptpath-c09/openssl --openssldir=/opt/qryptpath-c09/ssl > config.log 2>&1 || { tail -60 config.log; exit 1; }
     if [ "$build" = redundant-pic ]; then
-      make -j2 libcrypto.a libssl.a > build.log 2>&1 || { tail -90 build.log; exit 1; }
+      make -j2 > build.log 2>&1 || { tail -90 build.log; exit 1; }
     else
       make -j2 > build.log 2>&1 || { tail -90 build.log; exit 1; }
       ./apps/openssl version -a

@@ -17,7 +17,7 @@ jobs:
       - name: Reconcile PIC and rebuild both wheels twice
         run: bash lab06/linux-repeat.sh
   windows-native:
-    if: github.repository == 'mmxb88/QryptPath' && !github.event.repository.private
+    if: ${{ github.repository == 'mmxb88/QryptPath' && !github.event.repository.private && !contains(github.event.head_commit.message, '[linux-only]') }}
     runs-on: windows-2022
     timeout-minutes: 38
     steps:
