@@ -63,7 +63,7 @@ PY
     readelf -d "${libs[0]}" | tee module-dynamic.txt
     if grep -Ei 'NEEDED.*(libcrypto|libssl|libsqlite)' module-dynamic.txt; then exit 31; fi
     cd probe
-    "$C09_PYTHON" -I -c 'import sys;sys.path.insert(0,".");from sqlcipher3 import dbapi2;m=dbapi2.connect(":memory:");print(m.execute("pragma cipher_version").fetchone());print(m.execute("pragma cipher_provider_version").fetchone())' |
+    "$C09_PYTHON" -I -c 'import sys;sys.path.insert(0,".");from sqlcipher3 import dbapi2;m=dbapi2.connect(":memory:");m.execute("PRAGMA key = "+chr(39)+"C09-provider-probe-fiction-only"+chr(39));m.execute("create table provider_probe(i)");print(m.execute("pragma cipher_version").fetchone());print(m.execute("pragma cipher_provider_version").fetchone())' |
       tee version.txt
     grep -F "${tag#v}" version.txt
     grep -F 'OpenSSL 3.5.10' version.txt
