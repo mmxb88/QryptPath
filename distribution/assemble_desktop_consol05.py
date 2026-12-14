@@ -44,6 +44,7 @@ def native_runtime(dest, base):
     (runtime / "python312._pth").write_bytes(b"Lib\nDLLs\n..\n..\\vendor\n")
     (dest / "QryptPath-Desktop.cmd").write_bytes(
         b'@echo off\r\nsetlocal\r\nset "TCL_LIBRARY="\r\nset "TK_LIBRARY="\r\n'
+        b'set "TCLLIBPATH="\r\npushd "%~dp0runtime" || exit /b 1\r\n'
         b'start "" "%~dp0runtime\\pythonw.exe" -B -I -m qryptpath.main\r\n')
 
 
