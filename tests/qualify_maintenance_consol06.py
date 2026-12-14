@@ -37,18 +37,38 @@ def exercise_maintenance(case, root, panel, workspace):
     profiles = LocalProfiles(workspace.parent)
     resources,index,_ = profiles.open(workspace.name)
     with resources:
+        before = index.db.execute("PRAGMA user_version").fetchone()
+        before_rows = _rows_hash(index.db)
+    before_restore = source_identity()
+    chooser = root.nametowidget("profiles")
+    chooser.nametowidget("organization").set(workspace.name)
+    chooser.nametowidget("open").invoke()
+    reopened = root.nametowidget("desktop")
+    reopened.nametowidget("maintenance").invoke()
+    root.update()
+    view = reopened.nametowidget("maintenance_view")
+    book = next(w for w in view.winfo_children() if isinstance(w, ttk.Notebook))
+    tools = view.nametowidget(book.tabs()[1])
+    with patch("tkinter.messagebox.askyesno", return_value=True):
+        tools.nametowidget("restore").invoke()
+    candidates = list(workspace.glob("restored-*.qpi"))
+    case.assertEqual(len(candidates),1)
+    reopened.nametowidget("lock").invoke()
+    resources,index,_ = profiles.open(workspace.name)
+    with resources:
         grant = Grant(workspace.name,"admin","maintenance-fixture")
         scope = WindowsRevocableReview(index,lambda:grant)
         service = Maintenance(scope)
-        before = index.db.execute("PRAGMA user_version").fetchone()
-        before_rows = _rows_hash(index.db)
-        before_restore = source_identity()
-        restored = service.restore(grant,consent=True)
-        case.assertTrue((workspace/(restored+".qpi")).is_file())
-        case.assertNotEqual(restored,"active")
         case.assertEqual(index.db.execute("PRAGMA user_version").fetchone(),before)
         case.assertTrue(index.verify_integrity())
         case.assertEqual(_rows_hash(index.db),before_rows)
         case.assertEqual(source_identity(),before_restore)
         with case.assertRaises(FileExistsError):
             service.backup(grant,consent=True)
+    from qryptpath.quality_windows_index_05 import WindowsEncryptedQualityIndex
+    restored_file = candidates[0]
+    with WindowsEncryptedQualityIndex(restored_file,workspace.name,
+            wrapped_key=restored_file.with_suffix(".dpapi").read_bytes(), authorized=True) as restored:
+        case.assertTrue(restored.verify_integrity())
+        case.assertEqual(_rows_hash(restored.db),before_rows)
+    print("C06 maintenance UI: backup, same-account restore, stage-only rotation; active index unchanged")

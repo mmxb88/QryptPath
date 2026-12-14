@@ -21,8 +21,9 @@ qualification, Narrator, system scaling, external human evaluations and
 clean customer Windows are distinct acceptance steps.
 
 The SBOM inventory records every file in the sealed Windows payload and the
-installed wheel metadata. It does not assert complete native PE dependency
-edges or redistribution closure. No Authenticode signature is applied to the
+installed wheel metadata. It maps declared regular and delay-loaded PE imports, but does not assert
+that the runtime resolved every DLL, that the dependency graph is exhaustive,
+or that redistribution rights are established. No Authenticode signature is applied to the
 QryptPath executable; the Inno compiler download is separately hash-pinned
 and publisher-verified. Distribution needs exact component license notices,
 CRT and native dependency review, and signing authorization. Reference:

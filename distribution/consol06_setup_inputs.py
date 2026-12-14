@@ -5,6 +5,7 @@ import json
 from pathlib import Path, PurePosixPath
 import re
 from importlib.metadata import distributions
+from native_imports_consol06 import relations
 
 VER=re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 FILE=re.compile(r"[A-Za-z0-9_. +@(),!-]+(?:/[A-Za-z0-9_. +@(),!-]+)*")
@@ -77,6 +78,18 @@ def generate(payload, out, version):
         files.append(dict(type="file",name=rel,**{"bom-ref":ref},hashes=[dict(alg="SHA-256",content=value)]))
         owner=ownership.get(rel,"windows-cpython-runtime" if rel.startswith("runtime/") else app)
         deps.setdefault(owner,[]).append(ref)
+    native, unparsed = relations(payload, actual)
+    external = {}
+    for rel, loads in native.items():
+        for library, resolved in loads.items():
+            if resolved:
+                dep = "file:"+resolved
+            else:
+                dep = "external-pe:"+library
+                external[dep]=dict(type="library",name=library,**{"bom-ref":dep},
+                    properties=[dict(name="qp:resolution",value="runtime resolution not verified")])
+            deps.setdefault("file:"+rel,[]).append(dep)
+    print(f"PE headers inspected: {len(native)}; files not parsed: {len(unparsed)}.")
     dependencies=[dict(ref=ref,dependsOn=sorted(set(targets))) for ref,targets in sorted(deps.items())]
     target=next(row for row in dependencies if row["ref"]==app)
     target["dependsOn"]=sorted(set(target["dependsOn"]+list(available.values())+refs[1:]))
@@ -94,8 +107,9 @@ def generate(payload, out, version):
     (out/"payload-hashes.inc").write_text("\n".join(checks)+"\n",encoding="utf-8")
     (out/"payload.cdx.json").write_text(json.dumps(dict(
         bomFormat="CycloneDX",specVersion="1.6",version=1,
-        metadata=dict(component=dict(type="application",name="QryptPath Desktop (review)",version=version,**{"bom-ref":app})),
-        components=[*libraries,*files,dict(type="framework",name="CPython 3.12 + Tcl/Tk",**{"bom-ref":refs[2]}),
+        metadata=dict(properties=[dict(name="qp:pe-analysis",value="declared normal and delay imports, not runtime loads"),
+                                  dict(name="qp:unparsed-pe",value=";".join(unparsed))],component=dict(type="application",name="QryptPath Desktop (review)",version=version,**{"bom-ref":app})),
+        components=[*libraries,*files,*external.values(),dict(type="framework",name="CPython 3.12 + Tcl/Tk",**{"bom-ref":refs[2]}),
                     dict(type="library",name="Microsoft Visual C++ x64 Redistributable (external)",**{"bom-ref":crt})],
         dependencies=dependencies),sort_keys=True,indent=2)+"\n",encoding="utf-8")
     print(f"Setup inputs: {len(actual)} files, {len(libraries)} wheels. Native linkage/licensing review still required.")
