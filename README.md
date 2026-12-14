@@ -43,3 +43,9 @@ QryptPath helps IT teams and MSPs identify cryptographic mechanisms, understand 
 - [Version history](docs/QRYPTPATH-HISTORY-REVIEW.md) · [Security disclosure](SECURITY.md)
 
 Founded by Maher Daoud-Brikci. Source code is under the [MIT License](LICENSE); dependency licenses and redistribution are assessed separately.
+
+### Consolidation 03 · branche de revue / review branch
+
+Les sources de revue ajoutent la [rotation vers une copie chiffrée, l’historique configurable et le suivi ciblé](docs/PRODUCT-CONSOLIDATION-03-CONTINUITE.md). Aucun remplacement automatique, aucun installateur admis. La reprise portable reste verrouillée et le suivi des actions est limité à la session.
+
+The review sources add [key rotation to a separate encrypted copy, configurable history and targeted follow-up](docs/PRODUCT-CONSOLIDATION-03-CONTINUITE.md). No automatic replacement or approved installer. Portable recovery remains locked and action tracking is session-only.
