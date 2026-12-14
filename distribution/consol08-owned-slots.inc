@@ -188,34 +188,16 @@ begin
     RaiseException('Could not commit ownership intent; recovery required');
 end;
 
-function OwnedDigest(Files: TStringList; Rel: string): string;
-var L, R, M, P, C: Integer; Row: string;
-begin
-  L := 0;
-  R := Files.Count - 1;
-  Result := '';
-  while L <= R do begin
-    M := (L + R) div 2;
-    Row := Files[M];
-    P := Pos('=', Row);
-    C := CompareText(Copy(Row, 1, P), Rel + '=');
-    if C = 0 then begin
-      Result := Copy(Row, P + 1, 64);
-      Exit;
-    end;
-    if C < 0 then L := M + 1
-    else R := M - 1;
-  end;
-end;
-
 procedure ReadRecord(Path, Id: string; Files, Dirs: TStringList; var Identity: string);
-var Rows: TStringList; Size: Int64; I: Integer; Rel, Parent, Hash: string;
+var Rows, Paths: TStringList; Size: Int64; I: Integer; Rel, Parent, Hash: string;
 begin
   RequireSafe(Path);
   if not FileSize64(Path, Size) or (Size < 64) or (Size > 3000000) then
     RaiseException('Ownership record absent or out of bounds');
   Rows := TStringList.Create;
+  Paths := TStringList.Create;
   try
+    Paths.Sorted := True;
     Rows.LoadFromFile(Path);
     if (Rows.Count < 4) or (Rows.Count > 8004) then RaiseException('Invalid ownership row count');
     if Rows[0] <> ('QryptPath-Owned-Slot-1|' + Id) then RaiseException('Ownership identity mismatch');
@@ -237,7 +219,8 @@ begin
       if (Length(Rel) <> Length(Rows[I]) - 65) or not ValidRelative(Rel) then RaiseException('Invalid relative path');
       Hash := Copy(Rows[I], 1, 64);
       if not ValidDigest(Hash) then RaiseException('Invalid ownership digest');
-      if OwnedDigest(Files, Rel) <> '' then RaiseException('Duplicate owned path');
+      if Paths.IndexOf(Rel) >= 0 then RaiseException('Duplicate owned path');
+      Paths.Add(Rel);
       Files.Add(Rel + '=' + Hash);
       Parent := ExtractFileDir(Rel);
       while Parent <> '' do begin
@@ -246,6 +229,7 @@ begin
       end;
     end;
   finally
+    Paths.Free;
     Rows.Free;
   end;
 end;
@@ -271,9 +255,15 @@ begin
             if Dirs.IndexOf(Child) < 0 then RaiseException('Foreign directory in owned slot');
             WalkOwned(Base, Child, Files, Dirs, Remove);
           end else begin
-            Hash := OwnedDigest(Files, Child);
-            if (Hash = '') or (CompareText(GetSHA256OfFile(Path), Hash) <> 0) then
+            Hash := Lowercase(GetSHA256OfFile(Path));
+            { Use TStringList's own comparer for the same canonical row it
+              uses when sorting; do not binary-search with a different collation. }
+            if Files.IndexOf(Child + '=' + Hash) < 0 then begin
+#ifdef C08FixtureOnly
+              Log('C08 fixture unmatched owned relative path: ' + Child);
+#endif
               RaiseException('Unknown or changed file in owned slot; not deleting');
+            end;
             if Remove and not DeleteFile(Path) then RaiseException('Owned file busy; retry after closing Desktop');
           end;
         end;
