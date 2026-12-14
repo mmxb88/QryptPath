@@ -34,3 +34,7 @@ Aucun changement au pilote publié, à RC02, à af3ca15, à Product Hunt ou au r
   Setup, ni droits de redistribution, ni installateur signé ne sont
   admis. Les contrôles de Narrateur, du zoom système et des utilisateurs
   consentants ne sont pas dérivés des scénarios Tk automatisés.
+
+## Qualification du candidat combiné
+
+La matrice de revue relance les suites Windows et Linux sur la même révision, sur runners standard du dépôt public. Le premier passage local Debian a exécuté 51 contrôles réussis et ignoré 9 réservés à Windows. Ces nombres ne remplacent pas les journaux GitHub. Aucune mise en production ni essai sur données réelles.
