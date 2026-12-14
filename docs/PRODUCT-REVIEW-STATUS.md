@@ -27,6 +27,12 @@ The af3ca15 candidate includes offline SSH evidence review. The installed Window
 
 ## Revue intégrée / Integrated review
 
+### C07 — Setup reproductible, distribution non admise / Reproducible Setup, not cleared for distribution
+
+Deux assemblages Windows ont donné la même charge utile et le même Setup non signé. Le SBOM recense 2 748 fichiers. Sur la [révision C07](https://github.com/mmxb88/QryptPath/tree/2d02f379641f733851ff740188782d012c9d8939), 75 contrôles Windows et 126 Linux ont réussi. **La désinstallation après interruption a laissé sept dossiers d’installation.** Les données de laboratoire ont été préservées. Aucun binaire C07 n’est distribué ; l’admission du runtime, la redistribution, la signature et l’accès professionnel de bout en bout restent ouverts. [Journaux](https://github.com/mmxb88/QryptPath/actions/runs/49216718353).
+
+Two Windows lab builds reproduced the payload and unsigned installer. The SBOM covers 2,748 files. **Seven installation folders remained after uninstall following an interrupted setup.** Test data was preserved. C07 is not distributed; runtime, redistribution, signing and end-to-end professional access remain open.
+
 ### C06 — Setup Windows x64 interne / Internal Windows x64 Setup
 
 **Qualifié en laboratoire, non téléchargeable / Lab-qualified, not downloadable.** [Journaux / Logs](https://github.com/mmxb88/QryptPath/actions/runs/49208500305) : 75 contrôles Windows et 94 Linux ; installateur testé sur un runner sans QryptPath, avec Microsoft CRT déjà présent. Installation, raccourci, mise à niveau, réparation et désinstallation ; espace et clés de laboratoire préservés. Le Desktop installé a exercé l’analyse, les rapports, la sauvegarde et la restauration sous le même compte. Aucune activation d’une base restaurée.

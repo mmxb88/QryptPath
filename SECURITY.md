@@ -2,7 +2,7 @@
 
 ## Available pilot and review candidate / Pilote et candidat
 
-**C06 (internal only / interne uniquement).** [Windows lab evidence / Preuves Windows](https://github.com/mmxb88/QryptPath/actions/runs/49208500305): upgrade, repair and uninstall preserved the lab workspace; same-account restored copy and staged rotation did not replace the active index. / La mise à niveau, la réparation et la désinstallation ont conservé l’espace du laboratoire. La restauration sous le même compte et la rotation n’ont pas remplacé l’index actif. No public installer, signed publisher package, enterprise authentication qualification or portable recovery activation. / Aucun installateur public, aucune qualification de droits professionnels ni activation de la récupération portable.
+**C07 (internal only / interne uniquement).** Reproducibility was demonstrated in the laboratory for the payload and unsigned Setup. Forced interruptions preserved the test workspace; seven installation directories remained after uninstall. The Setup is not eligible for distribution. / La reproductibilité de la charge utile et du Setup non signé est démontrée en laboratoire. Les interruptions ont préservé l’espace de test, mais sept dossiers d’installation sont restés après désinstallation. Le Setup n’est pas admissible à la distribution. [Journaux / Logs](https://github.com/mmxb88/QryptPath/actions/runs/49216718353)
 
 The published Windows evaluation pilot and the integrated review candidate are separate. Neither is certified for production. Use fictional or explicitly authorized local evidence and keep Windows protections enabled. The distribution guide states which functions are in the downloadable pilot.
 
