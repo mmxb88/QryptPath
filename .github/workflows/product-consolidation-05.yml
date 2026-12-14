@@ -54,6 +54,8 @@ jobs:
               Start-Sleep -Milliseconds 250
             } while ((Get-Date) -lt $deadline)
             if ($p.Count -ne 1) { throw "Desktop launcher did not open expected window" }
+            # Retain the native process handle before asking Tk to exit.
+            $null = $p[0].Handle
             if (!$p[0].CloseMainWindow() -or !$p[0].WaitForExit(10000)) { throw "Desktop did not close cleanly" }
             if ($p[0].ExitCode -ne 0) { throw "Desktop launcher exited nonzero" }
             Write-Host 'Packaged cmd/pythonw opened the native Desktop and closed cooperatively outside checkout.'
