@@ -35,7 +35,14 @@ function Invoke-Setup($path,$label,$stage='') {
   $p = Start-Process -FilePath $full -ArgumentList $args -WindowStyle Hidden -PassThru
   if (!$stage) {
     if (!$p.WaitForExit(120000)) { & taskkill /PID $p.Id /T /F; throw "Setup timeout: $label" }
-    if ($p.ExitCode -ne 0) { throw "Setup returned $($p.ExitCode): $label" }
+    if ($p.ExitCode -ne 0) {
+      if (Test-Path -LiteralPath $log) {
+        Get-Content -LiteralPath $log -Tail 30 | ForEach-Object {
+          $_.Replace($env:LOCALAPPDATA,'<LAB-LOCALAPPDATA>').Replace($env:RUNNER_TEMP,'<RUNNER-TEMP>')
+        } | Write-Host
+      } else { Write-Host "No Inno log recorded for $label" }
+      throw "Setup returned $($p.ExitCode): $label"
+    }
     return
   }
   $deadline = [DateTime]::UtcNow.AddSeconds(100)
@@ -102,7 +109,23 @@ if ((Read-Active) -eq $old -or (Read-Active) -eq $new) { throw 'Rollback reused 
 Assert-Preserved $data $dataBytes
 Desktop-Data $checkPath
 Write-Host "C07_BOUNDARY controlled rollback: workspace reopened"
-Invoke-Setup (Join-Path $target 'unins000.exe') 'uninstall'
+# Use the product's current official uninstall registration, never guess
+# unins000.exe after interrupted installation transactions.
+$key='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\QryptPath.Desktop.Consolidation07.Review_is1'
+$registered=(Get-ItemProperty -LiteralPath $key -Name UninstallString).UninstallString
+if ($registered -match '^"([^"]+\.exe)"$') { $name=$Matches[1] }
+elseif ($registered -match '^[A-Za-z]:\\[^"\s]+\.exe$') { $name=$registered }
+else { throw 'Unexpected uninstall registration command' }
+$uninstaller=(Resolve-Path -LiteralPath $name).Path
+if ([IO.Path]::GetDirectoryName($uninstaller) -ne $target -or
+    [IO.Path]::GetFileName($uninstaller) -notmatch '^unins[0-9]{3}\.exe$' -or
+    ((Get-Item -LiteralPath $uninstaller).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+    ((Get-Item -LiteralPath $target).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    throw 'Uninstall registration does not name a reviewed local program file'
+}
+Write-Host ("C07 registered uninstall entry: " + [IO.Path]::GetFileName($uninstaller))
+Invoke-Setup $uninstaller 'uninstall'
+Write-Host 'C07 registered uninstaller exited normally' 
 if (Test-Path -LiteralPath $link) { throw 'Uninstaller retained the active shortcut' }
 Assert-Preserved $data $dataBytes
 $orphans = @(Get-ChildItem -LiteralPath (Join-Path $target 'versions') -Directory -ErrorAction SilentlyContinue)
