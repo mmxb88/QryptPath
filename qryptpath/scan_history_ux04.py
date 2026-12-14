@@ -25,6 +25,27 @@ _DDL = ("CREATE TABLE ux04_scan_summary_v1 ("
         "coverage TEXT NOT NULL CHECK(length(coverage)<=1024))")
 _CLOCK = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:00Z")
 _MAX_COUNT = 65536
+MAX_RETAINED = 24
+_POLICY = ("CREATE TABLE ux04_retention_v1 ("
+           "singleton INTEGER PRIMARY KEY CHECK(singleton=1), "
+           "keep INTEGER NOT NULL CHECK(keep BETWEEN 2 AND 24))")
+
+def _retention(db):
+    sql=db.execute("SELECT sql FROM main.sqlite_master WHERE name=? COLLATE NOCASE",
+                   ("ux04_retention_v1",)).fetchall()
+    if not sql:
+        return 2
+    if sql!=[(_POLICY,)]:
+        raise ValueError("unrecognized retention schema")
+    rows=db.execute("SELECT singleton,keep FROM main.ux04_retention_v1").fetchall()
+    if len(rows)!=1 or rows[0][0]!=1 or type(rows[0][1]) is not int or not 2<=rows[0][1]<=MAX_RETAINED:
+        raise ValueError("invalid retention policy")
+    return rows[0][1]
+
+def _prune(db, keep):
+    db.execute("DELETE FROM main.ux04_scan_summary_v1 WHERE sequence NOT IN ("
+               "SELECT sequence FROM main.ux04_scan_summary_v1 ORDER BY sequence DESC LIMIT ?)",(keep,))
+
 
 
 def _coverage(rows):
@@ -65,10 +86,11 @@ def _present(db):
 
 
 def _read(db):
+    keep = _retention(db)
     snapshots = []
     for seq, when, raw in db.execute(
         "SELECT sequence, created_utc, coverage FROM main.ux04_scan_summary_v1 "
-        "ORDER BY sequence DESC LIMIT 3"
+        "ORDER BY sequence DESC LIMIT ?", (keep+1,)
     ):
         if (type(seq) is not int or seq <= 0 or type(when) is not str or not _CLOCK.fullmatch(when)
                 or type(raw) is not str or len(raw) > 1024):
@@ -78,7 +100,7 @@ def _read(db):
         if _encode(coverage) != raw:
             raise ValueError("invalid stored scan summary")
         snapshots.append({"sequence": seq, "created_utc": when, "coverage": coverage})
-    if len(snapshots) > 2:
+    if len(snapshots) > keep:
         raise ValueError("scan history retention violated")
     return snapshots
 
@@ -89,9 +111,9 @@ def _encode(rows):
 
 def _compare(snapshots):
     changes = []
-    if len(snapshots) == 2:
+    if len(snapshots) >= 2:
         current, prior = ({(c["kind"], c["scope"]): c["count"] for c in s["coverage"]}
-                          for s in snapshots)
+                          for s in snapshots[:2])
         for kind, scope in sorted(current.keys() | prior.keys()):
             old, new = prior.get((kind, scope)), current.get((kind, scope))
             state = ("unknown" if new is None or old is None else "increased" if new > old
@@ -155,6 +177,31 @@ class ScanSummaryReview:
             grant, lambda db: _compare(_read(db) if _present(db) else []), write=False
         )
 
+    def scan_history_retention(self,grant):
+        return self._summary_transaction(grant,_retention,write=False)
+
+    def set_scan_history_retention(self,grant,keep,*,consent=False):
+        if consent is not True:
+            raise PermissionError("explicit retention consent required")
+        if type(keep) is not int or not 2<=keep<=MAX_RETAINED:
+            raise ValueError("retention must be 2–24 reports")
+        def set_policy(db):
+            current=_retention(db)
+            if current==keep:
+                return keep
+            if not _present(db):
+                raise PermissionError("scan history is not initialized")
+            _read(db)
+            if not db.execute("SELECT name FROM main.sqlite_master WHERE name=?",("ux04_retention_v1",)).fetchone():
+                db.execute(_POLICY)
+            db.execute("INSERT INTO main.ux04_retention_v1 VALUES (1,?) "
+                       "ON CONFLICT(singleton) DO UPDATE SET keep=excluded.keep",(keep,))
+            if keep<current:
+                _prune(db,keep)
+            _read(db)
+            return keep
+        return self._summary_transaction(grant,set_policy,write=True)
+
     def save_scan_summary(self, grant, inventory, *, consent=False):
         if consent is not True:
             raise PermissionError("explicit scan history consent required")
@@ -168,7 +215,7 @@ class ScanSummaryReview:
             sequence = snapshots[0]["sequence"] + 1 if snapshots else 1
             when = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:00Z")
             db.execute("INSERT INTO main.ux04_scan_summary_v1 VALUES (?,?,?)", (sequence, when, raw))
-            db.execute("DELETE FROM main.ux04_scan_summary_v1 WHERE sequence<?", (sequence - 1,))
+            _prune(db,_retention(db))
             return _compare(_read(db))
 
         return self._summary_transaction(grant, save, write=True)

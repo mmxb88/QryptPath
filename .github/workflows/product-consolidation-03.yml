@@ -1,0 +1,33 @@
+name: QryptPath consolidation 03 Windows review
+on:
+  push:
+    branches: [review/product-consolidation-03]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    if: github.repository == 'mmxb88/QryptPath' && github.ref == 'refs/heads/review/product-consolidation-03' && !github.event.repository.private
+    runs-on: windows-2022
+    timeout-minutes: 12
+    env:
+      QRYPTPATH_CONSOL03_EPHEMERAL_WINDOWS: "yes"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Prepare pinned SQLCipher on the hosted runner
+        shell: pwsh
+        run: |
+          py -3.12 -m venv "$env:RUNNER_TEMP\qpconsol03"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $python="$env:RUNNER_TEMP\qpconsol03\Scripts\python.exe"
+          'sqlcipher3==0.6.5 --hash=sha256:51a0aa43147bdc8b7d429564bfdf8efaebc3a616b221f704dfd507645767490d' | Set-Content -Encoding ascii "$env:RUNNER_TEMP\qpconsol03-wheel.txt"
+          & $python -m pip install --require-hashes --only-binary=:all: --no-deps -r "$env:RUNNER_TEMP\qpconsol03-wheel.txt"
+          exit $LASTEXITCODE
+      - name: Check Windows NTFS and DPAPI scope and guided retention
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH=".;tests"
+          & "$env:RUNNER_TEMP\qpconsol03\Scripts\python.exe" -B -m unittest -v test_native_history_ux04 test_windows_retention_consol03
+          exit $LASTEXITCODE

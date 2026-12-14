@@ -13,7 +13,7 @@ from .local_crypto_plan_ux02 import proposals
 
 LABEL = {
     "fr": dict(
-        recovery="Sauvegarde et reprise", backup_copy="Sauvegarder", verify_copy="Vérifier la copie",
+        follow_up="Actions ciblées", recovery="Sauvegarde et reprise", backup_copy="Sauvegarder", verify_copy="Vérifier la copie",
         restore_copy="Restaurer une copie", confirm_recovery="Confirmer l’action", discard_recovery="Annuler",
         recovery_intro="Reprise locale, réservée au même compte Windows. Une restauration crée une nouvelle copie chiffrée, sans remplacer votre index actif.",
         recovery_locked="Reprise sur une autre machine : non disponible.",
@@ -34,6 +34,10 @@ LABEL = {
         export_done="Rapport HTML enregistré dans le dossier privé. Aucun fichier n’a été ouvert ni partagé.",
         export_error="L’export n’a pas été confirmé. Vérifiez le dossier privé avant de réessayer.",
         save="Enregistrer le bilan", history="Historique",
+        history_policy="Conservation des bilans", history_entry="Bilan antérieur",
+        history_latest_only="La comparaison porte sur les deux derniers bilans.",
+        history_choose="Combien de bilans garder dans cet espace chiffré (2 à 24) ?",
+        history_confirm="Garder les {keep} derniers bilans ? En cas de réduction, les plus anciens ne seront plus visibles dans cet historique.",
         confirm_save="Confirmer", discard_save="Ne pas enregistrer",
         consent_save="Enregistrer la date et les totaux par source dans l’index chiffré de cette organisation ? Aucun détail d’actif ni export.",
         persisted="Bilan enregistré dans l’index chiffré de cette organisation.",
@@ -80,7 +84,7 @@ LABEL = {
         packages="Paquets", libraries="Bibliothèques", processes="Processus", start="Démarrage",
         complete="Finalisation", finish="Finalisation", finished="Finalisation", inventory="Inventaire", progress="Progression"),
     "en": dict(
-        recovery="Backup and recovery", backup_copy="Create backup", verify_copy="Verify copy",
+        follow_up="Targeted actions", recovery="Backup and recovery", backup_copy="Create backup", verify_copy="Verify copy",
         restore_copy="Restore a copy", confirm_recovery="Confirm action", discard_recovery="Cancel",
         recovery_intro="Local recovery for the same Windows account only. Restore creates a new encrypted copy without replacing your active index.",
         recovery_locked="Recovery on another machine is unavailable.",
@@ -101,6 +105,10 @@ LABEL = {
         export_done="HTML report saved in the private folder. No file was opened or shared.",
         export_error="Export was not confirmed. Check the private folder before trying again.",
         save="Save summary", history="History",
+        history_policy="Summary retention", history_entry="Earlier summary",
+        history_latest_only="The comparison uses the latest two summaries.",
+        history_choose="How many summaries should this encrypted workspace keep (2 to 24)?",
+        history_confirm="Keep the latest {keep} summaries? Reducing retention removes older summaries from this history.",
         confirm_save="Confirm", discard_save="Do not save",
         consent_save="Save the date and source totals in this organization's encrypted index? No asset details or export.",
         persisted="Summary saved in this organization's encrypted index.",
@@ -275,18 +283,21 @@ def _history_payload(document):
 def _history_view(data, tr):
     """Do not display labels or strings not constrained by the storage contract."""
     items, changes = data["snapshots"], data["changes"]
-    if type(items) is not list or len(items) > 2 or type(changes) is not list or len(changes) > len(_HISTORY_KINDS):
+    from .scan_history_ux04 import MAX_RETAINED
+    if type(items) is not list or len(items) > MAX_RETAINED or type(changes) is not list or len(changes) > len(_HISTORY_KINDS):
         raise ValueError("history outside view bounds")
     lines = [tr("history"), "", tr("history_note")]
     if not items:
         return "\n".join((*lines, "", tr("no_history")))
     if len(items) == 1:
         lines.extend(("", tr("one_history")))
+    if len(items)>2:
+        lines.extend(("",tr("history_latest_only")))
     for i, item in enumerate(items):
         at = item["created_utc"]
         if type(at) is not str or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{8,18}Z", at):
             raise ValueError("invalid history timestamp")
-        title = tr("latest" if i == 0 else "previous")
+        title = tr("latest" if i == 0 else "previous" if i == 1 else "history_entry")
         lines.extend(("", f"{title} : {at}"))
         safe = _history_payload({"schema": "qryptpath-local-crypto-inventory-ux02",
                                  "coverage": item["coverage"]})
@@ -351,6 +362,8 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
     view = "understand"
     snapshot, history, confirming = None, None, False
     html, export_target, last_export = None, None, None
+    retention_allowed = (history_backend is not None and first.role=="admin" and
+                         callable(getattr(history_backend,"set_scan_history_retention",None)))
     export_allowed = history_backend is not None and first.role == "admin" and report_directory is not None
     pdf_allowed = export_allowed and pdf_available()
 
@@ -359,6 +372,7 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
     recovery_allowed = (history_backend is not None and first.role == "admin" and
                         type(recovery_runtime) is WindowsRecoveryRuntime)
     recovery_open, recovery_intent, backup_ready = False, None, False
+    action_window = None
 
     def tr(key):
         return LABEL[locale][key]
@@ -489,12 +503,16 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
                 enabled += ("analyze",)
                 if counts is not None:
                     enabled += ("report", "understand", "plan")
+                    if history_backend is not None and view == "plan":
+                        enabled += ("follow_up",)
                 if export_allowed and html is not None and locale in html:
                     enabled += ("export",)
                 if pdf_allowed and html is not None and pdf_key(locale) in html:
                     enabled += ("export_pdf",)
                 if history_backend is not None:
                     enabled += ("history",)
+                    if retention_allowed and view=="history" and history is not None:
+                        enabled += ("history_policy",)
                     if snapshot is not None and first.role == "admin":
                         enabled += ("save",)
         if recovery_allowed and not closed and token is None and not confirming and export_target is None:
@@ -506,6 +524,16 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
                 controls["export_pdf"].grid()
             else:
                 controls["export_pdf"].grid_remove()
+        if history_backend is not None:
+            if "follow_up" in enabled:
+                controls["follow_up"].grid()
+            else:
+                controls["follow_up"].grid_remove()
+        if retention_allowed:
+            if "history_policy" in enabled:
+                controls["history_policy"].grid()
+            else:
+                controls["history_policy"].grid_remove()
         render()
 
     def revoke():
@@ -520,6 +548,8 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
             if token is not None:
                 token.set()
             progress.stop()
+            if action_window is not None and action_window.winfo_exists():
+                action_window.destroy()
             try:
                 close_scope()
             except Exception:
@@ -648,6 +678,55 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
             phase = "done" if counts is not None else "armed"
             redraw()
             out.focus_set()
+
+    def open_follow_up():
+        nonlocal action_window
+        if (history_backend is None or not approved or view != "plan" or counts is None or token is not None
+                or confirming or export_target is not None or recovery_open or not valid()):
+            return
+        if action_window is not None and action_window.winfo_exists():
+            action_window.lift()
+            return
+        from datetime import datetime, timezone
+        from .desktop_review_04 import ReviewModel, attach_review
+        candidate = None
+        try:
+            candidate = tk.Toplevel(frame)
+            candidate.transient(frame.winfo_toplevel())
+            candidate.title(tr("follow_up"))
+            model = ReviewModel(history_backend, current_grant)
+            review = attach_review(candidate, model, language=locale,
+                clock=lambda: datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+            review.pack(fill="both", expand=True)
+            action_window = candidate
+        except Exception:
+            if candidate is not None:
+                candidate.destroy()
+            if valid():
+                textvar.set(tr("history_error"))
+
+    def configure_history():
+        nonlocal phase
+        if not retention_allowed or view!="history" or not approved or token is not None or confirming or not valid():
+            return
+        from tkinter import messagebox, simpledialog
+        try:
+            current=history_backend.scan_history_retention(first)
+            keep=simpledialog.askinteger(tr("history_policy"),tr("history_choose"),parent=frame,
+                                         minvalue=2,maxvalue=24,initialvalue=current)
+            if keep is None or keep==current or not valid():
+                return
+            if not messagebox.askyesno(tr("history_policy"),tr("history_confirm").format(keep=keep),
+                                       parent=frame,default="no") or not valid():
+                return
+            history_backend.initialize_scan_history(first,consent=True)
+            history_backend.set_scan_history_retention(first,keep,consent=True)
+        except Exception:
+            if valid():
+                phase="history_error"
+                redraw()
+            return
+        show_history()
 
     def confirm_save():
         nonlocal confirming, snapshot, history, view, phase
@@ -864,7 +943,10 @@ def _attach(parent, current_grant, close_scope, *, language, history_backend=Non
     )
     if history_backend is not None:
         commands += (("save", 7, 0, open_confirmation), ("history", 7, 1, show_history),
+                     ("follow_up", 14, 1, open_follow_up),
                      ("confirm_save", 10, 0, confirm_save), ("discard_save", 10, 1, dismiss_confirmation))
+    if retention_allowed:
+        commands += (("history_policy",14,0,configure_history),)
     if export_allowed:
         commands += (("export", 7, 2, offer_export), ("export_technical", 10, 0, None),
                      ("confirm_export", 11, 0, confirm_export), ("discard_export", 11, 1, cancel_export))

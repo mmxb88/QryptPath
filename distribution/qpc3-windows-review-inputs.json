@@ -1,0 +1,53 @@
+{
+  "schema": "qryptpath.review-inputs-v1",
+  "baseline": "b48061dee7b9ee8b5487721af21ef9fb6fa0349d",
+  "workflowRun": 49173089265,
+  "platform": "Windows x64 / CPython 3.12 (CI wheels only)",
+  "wheels": [
+    {
+      "file": "sqlcipher3-0.6.5-cp312-cp312-win_amd64.whl",
+      "name": "sqlcipher3",
+      "version": "0.6.5",
+      "sha256": "51a0aa43147bdc8b7d429564bfdf8efaebc3a616b221f704dfd507645767490d",
+      "scope": "runtime-candidate",
+      "metadataLicenseExpression": null,
+      "provenance": "https://pypi.org/project/sqlcipher3/0.6.5/#files"
+    },
+    {
+      "file": "reportlab-4.4.9-py3-none-any.whl",
+      "name": "reportlab",
+      "version": "4.4.9",
+      "sha256": "68e2d103ae8041a37714e8896ec9b79a1c1e911d68c3bd2ea17546568cf17bfd",
+      "scope": "runtime-candidate",
+      "metadataLicenseExpression": null,
+      "provenance": "https://pypi.org/project/reportlab/4.4.9/#files"
+    },
+    {
+      "file": "pillow-13.0.0-cp312-cp312-win_amd64.whl",
+      "name": "pillow",
+      "version": "13.0.0",
+      "sha256": "ff3fe9eb621fbb9db4c4be33ab946f6bac5f98ab50ca8d3260503653656c961b",
+      "scope": "runtime-candidate",
+      "metadataLicenseExpression": "MIT-CMU",
+      "provenance": "https://pypi.org/project/pillow/13.0.0/#files"
+    },
+    {
+      "file": "charset_normalizer-3.5.3-py3-none-any.whl",
+      "name": "charset-normalizer",
+      "version": "3.5.3",
+      "sha256": "96e268b0cbda016ac519513294fcd17032264085b600abaac58b93049477e132",
+      "scope": "runtime-candidate",
+      "metadataLicenseExpression": null,
+      "provenance": "https://pypi.org/project/charset-normalizer/3.5.3/#files"
+    },
+    {
+      "file": "pypdf-6.21.4-py3-none-any.whl",
+      "name": "pypdf",
+      "version": "6.21.4",
+      "sha256": "33e4fb41ca352810eb4e9838aa0d82d6888a5f8bf682f43e99cce5faa666255c",
+      "scope": "test-only",
+      "metadataLicenseExpression": "BSD-3-Clause",
+      "provenance": "https://pypi.org/project/pypdf/6.21.4/#files"
+    }
+  ]
+}

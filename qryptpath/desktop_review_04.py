@@ -110,6 +110,8 @@ def attach_review(parent, model, *, clock, language="fr"):
     import tkinter as tk
     from tkinter import ttk
     from .quality_dashboard_03 import INDEX_TOKENS
+    from .decision_actions_consol03 import PlanSession, load_selected, open_action_dialog
+    from .desktop_cipher_backend_04 import CipherReviewBackend
     if language not in ("fr", "en"):
         raise ValueError("language")
     tr = (lambda fr, en: fr) if language == "fr" else (lambda fr, en: en)
@@ -140,6 +142,8 @@ def attach_review(parent, model, *, clock, language="fr"):
     details, source_ids = {}, {}
     selected = None
     selected_time = None
+    plan = PlanSession(model._guard) if isinstance(model.backend, CipherReviewBackend) else None
+    dialog = None
 
     def reset_details():
         nonlocal selected, selected_time
@@ -151,6 +155,10 @@ def attach_review(parent, model, *, clock, language="fr"):
 
     def deny():
         model.clear()
+        if plan is not None and model.closed:
+            plan.close()
+        if dialog is not None and dialog.winfo_exists():
+            dialog.destroy()
         records.delete(*records.get_children())
         reset_details()
         next_button.config(state="disabled")
@@ -217,6 +225,27 @@ def attach_review(parent, model, *, clock, language="fr"):
         except Exception:
             deny()
 
+    def follow_action():
+        nonlocal dialog
+        selection = records.selection()
+        if not selection or plan is None:
+            status.set(tr("Sélectionnez une observation.", "Select an observation."))
+            return
+        if dialog is not None and dialog.winfo_exists():
+            dialog.lift()
+            return
+        try:
+            oid = int(selection[0])
+            if not any(row["oid"] == oid for row in model.rows):
+                raise ValueError("selection no longer belongs to current page")
+            scope = model._guard()
+            rows = load_selected(model.backend, scope, oid, plan, language)
+            dialog = open_action_dialog(frame, plan, rows, locale=language, clock=clock)
+        except PermissionError:
+            deny()
+        except (ValueError, KeyError, TypeError):
+            status.set(tr("Action non disponible pour ce relevé.", "Action unavailable for this observation."))
+
     watch_id = None
 
     def watch():
@@ -233,10 +262,16 @@ def attach_review(parent, model, *, clock, language="fr"):
 
     def stop_watch(event):
         nonlocal watch_id
-        if event.widget is frame and watch_id is not None:
-            frame.after_cancel(watch_id)
-            watch_id = None
+        if event.widget is frame:
+            if watch_id is not None:
+                frame.after_cancel(watch_id)
+                watch_id = None
+            if plan is not None:
+                plan.close()
 
+    if plan is not None:
+        ttk.Button(frame, text=tr("Suivre cette observation", "Follow this observation"),
+                   command=follow_action).grid(row=6, column=0, columnspan=4, sticky="w")
     ttk.Button(frame, text=tr("Rechercher", "Search"), command=run).grid(row=0, column=2)
     next_button = ttk.Button(frame, text=tr("Suivant", "Next"), command=more, state="disabled")
     next_button.grid(row=0, column=3)
