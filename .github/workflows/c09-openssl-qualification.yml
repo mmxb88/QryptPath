@@ -1,0 +1,47 @@
+name: C09 isolated OpenSSL qualification
+on:
+  push:
+    branches: [lab/c09-openssl-3.5.10]
+    paths: [.github/workflows/c09-openssl-qualification.yml]
+permissions: {}
+jobs:
+  linux-openssl:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      LC_ALL: C
+      TZ: UTC
+      SOURCE_DATE_EPOCH: "1796083200"
+    steps:
+      - name: Build twice and test the pinned source
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 2 --max-time 180 \
+            https://www.openssl.org/source/openssl-3.5.10.tar.gz -o c09-openssl.tar.gz
+          echo '809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03  c09-openssl.tar.gz' | sha256sum -c
+          gcc --version | sed -n '1p'
+          make --version | sed -n '1p'
+          perl -e 'print "$^V\n"'
+          dpkg-query -W gcc gcc-13 gcc-14 libc6 binutils make perl || :
+          for run in 1 2; do
+            mkdir "c09-$run"
+            tar -xzf c09-openssl.tar.gz --strip-components=1 -C "c09-$run"
+            (
+              cd "c09-$run"
+              export CFLAGS="-O2 -g0 -ffile-prefix-map=$PWD=/usr/src/openssl"
+              perl Configure linux-x86_64 no-shared no-module --prefix=/opt/qryptpath-c09/openssl --openssldir=/opt/qryptpath-c09/ssl > configure.log 2>&1 || { tail -80 configure.log; exit 1; }
+              make -j2 > build.log 2>&1 || { tail -80 build.log; exit 1; }
+              make -j2 test TESTS='test_evp test_rand test_cmac' > test.log 2>&1 || { tail -80 test.log; exit 1; }
+              grep -q 'Result: PASS' test.log
+              tail -12 test.log
+              ./apps/openssl version
+              ./apps/openssl version | grep -E '^OpenSSL 3\.5\.10 '
+              sha256sum libcrypto.a libssl.a > ../"c09-$run.sha256"
+            )
+          done
+          cat c09-1.sha256 c09-2.sha256
+          diff -u c09-1.sha256 c09-2.sha256
+
