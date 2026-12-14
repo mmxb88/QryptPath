@@ -314,7 +314,7 @@ procedure ReconcileRecord(Path, Active: string; Uninstalling, Apply: Boolean);
 var Id, Extension, Base, TempLink, Target, Identity: string; Files, Dirs: TStringList; Erase: Boolean; I: Integer;
 begin
   Extension := ExtractFileExt(Path);
-  Id := ChangeFileExt(ExtractFileName(Path), '');
+  Id := Copy(ExtractFileName(Path), 1, Length(ExtractFileName(Path)) - Length(Extension));
   if not ValidId(Id) or ((Extension <> '.new') and (Extension <> '.intent') and (Extension <> '.committed')) then
     RaiseException('Unknown ownership journal entry');
   Base := VersionsRoot + '\' + Id;
@@ -378,7 +378,7 @@ begin
             if (Rec.Attributes and (ReparseFlag or FILE_ATTRIBUTE_DIRECTORY)) <> 0 then
               RaiseException('Unsafe ownership entry');
             if Paths.Count >= 512 then RaiseException('Ownership journal full; review required');
-            Id := ChangeFileExt(Name, '');
+            Id := Copy(Name, 1, Length(Name) - Length(ExtractFileExt(Name)));
             if Seen.IndexOf(Id) >= 0 then RaiseException('Ambiguous ownership state');
             Seen.Add(Id);
             Paths.Add(JournalRoot + '\' + Name);

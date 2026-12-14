@@ -35,6 +35,10 @@ function Invoke-Setup($path,$label,$stage='',$expectRefusal='') {
   $p = Start-Process -FilePath $full -ArgumentList $args -WindowStyle Hidden -PassThru
   if (!$stage) {
     if (!$p.WaitForExit(120000)) { & taskkill /PID $p.Id /T /F; throw "Setup timeout: $label" }
+    if ($expectRefusal) {
+      if ($p.ExitCode -eq 0 -or !(Select-String -LiteralPath $log -Pattern $expectRefusal -SimpleMatch -Quiet)) { throw "Expected ownership refusal missing: $label" }
+      return
+    }
     if ($p.ExitCode -ne 0) {
       if (Test-Path -LiteralPath $log) {
         Get-Content -LiteralPath $log -Tail 30 | ForEach-Object {

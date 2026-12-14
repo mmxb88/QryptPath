@@ -116,7 +116,13 @@ begin
     Result := 'Another QryptPath Setup or Uninstall is active';
     Exit;
   end;
-  RecoverOwned(False, True);
+  try
+    RecoverOwned(False, True);
+  except
+    Result := 'Owned slot recovery refused: ' + GetExceptionMessage;
+    Log(Result);
+    Exit;
+  end;
   if not ForceDirectories(Parent) or not ForceDirectories(JournalRoot) or
      not SafePath(Parent) or not SafePath(JournalRoot) then begin
     Result := 'Cannot create safe payload root / Dossier de destination non sécurisé.';
@@ -202,7 +208,13 @@ begin
 #ifdef C08FixtureOnly
   FixtureBarrier('after-publish');
 #endif
-  PromoteIntent(SlotId);
+  try
+    PromoteIntent(SlotId);
+  except
+    { The shortcut is live. Do not request Inno rollback after the commit
+      point; preserve the verified payload and reconcile its durable intent. }
+    Log('Published slot journal promotion deferred: ' + GetExceptionMessage);
+  end;
 end;
 
 
