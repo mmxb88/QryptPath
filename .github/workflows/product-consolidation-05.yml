@@ -1,0 +1,35 @@
+name: QryptPath consolidated Desktop package
+on:
+  push:
+    branches: [review/product-consolidation-05]
+permissions:
+  contents: read
+jobs:
+  assembled-windows:
+    if: github.repository == 'mmxb88/QryptPath' && !github.event.repository.private
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Assemble bundled Desktop outside checkout
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dest = Join-Path $env:RUNNER_TEMP 'qryptpath desktop payload'
+          py -3.12 distribution/assemble_desktop_consol05.py . $dest --windows-runtime
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          py -3.12 -m pip install --disable-pip-version-check --no-compile --only-binary=:all: --require-hashes --no-deps --target "$dest/vendor" -r distribution/requirements-desktop-consol05.txt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          py -3.12 distribution/assemble_desktop_consol05.py . $dest --seal
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          (Get-FileHash "$dest/payload-sha256.json" -Algorithm SHA256).Hash
+          Copy-Item -LiteralPath tests/qualify_assembled_desktop_consol05.py -Destination "$dest/qualify.py"
+          $testCwd = Join-Path $env:RUNNER_TEMP 'qryptpath empty cwd'
+          New-Item -Path $testCwd -ItemType Directory | Out-Null
+          Set-Location -LiteralPath $testCwd
+          $env:PYTHONPATH = $env:GITHUB_WORKSPACE
+          Remove-Item Env:TCL_LIBRARY, Env:TK_LIBRARY -ErrorAction SilentlyContinue
+          & "$dest/runtime/python.exe" -B -I "$dest/qualify.py"
+          exit $LASTEXITCODE
