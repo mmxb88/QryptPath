@@ -49,6 +49,16 @@ def _worker(root):
     # include secrets in the process arguments, environment, output or report.
     from test_windows_quality_index05 import set_runner_private_token_owner
     set_runner_private_token_owner()
+    from sqlcipher3 import _sqlite3
+    from hashlib import file_digest
+    native=Path(_sqlite3.__file__).resolve()
+    expected=os.environ.get("Q09_PINNED_PYD_SHA256","")
+    expected_root=os.environ.get("Q09_PINNED_WHEEL_ROOT","")
+    with native.open("rb") as fp:
+        actual=file_digest(fp,"sha256").hexdigest()
+    if not expected_root or native.parent.parent != Path(expected_root).resolve() or actual!=expected:
+        raise RuntimeError("pinned wheel not inherited")
+    print("C09_CHILD_NATIVE_SHA256="+actual,file=sys.stderr,flush=True)
     raw = sys.stdin.buffer.read(32769)
     if len(raw) > 32768:
         raise ValueError("worker arguments exceed test bound")
@@ -99,11 +109,28 @@ class NativeConsolidationContinuity(unittest.TestCase):
                                    backup=base64.b64encode(backup_key).decode("ascii"))).encode("ascii")
             file = Path(__file__).resolve()
             repo = file.parents[1]
-            env = dict(os.environ, PYTHONPATH=os.pathsep.join((str(repo), str(file.parent))))
+            root_pin = os.environ.get("Q09_PINNED_WHEEL_ROOT", "")
+            expected = os.environ.get("Q09_PINNED_PYD_SHA256", "")
+            from sqlcipher3 import _sqlite3
+            actual = Path(_sqlite3.__file__).resolve()
+            with actual.open("rb") as fp:
+                from hashlib import file_digest
+                native_sha=file_digest(fp,"sha256").hexdigest()
+            if root_pin:
+                self.assertEqual(actual.parent.parent, Path(root_pin).resolve())
+            else:
+                root_pin=str(actual.parent.parent)
+            if expected:
+                self.assertEqual(native_sha, expected)
+            else:
+                expected=native_sha
+            env = dict(os.environ, PYTHONNOUSERSITE="1",
+                       Q09_PINNED_WHEEL_ROOT=root_pin,Q09_PINNED_PYD_SHA256=expected,
+                       PYTHONPATH=os.pathsep.join((root_pin,str(repo),str(file.parent))))
             events = queue.Queue()
             with subprocess.Popen([sys.executable, str(file), "--fixture-worker", str(root)],
                                   cwd=repo, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                  stderr=subprocess.DEVNULL) as child:
+                                  stderr=subprocess.PIPE) as child:
                 try:
                     assert child.stdin is not None and child.stdout is not None
                     child.stdin.write(args)
@@ -115,6 +142,14 @@ class NativeConsolidationContinuity(unittest.TestCase):
                         reached = events.get(timeout=25)
                     except queue.Empty:
                         self.fail("worker did not reach staged-before-rename boundary; not qualified")
+                    if not reached:
+                        self.assertIsNotNone(child.stderr)
+                        code=child.wait(timeout=5)
+                        summary=child.stderr.read(256)
+                        import re
+                        safe=re.search(rb"C09_WORKER_FAILURE:([A-Za-z0-9_]{1,40})",summary)
+                        self.fail(f"worker quit before NTFS barrier: exit={code} "
+                                  f"category={safe[1].decode('ascii') if safe else 'unclassified'}")
                     self.assertEqual(reached.replace(b"\r\n",b"\n"), BARRIER)
                     self.assertIsNone(child.poll())
                     self.assertFalse((root / TARGET).exists())
@@ -122,6 +157,10 @@ class NativeConsolidationContinuity(unittest.TestCase):
                     self.assertNotEqual(child.wait(timeout=10), 0)
                     watcher.join(3)
                     self.assertFalse(watcher.is_alive())
+                    self.assertIsNotNone(child.stderr)
+                    summary=child.stderr.read(256)
+                    self.assertIn(("C09_CHILD_NATIVE_SHA256="+expected).encode("ascii"),summary)
+                    print("C09_PARENT_CHILD_SQLCIPHER_MATCH "+expected,flush=True)
                 finally:
                     if child.poll() is None:
                         child.kill()
@@ -160,6 +199,11 @@ if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--fixture-worker":
         if os.name != "nt" or os.environ.get("QRYPTPATH_CONSOL01_EPHEMERAL_WINDOWS") != "yes":
             raise SystemExit("disposable native Windows consent flag required")
-        _worker(Path(sys.argv[2]))
+        # argv and error detail are not echoed. No credentials appear in the proof.
+        try:
+            _worker(Path(sys.argv[2]))
+        except Exception as exc:
+            sys.stderr.write("C09_WORKER_FAILURE:"+type(exc).__name__+"\n")
+            raise SystemExit(71) from None
     else:
         unittest.main()
