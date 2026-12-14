@@ -1,4 +1,4 @@
-"""QryptPath Desktop entry point. Local Windows identities only; no MSP login."""
+"""QryptPath Desktop: separate local workspace and professional admission."""
 from contextlib import ExitStack, closing
 from pathlib import Path
 import ctypes as c
@@ -122,12 +122,14 @@ class LocalProfiles:
             raise
 
 
-def application(root, profiles):
+def application(root, profiles, *, professional_login=None):
     import tkinter as tk
     from tkinter import messagebox, ttk
     from .desktop_guided_local_07 import attach_guided_windows_local
     from .desktop_review_04 import Grant
     from .desktop_maintenance_consol06 import attach as attach_maintenance
+
+    from .professional_desktop_consol08 import mount as mount_professional
 
     root.title("QryptPath Desktop")
     root.geometry("930x720")
@@ -136,7 +138,8 @@ def application(root, profiles):
     chooser.pack(fill="both", expand=True)
     locale, picked, created = (tk.StringVar(root, x) for x in ("fr", "", ""))
     status = tk.StringVar(root)
-    grant = session = panel = None
+    grant = session = panel = professional = None
+    professional_lock = None
 
     def tr(fr, en):
         return fr if locale.get() == "fr" else en
@@ -161,7 +164,26 @@ def application(root, profiles):
             chooser.pack(fill="both", expand=True)
             refresh()
 
+    def open_professional():
+        nonlocal professional, professional_lock
+        if session is not None or professional is not None:
+            return
+
+        def back():
+            nonlocal professional, professional_lock
+            professional.destroy()
+            professional = professional_lock = None
+            chooser.pack(fill="both", expand=True)
+            refresh()
+
+        professional, professional_lock = mount_professional(
+            root, locale=locale.get(), login=professional_login, back=back)
+        chooser.pack_forget()
+        professional.pack(fill="both", expand=True)
+
     def close():
+        if professional_lock is not None:
+            professional_lock()
         try:
             forget(show=False)
         finally:
@@ -201,6 +223,7 @@ def application(root, profiles):
         newlabel.config(text=tr("Nouvel identifiant (ex. atelier)", "New identifier (e.g. workshop)"))
         open_button.config(text=tr("Ouvrir", "Open"))
         new_button.config(text=tr("Créer un espace", "Create workspace"))
+        pro_button.config(text=tr("Compte professionnel", "Professional account"))
         status.set("")
         try:
             names = profiles.list()
@@ -229,6 +252,8 @@ def application(root, profiles):
     new_button = ttk.Button(chooser, name="create", command=lambda: start(True))
     new_button.pack(anchor="w", pady=6)
     ttk.Label(chooser, textvariable=status, wraplength=540).pack(anchor="w", pady=8)
+    pro_button = ttk.Button(chooser, name="pro", command=open_professional)
+    pro_button.pack(anchor="w", pady=6)
     root.protocol("WM_DELETE_WINDOW", close)
     refresh()
     selector.focus_set()
@@ -260,7 +285,9 @@ def main():
     root = tk.Tk()
     try:
         runtime_dependencies()
-        application(root, LocalProfiles(_local_root()))
+        from .professional_desktop_consol08 import PROFESSIONAL_DEPLOYMENT, configured_login
+        application(root, LocalProfiles(_local_root()),
+                    professional_login=configured_login(PROFESSIONAL_DEPLOYMENT))
     except (ImportError, OSError, ValueError, RuntimeError):
         root.withdraw()
         messagebox.showerror("QryptPath", "Démarrage sécurisé impossible / Secure startup unavailable.", parent=root)
