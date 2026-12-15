@@ -1,0 +1,121 @@
+name: QryptPath C11 standard Setup lab
+on:
+  push:
+    branches: [lab/c11-standard-setup-chatgpt]
+permissions:
+  contents: read
+jobs:
+  standard-setup:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 4856d5d5a309c98c19aabd29c233f695820f2449
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.10'
+          architecture: x64
+      - name: Recreate exact C10 standard Setup and test on disposable Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows' -or $env:GITHUB_REPOSITORY -ne 'mmxb88/QryptPath') { throw 'Hosted QryptPath Windows lab only' }
+          if ((git rev-parse HEAD) -cne '4856d5d5a309c98c19aabd29c233f695820f2449') { throw 'Wrong C10 source' }
+          $base = Join-Path $env:GITHUB_WORKSPACE 'qualification/c10'
+          # Reuse the exact C10 reconstruction recipe; omit previously qualified suites.
+          $win = Get-Content -Raw -LiteralPath "$base/windows.ps1"
+          $old = ' & (Join-Path $repo ''qualification/c10/run-windows-unittest.ps1'') -Python $buildPy -ModuleManifest (Join-Path $repo ''qualification/c10/windows-modules.txt'')'
+          if (!$win.Contains($old)) { throw 'Unexpected original test launcher' }
+          $win = $win.Replace($old, ' Write-Host "C11: global C10 regressions not repeated"')
+          # Avoid claiming that the skipped regression suite was run.
+          $win = $win.Replace(' "C10_WINDOWS_GLOBAL_PASS revision=$env:GITHUB_SHA"', ' "C11_RECONSTRUCTION_PREFLIGHT"')
+          $prod = Get-Content -Raw -LiteralPath "$base/product.ps1"
+          $oldLoop = "foreach(" + '$label' + " in 'one','two')"
+          if (!$prod.Contains($oldLoop)) { throw 'Unexpected product loop' }
+          $prod = $prod.Replace($oldLoop, "foreach(" + '$label' + " in 'one')")
+          $tail = '& $py "$here/compare-product.py" @manifest @boms @exes'
+          $pos = $prod.IndexOf($tail, [StringComparison]::Ordinal)
+          if ($pos -lt 0) { throw 'Unexpected product tail' }
+          $prod = $prod.Substring(0,$pos) + "`n" + @'
+          $setup = $exes[0]
+          $expected = '05c37eab1b43efa4dd5ebef2b99661a62be1bd159a580132677ab0f39e6a3096'
+          $actual = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Host "C11_STANDARD_SETUP_SHA256 $actual"
+          if ($actual -cne $expected) { throw 'Exact C10 Setup reconstruction not achieved; installation refused' }
+          if ((Get-AuthenticodeSignature -LiteralPath $setup).Status -ne 'NotSigned') { throw 'Unexpected signature state' }
+          $target = Join-Path $env:LOCALAPPDATA 'Programs\QryptPath-Consolidation08-Review'
+          $data = Join-Path $env:LOCALAPPDATA 'QryptPath-Desktop-Review05'
+          $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'QryptPath Desktop (C08 review).lnk'
+          foreach ($p in @($target,$data,$link)) { if (Test-Path -LiteralPath $p) { throw 'Runner not clean' } }
+          $crt = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64' -ErrorAction Stop
+          Write-Host "C11_CRT_OBSERVED $($crt.Version) installed=$($crt.Installed); minimum not qualified"
+          function Invoke-LabSetup([string]$Path,[string]$Label) {
+            $log = Join-Path $env:RUNNER_TEMP "c11-standard-$Label.log"
+            $p = Start-Process -FilePath $Path -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/LOG="' + $log + '"')) -PassThru
+            if (!$p.WaitForExit(120000)) { Stop-Process -Id $p.Id -Force; throw "$Label timeout" }
+            if ($p.ExitCode -ne 0) {
+              if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 25 | ForEach-Object { $_.Replace($env:LOCALAPPDATA,'<LAB-LOCALAPPDATA>').Replace($env:RUNNER_TEMP,'<RUNNER-TEMP>') } | Write-Host }
+              throw "$Label failed: $($p.ExitCode)"
+            }
+            Write-Host "C11_STANDARD $Label PASS"
+          }
+          function Check-Installed {
+            if (!(Test-Path -LiteralPath $link)) { throw 'Missing installed shortcut' }
+            $shell = New-Object -ComObject WScript.Shell
+            $shortcut = $shell.CreateShortcut($link)
+            $gui = $shortcut.TargetPath
+            if (!$gui.StartsWith("$target\versions\",[StringComparison]::OrdinalIgnoreCase) -or !$gui.EndsWith('\runtime\pythonw.exe',[StringComparison]::OrdinalIgnoreCase) -or !(Test-Path -LiteralPath $gui)) { throw 'Unexpected installed executable' }
+            if ($shortcut.Arguments -cne '-B -I -m qryptpath.main') { throw 'Unexpected installed entry point' }
+            $native = Join-Path (Split-Path $gui) 'python.exe'
+            $env:Q09_PINNED_WHEEL_ROOT = ''
+            $env:Q09_PINNED_PYD_SHA256 = $ExpectedNative
+            $env:Q09_SQLCIPHER = '4.21.0'
+            Push-Location -LiteralPath $env:RUNNER_TEMP
+            try {
+              Run $native @('-B','-I',"$here/probe.py")
+              $process = Start-Process -FilePath $gui -ArgumentList @('-B','-I','-m','qryptpath.main') -WorkingDirectory $env:RUNNER_TEMP -PassThru
+              try {
+                $until = [DateTime]::UtcNow.AddSeconds(30)
+                do {
+                  $process.Refresh()
+                  if ($process.HasExited) { throw "Installed GUI exited: $($process.ExitCode)" }
+                  if ($process.MainWindowHandle -ne 0) { break }
+                  Start-Sleep -Milliseconds 250
+                } while ([DateTime]::UtcNow -lt $until)
+                if ($process.MainWindowHandle -eq 0) { throw 'Installed GUI did not expose a main window' }
+                Write-Host 'C11_STANDARD_INSTALLED_GUI_VISIBLE PASS'
+                if (!$process.CloseMainWindow() -or !$process.WaitForExit(15000)) { throw 'GUI did not close normally' }
+              } finally { if (!$process.HasExited) { Stop-Process -Id $process.Id -Force } }
+            } finally { Pop-Location }
+          }
+          Invoke-LabSetup $setup 'fresh'
+          Check-Installed
+          New-Item -ItemType Directory -Path $data -Force | Out-Null
+          $sentinel = Join-Path $data 'c11-standard-fixture.txt'
+          if (Test-Path -LiteralPath $sentinel) { throw 'Unexpected fixture collision' }
+          [IO.File]::WriteAllText($sentinel,'synthetic runner-only data')
+          $before = (Get-FileHash -LiteralPath $sentinel).Hash
+          Invoke-LabSetup $setup 'repair-same-version'
+          Check-Installed
+          if ((Get-FileHash -LiteralPath $sentinel).Hash -ne $before) { throw 'Repair changed fixture data' }
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\QryptPath.Desktop.Consolidation08.Review_is1'
+          $cmd = (Get-ItemProperty -LiteralPath $key -Name UninstallString).UninstallString
+          if ($cmd -match '^"([^"]+\.exe)"$') { $uninstaller = $Matches[1] }
+          elseif ($cmd -match '^[A-Za-z]:\\[^"\s]+\.exe$') { $uninstaller = $cmd }
+          else { throw 'Unexpected uninstall registration' }
+          $uninstaller = (Resolve-Path -LiteralPath $uninstaller).Path
+          if ([IO.Path]::GetDirectoryName($uninstaller) -ne $target -or [IO.Path]::GetFileName($uninstaller) -notmatch '^unins[0-9]{3}\.exe$' -or ((Get-Item -LiteralPath $uninstaller).Attributes -band [IO.FileAttributes]::ReparsePoint) -or ((Get-Item -LiteralPath $target).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unsafe uninstall path' }
+          Invoke-LabSetup $uninstaller 'uninstall'
+          if ((Test-Path -LiteralPath $link) -or (Get-FileHash -LiteralPath $sentinel).Hash -ne $before) { throw 'Uninstall failed shortcut/data preservation' }
+          $slots = @(Get-ChildItem -LiteralPath (Join-Path $target 'versions') -Directory -ErrorAction SilentlyContinue)
+          if ($slots.Count) { throw 'Remaining install slots; no manual deletion attempted' }
+          Write-Host 'C11_STANDARD_SETUP_PASS exact_hash=1 installed_gui=1 repair_same_version=1 uninstall=1 sentinel_preserved=1'
+          Write-Host 'C11_LIMITS no predecessor migration, no CRT minimum, no independent authority, no commercial entitlement, no binary uploaded'
+          '@
+          # Only temporary qualification scripts are altered; payload sources remain at C10.
+          Set-Content -LiteralPath "$base/product.ps1" -Value $prod -Encoding utf8
+          Set-Content -LiteralPath "$base/windows.ps1" -Value $win -Encoding utf8
+          & "$base/windows.ps1"
+          if (!$?) { throw 'C11 qualification failed' }
