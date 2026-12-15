@@ -141,8 +141,7 @@ QRun $buildPy @('-m','pip','install','--require-hashes','--only-binary=:all:','-
 Push-Location -LiteralPath $repo
 try {
  QRun $buildPy @('-B',(Join-Path $repo 'qualification/c10/probe.py'))
- $mods=@(Get-Content -LiteralPath (Join-Path $repo 'qualification/c10/windows-modules.txt'))
- QRun $buildPy (@('-B','-m','unittest','-v')+$mods)
+ & (Join-Path $repo 'qualification/c10/run-windows-unittest.ps1') -Python $buildPy -ModuleManifest (Join-Path $repo 'qualification/c10/windows-modules.txt')
  "C10_WINDOWS_GLOBAL_PASS revision=$env:GITHUB_SHA"
 }finally{Pop-Location}
 & (Join-Path $repo 'qualification/c10/product.ps1') -Source $repo -Inputs $root -Wheel $wheel.C -ExpectedNative $hashes.C
