@@ -9,3 +9,14 @@
 .preview-actions{margin-top:1rem}
 .preview-promo{display:flex;flex-wrap:wrap;align-items:center;gap:1rem;padding:1.25rem 0}
 @media(max-width:48rem){.preview-grid{grid-template-columns:1fr}.preview-figure:first-child{grid-column:auto}}
+
+
+/* Gallery presentation: concise context, consistent with product landing pages. */
+.preview .preview-note{max-width:none;padding:1.15rem 1.35rem}
+.preview-note>strong{display:block;margin-bottom:.45rem}
+.preview-note p{margin:.5rem 0 0;max-width:96ch;font-size:.92rem}
+.preview-promo{padding:.6rem 0 1.1rem}
+.preview-figure{padding:1rem}
+.preview-figure figcaption p{line-height:1.55}
+.preview-figure h2{letter-spacing:-.025em;text-wrap:balance}
+@media(max-width:48rem){.preview .preview-note{padding:1rem}.preview-figure{padding:.8rem}.preview-promo{gap:.7rem}}
