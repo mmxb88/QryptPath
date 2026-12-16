@@ -36,7 +36,9 @@ QryptPath helps IT, security and MSP teams decide **what to migrate, why and in 
 
 ## Windows Desktop
 
-**Setup interne C07 / C07 internal Setup.** Deux assemblages Windows de laboratoire ont reproduit la charge utile et le Setup non signé octet pour octet. **Non admissible à la distribution :** sept dossiers d’installation ont subsisté après désinstallation. / Two Windows lab builds reproduced the payload and unsigned Setup bit for bit. **Not eligible for distribution:** seven installation folders remained after uninstall. Le pilote public reste distinct / The public pilot remains separate. [Sources](https://github.com/mmxb88/QryptPath/tree/2d02f379641f733851ff740188782d012c9d8939) · [Journaux / Logs](https://github.com/mmxb88/QryptPath/actions/runs/49216718353)
+**Derniers résultats de laboratoire — 15 décembre 2026 / Latest lab results — December 15, 2026.** Le candidat Windows interne a reproduit le Setup exact, installé 2 746 fichiers conformes, chargé SQLCipher 4.21.0 (OpenSSL 3.5.10), ouvert le Desktop et généré deux rapports PDF FR/EN depuis le produit installé, vérifiés par un lecteur indépendant. / The internal Windows candidate reproduced the exact installer, verified 2,746 installed files, loaded SQLCipher 4.21.0 (OpenSSL 3.5.10), opened the Desktop and generated two FR/EN PDF reports from the installed product, checked with an independent reader.
+
+**Accès professionnel / Professional access:** registre des droits testé séparément en HTTPS avec des abonnements fictifs ; connexion intégrée, droits Pro/MSP et admission de distribution encore ouverts. / Entitlement registry tested separately over HTTPS with fictional subscriptions; integrated login, Pro/MSP entitlements and distribution clearance remain open. No new binary or paid subscription is available. / Aucun nouveau binaire ni abonnement payant disponible. [État et limites / Status and boundaries](docs/PRODUCT-REVIEW-STATUS.md).
 
 **[Pilote Windows x64 / Windows x64 evaluation pilot](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-msp-pilot.1-win-lts)** · [Guide FR/EN](docs/WINDOWS-PILOT-EVALUATION.md)
 
