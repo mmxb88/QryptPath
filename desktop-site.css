@@ -71,3 +71,22 @@ body{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-seri
 @media(max-width:65rem){.masthead nav{gap:1rem}.hero{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1.8rem}.hero h1{font-size:clamp(2.4rem,4.8vw,3.6rem)}}
 @media(max-width:48rem){.shell{width:calc(100% - 2rem)}.hero{grid-template-columns:1fr;gap:1.75rem;padding-block:2.8rem}.hero h1{max-width:18ch;font-size:clamp(2.5rem,8vw,3.65rem)}.hero .lede{margin:1rem 0 1.3rem}.home .grid,.home .two{grid-template-columns:1fr}.product-strip .shell{grid-template-columns:1fr;gap:.9rem}.product-strip .strip-item{padding-left:.8rem}.home .technical-fold{padding:.75rem}.masthead nav{gap:.5rem 1rem}.product-visual{box-shadow:none}.home .section{padding-block:2.8rem}}
 @media(max-width:25rem){.shell{width:calc(100% - 1.5rem)}.hero h1{font-size:2.3rem}.hero .actions{align-items:stretch;flex-direction:column}.hero .actions .button{width:100%}}
+
+
+/* Customer-first commercial pages. */
+.commercial .hero h1{max-width:15ch}
+.commercial #market .card,.commercial #solutions .card,.commercial #benefits .card{display:flex;flex-direction:column;gap:.35rem}
+.commercial #capabilities{border-block:1px solid var(--line)}
+.commercial .section-actions{margin-top:1.75rem}
+.commercial .plan-card{display:flex;flex-direction:column;align-items:flex-start}
+.commercial .plan-card>p:not(.price){flex:1;min-height:3.5rem}
+.commercial .plan-card>a.button{margin-top:1.4rem}
+.commercial .plan-card .price{font-size:clamp(2.7rem,4vw,3.7rem)}
+.commercial .faq-list{max-width:52rem;border-top:1px solid var(--line)}
+.commercial .faq-list details{border-bottom:1px solid var(--line);padding:1rem 0}
+.commercial .faq-list summary{cursor:pointer;color:var(--ink);font-weight:650}
+.commercial .faq-list summary::marker{color:var(--accent)}
+.commercial .faq-list p{padding:.8rem 0 .3rem;max-width:72ch}
+.commercial .resource-links{display:flex;flex-wrap:wrap;gap:.85rem 1.5rem}
+.commercial .resource-links a{font-size:.92rem}
+@media(max-width:48rem){.commercial .plan-card>p:not(.price){min-height:0}.commercial .section-actions{margin-top:1.2rem}.commercial .hero h1{max-width:18ch}}
