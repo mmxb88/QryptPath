@@ -1,67 +1,77 @@
 <p align="center"><img src="docs/media/qryptpath-hero.svg" alt="QryptPath — cryptographic migration planning" width="1000"></p>
 
-# QryptPath
+# QryptPath Desktop
 
-**Analyze. Understand. Plan.**  
-**Analyser. Comprendre. Planifier.**
+**Prepare your post-quantum migration.**  
+**Préparez votre migration post-quantique.**
 
-Prepare your post-quantum transition with evidence, not assumptions.  
-Préparez votre transition post-quantique à partir de preuves, pas de suppositions.
+Identify cryptographic assets, understand their dependencies and prioritize migration work.  
+Identifiez les actifs cryptographiques, comprenez leurs dépendances et priorisez les migrations.
 
-[Website EN](https://mmxb88.github.io/QryptPath/) · [Site FR](https://mmxb88.github.io/QryptPath/fr.html) · [Desktop preview EN](https://mmxb88.github.io/QryptPath/desktop-preview.html) · [Aperçu Desktop FR](https://mmxb88.github.io/QryptPath/desktop-apercu.html)
+[**Explore the software**](https://mmxb88.github.io/QryptPath/desktop-preview.html) · [**Découvrir le logiciel**](https://mmxb88.github.io/QryptPath/desktop-apercu.html) · [Website EN](https://mmxb88.github.io/QryptPath/) · [Site FR](https://mmxb88.github.io/QryptPath/fr.html)
 
-## Français
+**Windows evaluation pilot available · New Desktop in qualification**  
+**Pilote Windows disponible pour évaluation · Nouveau Desktop en qualification**
 
-QryptPath aide les équipes TI, sécurité et MSP à savoir **quoi migrer, pourquoi et dans quel ordre**, sans modifier automatiquement leurs systèmes.
+---
 
-| Étape | Votre objectif |
-| --- | --- |
-| 1. Analyser | Identifier les certificats et actifs cryptographiques dans le périmètre autorisé. |
-| 2. Comprendre | Repérer les priorités, les dépendances et les preuves manquantes. |
-| 3. Planifier | Préparer une transition et partager un rapport exploitable. |
+## From inventory to migration plan / De l’inventaire au plan de migration
 
-**Commencer sans installer :** [voir les écrans et rapports](https://mmxb88.github.io/QryptPath/desktop-apercu.html) ou [suivre un exemple fictif](docs/FIRST-MIGRATION-ASSESSMENT.md).
+For IT, security and managed service providers (MSPs). QryptPath helps teams decide **what to migrate, why and in what order**, without automatically changing their systems.
 
-## English
+Pour les équipes TI, sécurité et prestataires de services gérés (MSP). QryptPath aide à décider **quoi migrer, pourquoi et dans quel ordre**, sans modifier automatiquement les systèmes.
 
-QryptPath helps IT, security and MSP teams decide **what to migrate, why and in what order**, without automatically changing their systems.
-
-| Step | Your goal |
-| --- | --- |
-| 1. Analyze | Identify certificates and cryptographic assets within the authorized scope. |
-| 2. Understand | Find priorities, dependencies and missing evidence. |
-| 3. Plan | Prepare a transition and share an actionable report. |
-
-**Start without installing:** [see screens and reports](https://mmxb88.github.io/QryptPath/desktop-preview.html) or [follow a fictional example](docs/FIRST-MIGRATION-ASSESSMENT.md).
-
-## Windows Desktop
-
-**Derniers résultats de laboratoire — 15 décembre 2026 / Latest lab results — December 15, 2026.** Le candidat Windows interne a reproduit le Setup exact, installé 2 746 fichiers conformes, chargé SQLCipher 4.21.0 (OpenSSL 3.5.10), ouvert le Desktop et généré deux rapports PDF FR/EN depuis le produit installé, vérifiés par un lecteur indépendant. / The internal Windows candidate reproduced the exact installer, verified 2,746 installed files, loaded SQLCipher 4.21.0 (OpenSSL 3.5.10), opened the Desktop and generated two FR/EN PDF reports from the installed product, checked with an independent reader.
-
-**Accès professionnel / Professional access:** registre des droits testé séparément en HTTPS avec des abonnements fictifs ; connexion intégrée, droits Pro/MSP et admission de distribution encore ouverts. / Entitlement registry tested separately over HTTPS with fictional subscriptions; integrated login, Pro/MSP entitlements and distribution clearance remain open. No new binary or paid subscription is available. / Aucun nouveau binaire ni abonnement payant disponible. [État et limites / Status and boundaries](docs/PRODUCT-REVIEW-STATUS.md).
-
-**[Pilote Windows x64 / Windows x64 evaluation pilot](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-msp-pilot.1-win-lts)** · [Guide FR/EN](docs/WINDOWS-PILOT-EVALUATION.md)
-
-- Available pilot / Pilote disponible: local CSV/JSON inventory, dependency assessment, read-only Windows certificate collection, revision comparison, reports and encrypted workspaces.
-- Evaluation only / Évaluation uniquement: unsigned, fictional data, authorized test machine. Do not bypass system security controls.
-- New Desktop / Nouveau Desktop: advanced workflows remain in separate review candidates. RC02 is not available for download. [Distribution status / État de distribution](docs/PRODUCT-REVIEW-STATUS.md).
-
-## Plans / Offres prévues
-
-| Plan | Planned monthly price / Prix mensuel prévu | Purpose / Objectif |
+| 01 · Analyze / Analyser | 02 · Understand / Comprendre | 03 · Plan / Planifier |
 | --- | --- | --- |
-| Professional | 29 CAD | Organization reports / Rapports d’organisation |
-| MSP | 99 CAD | Managed reports and fleet supervision / Rapports et supervision de parc |
+| Identify certificates and cryptographic assets in an authorized scope. | Find dependencies, priorities and missing evidence. | Prepare a migration plan and share actionable reports. |
+| Identifier les certificats et actifs cryptographiques dans un périmètre autorisé. | Repérer les dépendances, les priorités et les preuves manquantes. | Préparer un plan de migration et partager des rapports exploitables. |
 
-Commercial access is not open yet. / L'accès commercial n'est pas encore ouvert.
+<p align="center"><a href="https://mmxb88.github.io/QryptPath/desktop-preview.html"><img src="https://raw.githubusercontent.com/mmxb88/QryptPath/gh-pages/desktop-preview/dashboard.jpg" alt="QryptPath Desktop dashboard, historical Windows review candidate with fictional data" width="900"></a></p>
 
-[Express interest / Manifester votre intérêt](https://github.com/mmxb88/QryptPath/issues/new?template=msp-evaluation.yml) — public form, no customer data or personal contact details / formulaire public, sans données client ni coordonnées personnelles.
+*Actual Windows screenshot from the historical review candidate (fictional data), not the downloadable pilot. / Capture Windows authentique du candidat historique (données fictives), distinct du pilote téléchargeable.*
+
+## Start here / Commencer ici
+
+| Your goal / Votre objectif | Next step / Prochaine étape |
+| --- | --- |
+| Explore without installing / Découvrir sans installer | [Nine views & reports (EN)](https://mmxb88.github.io/QryptPath/desktop-preview.html) · [Neuf vues et rapports (FR)](https://mmxb88.github.io/QryptPath/desktop-apercu.html) |
+| Evaluate on Windows x64 / Évaluer sous Windows x64 | [Download the evaluation pilot / Télécharger le pilote](https://github.com/mmxb88/QryptPath/releases/tag/v0.1.0-msp-pilot.1-win-lts) · [Guide FR/EN](docs/WINDOWS-PILOT-EVALUATION.md) |
+| Understand a migration case / Comprendre un cas de migration | [Fictional assessment / Exemple fictif](docs/FIRST-MIGRATION-ASSESSMENT.md) |
+| Check technical scope / Vérifier le périmètre | [Capabilities / Fonctionnalités](docs/PRODUCT-CAPABILITIES.md) · [Current status / État actuel](docs/PRODUCT-REVIEW-STATUS.md) |
+
+The available pilot supports local CSV/JSON inventory, dependency assessment, read-only Windows certificate collection, revision comparison, reports and encrypted workspaces. It is unsigned and intended for evaluation with fictional data on an authorized test machine. Do not bypass security controls.
+
+Le pilote disponible prend en charge l’inventaire local CSV/JSON, l’analyse des dépendances, la collecte des certificats Windows en lecture seule, la comparaison de révisions, les rapports et les espaces chiffrés. Non signé, il est réservé à l’évaluation avec des données fictives sur une machine autorisée. Ne contournez pas les protections de sécurité.
+
+## Product progress / Avancement du produit
+
+**December 15, 2026 · December qualification / 15 décembre 2026 · Qualification en laboratoire**
+
+| Milestone / Jalon | Latest result / Dernier résultat |
+| --- | --- |
+| Windows installation / Installation Windows | Reference Setup reproduced exactly; 2,746 installed files verified. / Setup de référence reproduit à l’identique ; 2 746 fichiers installés vérifiés. |
+| Encrypted storage / Stockage chiffré | SQLCipher 4.21.0 with OpenSSL 3.5.10 loaded in the installed product. / Chargement vérifié dans le produit installé. |
+| Bilingual reporting / Rapports bilingues | Two FR/EN PDFs generated from the installed product and checked independently. / Deux PDF FR/EN générés et vérifiés indépendamment. |
+| Professional access / Accès professionnel | Entitlement registry tested separately over HTTPS with fictional subscriptions. Integrated login and Pro/MSP entitlements remain open. / Registre testé séparément en HTTPS avec des abonnements fictifs. Connexion intégrée et droits Pro/MSP à qualifier. |
+
+These are private laboratory results summarized for transparency, not a production certification. New candidate installers, including RC02, are not distributed; no paid subscription is available. The public pilot is separate. / Ces résultats de laboratoire privé sont résumés par transparence, sans certification de production. Les nouveaux installateurs, dont RC02, ne sont pas distribués ; aucun abonnement payant n’est disponible. Le pilote public est distinct.
+
+[**Full qualification status / État complet de qualification**](docs/PRODUCT-REVIEW-STATUS.md)
+
+## Planned plans / Offres prévues
+
+| Professional | MSP |
+| --- | --- |
+| **29 CAD/month · mois** | **99 CAD/month · mois** |
+| Organization reports / Rapports d’organisation | Managed reports and fleet supervision / Rapports et supervision de parc |
+
+Commercial access is not open yet. / L’accès commercial n’est pas encore ouvert.
+
+[Express interest / Manifester votre intérêt](https://github.com/mmxb88/QryptPath/issues/new?template=msp-evaluation.yml) — public form; no customer data or personal contact details. / Formulaire public, sans données client ni coordonnées personnelles.
 
 ## Documentation & evidence / Documentation et preuves
 
-- [Review 04 / Revue 04](https://github.com/mmxb88/QryptPath/actions/runs/49202695550): tested Windows index rotation without replacing the active database and reopened an encrypted action plan. / Rotation de l’index sans remplacement de la base active et réouverture d’un plan chiffré, vérifiées sous Windows.
-- [Review 05 / Revue 05](https://github.com/mmxb88/QryptPath/actions/runs/49205362166): the assembled Desktop opened and closed outside the checkout on hosted Windows; local workspace, scan and confirmed HTML/PDF export exercised. / Démarrage et fermeture hors dépôt sur Windows hébergé ; espace local, analyse et export HTML/PDF confirmé exercés.
-
+[Architecture](docs/PRODUCT-ARCHITECTURE.md) · [Engineering evidence / Preuves techniques](docs/PRODUCT-ENGINEERING-EVIDENCE.md) · [CLI quickstart](docs/QUICKSTART-CLI.md) · [MSP evaluation](docs/MSP-EVALUATION-PATH.md) · [Security / Sécurité](SECURITY.md)
 
 <details>
 <summary>Technical details / Détails techniques</summary>
@@ -79,5 +89,7 @@ Commercial access is not open yet. / L'accès commercial n'est pas encore ouvert
 Lab evidence is not production certification or proof that the pilot includes every candidate feature. / Les preuves de laboratoire ne constituent ni une certification de production ni une qualification de toutes les fonctions dans le pilote.
 
 </details>
+
+---
 
 Founded by **Maher Daoud-Brikci**. [MIT source license](LICENSE); third-party components have separate redistribution conditions.
